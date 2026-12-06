@@ -79,6 +79,17 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
+        # Synthetic CPU helpers + adapters only; no dispatch/runtime stubs.
+        add_executable(cpu_platform_contract tests/cpu_platform_contract.c
+            src/platform/alloc_posix.c src/platform/event.c src/platform/sync_posix.c
+            src/platform/thread_posix.c src/platform/time_posix.c)
+        target_include_directories(cpu_platform_contract PRIVATE
+            "${TOTK_PC_SOURCE}/runtime" "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(cpu_platform_contract PRIVATE -Wall -Wextra -Werror
+            -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+        target_link_libraries(cpu_platform_contract PRIVATE Threads::Threads)
+        add_test(NAME upstream_cpu_platform_contract COMMAND cpu_platform_contract)
+        set_tests_properties(upstream_cpu_platform_contract PROPERTIES TIMEOUT 45)
         # Fixtures use host temporary files; no console filesystem assumptions.
         add_executable(file_contract tests/file_contract.c src/platform/file_posix.c
             src/platform/thread_posix.c src/platform/time_posix.c)

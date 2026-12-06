@@ -7,6 +7,18 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- An original synthetic CPU/platform integration test includes the pinned `cpu.h`
+  directly (no copied helpers or fabricated runtime-service stubs). Four adapter
+  threads start behind a manual-reset event, use separately aligned `Cpu` states
+  and private buffers, and publish completion through events before join/free.
+  Checks cover unaligned ordinary memory helpers, representative NZCV conditions,
+  default FP thresholds, state isolation and 8000 shared 64-bit exclusive-loop
+  increments. Deterministic tests check stale values and consumed monitors.
+  CAS retries and CTest execution are bounded. Actions repeats the test under
+  ASan/UBSan and TSan. This is not generated guest code, dispatch, fibers, an ARM
+  scheduler or a VM mapping test. It does not validate ABA detection (the upstream
+  value-based monitor cannot provide it), 128-bit exclusives or FP execution.
+
 - Read-only file handles normalize both separator styles, reject directories,
   preserve independent read offsets through `pread`, retry interrupted reads and
   report EOF/short reads. Offsets/ranges beyond signed 64-bit limits are rejected.
