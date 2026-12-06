@@ -8,13 +8,13 @@ import subprocess
 import tempfile
 
 SUITES = ["time", "allocation", "threads", "synchronization", "events", "bounded_vm", "cpu_platform",
-          "thread_lifecycle", "checked_guest_memory", "memory_tracking"]
+          "thread_lifecycle", "checked_guest_memory", "memory_tracking", "recursive_mutex"]
 
 
 def validate(records, negative=False):
     if len(records) != 2 + 2 * len(SUITES):
         raise ValueError("Incomplete or extra diagnostic records")
-    if records[0] != {"schema": 3, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}:
+    if records[0] != {"schema": 4, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}:
         raise ValueError("Unexpected diagnostic identity")
     for index, name in enumerate(SUITES):
         if records[1 + index * 2] != {"event": "suite_begin", "name": name}:

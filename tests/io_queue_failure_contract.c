@@ -47,7 +47,11 @@ int __wrap_pthread_cond_destroy(pthread_cond_t *p) {
 int __real_pthread_attr_init(pthread_attr_t *);
 int __wrap_pthread_attr_init(pthread_attr_t *p) {
     if (stage == 6) return EAGAIN;
-    int rc = __real_pthread_attr_init(p); if (!rc) ++live_threadattrs; return rc;
+    // TSan's native thread startup also calls attr init/destroy through these
+    // wrappers. Account atomically rather than racing the constructor thread.
+    int rc = __real_pthread_attr_init(p);
+    if (!rc) __atomic_add_fetch(&live_threadattrs, 1, __ATOMIC_SEQ_CST);
+    return rc;
 }
 int __real_pthread_attr_setstacksize(pthread_attr_t *, size_t);
 int __wrap_pthread_attr_setstacksize(pthread_attr_t *p, size_t bytes) {
@@ -55,7 +59,9 @@ int __wrap_pthread_attr_setstacksize(pthread_attr_t *p, size_t bytes) {
 }
 int __real_pthread_attr_destroy(pthread_attr_t *);
 int __wrap_pthread_attr_destroy(pthread_attr_t *p) {
-    int rc = __real_pthread_attr_destroy(p); if (!rc) --live_threadattrs; return rc;
+    int rc = __real_pthread_attr_destroy(p);
+    if (!rc) __atomic_sub_fetch(&live_threadattrs, 1, __ATOMIC_SEQ_CST);
+    return rc;
 }
 int __real_pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
 int __wrap_pthread_create(pthread_t *p, const pthread_attr_t *a, void *(*fn)(void *), void *arg) {
@@ -75,7 +81,8 @@ void __wrap_plat_file_close(PlatFile *file) {
 int main(void) {
     for (stage = 1; stage <= 8; ++stage) {
         REQUIRE(!lab_io_queue_new());
-        REQUIRE(!live_mutexes && !live_conditions && !live_condattrs && !live_threadattrs);
+        REQUIRE(!live_mutexes && !live_conditions && !live_condattrs
+            && !__atomic_load_n(&live_threadattrs, __ATOMIC_SEQ_CST));
     }
     stage = 0;
     char path[] = "/tmp/totk-queue-fault-XXXXXX";
@@ -103,7 +110,8 @@ int main(void) {
         REQUIRE(status.state == LAB_IO_DONE && status.result == LAB_STREAM_OK);
         lab_io_queue_free(q);
         REQUIRE(files_opened == __atomic_load_n(&files_closed, __ATOMIC_SEQ_CST));
-        REQUIRE(live_mutexes == baseline && !live_conditions && !live_condattrs && !live_threadattrs);
+        REQUIRE(live_mutexes == baseline && !live_conditions && !live_condattrs
+            && !__atomic_load_n(&live_threadattrs, __ATOMIC_SEQ_CST));
     }
     REQUIRE(lab_guest_free(memory) && !live_mutexes && !unlink(path));
     puts("PASS eight constructor failure stages and 100 full-queue teardown/handle-balance cycles");

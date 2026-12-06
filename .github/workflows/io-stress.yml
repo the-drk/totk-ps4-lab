@@ -31,10 +31,10 @@ jobs:
           cmake -S . -B build/io -G Ninja -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS="-O$OPT -g -fno-omit-frame-pointer"
           cmake --build build/io --target file_contract file_metadata_contract file_failure_contract \
-            stream_contract io_queue_contract io_queue_failure_contract --parallel 2
+            stream_contract io_queue_contract io_queue_failure_contract rmutex_contract --parallel 2
       - name: Repeat optimized I/O and teardown contracts
         run: |
-          ctest --test-dir build/io -R 'upstream_(file|file_metadata|file_failure|stream|io_queue|io_queue_failure)_contract' \
+          ctest --test-dir build/io -R 'upstream_(file|file_metadata|file_failure|stream|io_queue|io_queue_failure|rmutex)_contract' \
             --repeat until-fail:25 --output-on-failure
       - uses: actions/upload-artifact@v4
         if: always()
@@ -51,7 +51,7 @@ jobs:
       - name: Analyze original bounded I/O implementations
         run: |
           mkdir -p build/analysis
-          for source in src/platform/file_posix.c src/platform/lab_stream.c src/platform/lab_io_queue.c; do
+          for source in src/platform/file_posix.c src/platform/lab_stream.c src/platform/lab_io_queue.c src/platform/rmutex_posix.c; do
             clang --analyze -Wall -Wextra -Werror -Xanalyzer -analyzer-werror \
               -I refs/pc-recomp/runtime/platform "$source" \
               -o "build/analysis/$(basename "${source%.c}").plist"

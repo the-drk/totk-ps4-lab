@@ -25,6 +25,7 @@ int lab_cpu_test(void);
 int lab_lifecycle_test(void);
 int lab_guest_memory_test(void);
 int lab_memory_tracking_test(void);
+int lab_rmutex_test(void);
 }
 
 namespace {
@@ -117,7 +118,7 @@ int main(int argc, char **argv) {
     }
 #endif
     if (path && !open_journal(path)) journal_failed = true;
-    emit("{\"schema\":3,\"event\":\"begin\",\"app\":\"totk-ps4-lab\",\"game_runtime\":false}");
+    emit("{\"schema\":4,\"event\":\"begin\",\"app\":\"totk-ps4-lab\",\"game_runtime\":false}");
     pthread_t guard;
     if (pthread_create(&guard, nullptr, watchdog, nullptr)) {
         emit("{\"event\":\"error\",\"reason\":\"watchdog_start\"}");
@@ -130,7 +131,8 @@ int main(int argc, char **argv) {
         {"threads", lab_thread_test}, {"synchronization", lab_sync_test},
         {"events", lab_event_test}, {"bounded_vm", lab_vm_test},
         {"cpu_platform", lab_cpu_test}, {"thread_lifecycle", lab_lifecycle_test},
-        {"checked_guest_memory", lab_guest_memory_test}, {"memory_tracking", lab_memory_tracking_test}
+        {"checked_guest_memory", lab_guest_memory_test}, {"memory_tracking", lab_memory_tracking_test},
+        {"recursive_mutex", lab_rmutex_test}
     };
     unsigned failures = 0;
     char line[256];
@@ -145,7 +147,7 @@ int main(int argc, char **argv) {
     }
     if (negative) ++failures;
     std::snprintf(line, sizeof(line),
-        "{\"event\":\"summary\",\"suites\":10,\"failures\":%u,\"negative_control\":%s,\"journal_error\":%s}",
+        "{\"event\":\"summary\",\"suites\":11,\"failures\":%u,\"negative_control\":%s,\"journal_error\":%s}",
         failures, negative ? "true" : "false", journal_failed ? "true" : "false");
     emit(line);
     finished.store(true, std::memory_order_release);
