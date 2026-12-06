@@ -21,3 +21,22 @@ class RuntimeAuditTests(unittest.TestCase):
         self.assertEqual(MODULE.classify({"plat_ok", "plat_missing", "malloc", "rt_log"}, {"plat_ok"}), {
             "adapter_satisfied": ["plat_ok"], "missing_platform": ["plat_missing"],
             "other_unresolved": ["malloc", "rt_log"]})
+
+    def test_compilation_gate(self):
+        units = [{"source": name, "compiled": name in MODULE.REQUIRED_OBJECTS,
+                  "missing_headers": MODULE.BLOCKED_HEADERS.get(name, [])} for name in MODULE.UNITS]
+        MODULE.check_compilation_gate(units)
+        units[0]["compiled"] = False
+        with self.assertRaises(ValueError):
+            MODULE.check_compilation_gate(units)
+
+    def test_header_boundary_and_incomplete(self):
+        units = [{"source": name, "compiled": name in MODULE.REQUIRED_OBJECTS,
+                  "missing_headers": MODULE.BLOCKED_HEADERS.get(name, [])} for name in MODULE.UNITS]
+        with self.assertRaises(ValueError):
+            MODULE.check_compilation_gate(units[:-1])
+        for unit in units:
+            if unit["source"] == "memory.c":
+                unit["missing_headers"] = ["fabricated-other.h"]
+        with self.assertRaises(ValueError):
+            MODULE.check_compilation_gate(units)

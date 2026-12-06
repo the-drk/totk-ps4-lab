@@ -7,13 +7,15 @@ import re
 import subprocess
 
 UNITS = ("kernel.c", "ipc.c", "fs_host.c", "memory.c", "loader.c", "romfs.c", "dispatch.c", "hostfn.c")
+REQUIRED_OBJECTS = {"kernel.c", "ipc.c", "fs_host.c", "dispatch.c", "hostfn.c"}
+BLOCKED_HEADERS = {"memory.c": ["layout.h"], "loader.c": ["layout.h"], "romfs.c": ["romfs_config.h"]}
 
 
 def undefined_symbols(text):
     # GNU nm -u: weak references are recorded separately and are not hard links.
     strong, weak = set(), set()
     for line in text.splitlines():
-        match = re.fullmatch(r"\s*([Uw vVwW])\s+(\S+)\s*", line)
+        match = re.fullmatch(r"\s*([UwvVW])\s+(\S+)\s*", line)
         if match:
             kind, name = match.groups()
             (strong if kind == "U" else weak).add(name)
@@ -28,6 +30,19 @@ def classify(symbols, available):
     return {"adapter_satisfied": sorted(symbols & available),
             "missing_platform": sorted(s for s in symbols - available if s.startswith("plat_")),
             "other_unresolved": sorted(s for s in symbols - available if not s.startswith("plat_"))}
+
+
+def check_compilation_gate(units):
+    by_name = {unit["source"]: unit for unit in units}
+    if set(by_name) != set(UNITS) or len(units) != len(UNITS):
+        raise ValueError("Incomplete or duplicate runtime compilation inventory")
+    for name in REQUIRED_OBJECTS:
+        if not by_name[name]["compiled"]:
+            raise ValueError(f"Runtime object compilation regression: {name}")
+    for name, headers in BLOCKED_HEADERS.items():
+        unit = by_name[name]
+        if unit["compiled"] or unit.get("missing_headers") != headers:
+            raise ValueError(f"Generated-header boundary changed: {name}; review explicitly")
 
 
 def main():
@@ -48,6 +63,7 @@ def main():
     available = definitions(subprocess.check_output(
         ["nm", "--defined-only", *map(str, args.adapter_objects)], text=True))
     units = []
+    objects = []
     for unit in UNITS:
         obj = output / f"{unit}.o"
         flags = ["-O1", "-g", "-march=btver2", "-mno-avx2", "-mno-fma", "-fno-strict-aliasing",
@@ -61,13 +77,36 @@ def main():
             item["missing_headers"] = sorted(set(re.findall(r"fatal error: ['<]([^'>]+)[>'] file not found", process.stderr)))
             item["diagnostic_log"] = f"{unit}.log"
         else:
+            objects.append(obj)
             raw = subprocess.check_output(["nm", "-u", str(obj)], text=True)
             (output / f"{unit}.undefined.txt").write_text(raw)
             strong, weak = undefined_symbols(raw)
             item.update(classify(strong, available))
             item["weak_unresolved"] = sorted(weak)
         units.append(item)
-    report = {"schema": 1, "reference_commit": actual, "units": units,
+    check_compilation_gate(units)
+    # A relocatable link resolves actual inter-object references while preserving
+    # missing services as undefined. It neither loads nor runs the runtime.
+    combined = output / "runtime-partial.o"
+    subprocess.run(["ld", "-r", "-o", str(combined), *map(str, objects)], check=True)
+    raw = subprocess.check_output(["nm", "-u", str(combined)], text=True)
+    (output / "runtime-partial.undefined.txt").write_text(raw)
+    strong, weak = undefined_symbols(raw)
+    before = {symbol for unit in units for category in ("adapter_satisfied", "missing_platform", "other_unresolved")
+              for symbol in unit.get(category, [])}
+    partial = classify(strong, available)
+    partial["weak_unresolved"] = sorted(weak)
+    partial["resolved_between_runtime_objects"] = sorted(before - strong)
+    # Include adapter objects too: a second relocatable link detects accidental
+    # duplicate production definitions and exposes native libc/pthread dependencies.
+    adapted = output / "runtime-with-adapters-partial.o"
+    subprocess.run(["ld", "-r", "-o", str(adapted), str(combined), *map(str, args.adapter_objects)], check=True)
+    adapted_raw = subprocess.check_output(["nm", "-u", str(adapted)], text=True)
+    (output / "runtime-with-adapters-partial.undefined.txt").write_text(adapted_raw)
+    adapted_strong, _ = undefined_symbols(adapted_raw)
+    if {name for name in adapted_strong if name.startswith("plat_")} != set(partial["missing_platform"]):
+        raise SystemExit("Adapter partial link changed unresolved platform inventory unexpectedly")
+    report = {"schema": 2, "reference_commit": actual, "units": units, "partial_link": partial,
               "adapter_definition_count": len(available),
               "limitations": "Selected standalone object compilation only. Missing generated headers are not "
                               "fabricated. Non-platform symbols can be supplied by other runtime units or libc; "
