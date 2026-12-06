@@ -11,6 +11,9 @@ static pthread_cond_t changed = PTHREAD_COND_INITIALIZER;
 static int hold, entered;
 static int watch_join, join_entered;
 static LabStreamResult injected;
+static uint64_t order[16];
+static unsigned order_count;
+static int record_order;
 static unsigned char source[65536], output[65536];
 static LabIoQueue *queue;
 static LabGuestMemory *memory;
@@ -31,6 +34,10 @@ LabStreamResult __wrap_lab_stream_read(PlatFile *f, uint64_t from, LabGuestMemor
     entered = 1;
     checked(pthread_cond_broadcast(&changed));
     while (hold) checked(pthread_cond_wait(&changed, &gate));
+    if (record_order) {
+        if (order_count == 16) abort();
+        order[order_count++] = to;
+    }
     LabStreamResult fault = injected;
     checked(pthread_mutex_unlock(&gate));
     return fault ? fault : __real_lab_stream_read(f, from, m, to, n);
@@ -83,6 +90,8 @@ int main(void) {
     REQUIRE(!lab_io_submit(queue, path, 0, memory, UINT64_MAX, 1));
     REQUIRE(!lab_io_submit(queue, "/no-such-totk-lab-fixture", 0, memory, 0, 1));
     block_worker();
+    checked(pthread_mutex_lock(&gate)); record_order = 1; order_count = 0;
+    checked(pthread_mutex_unlock(&gate));
     LabIoTicket tickets[LAB_IO_CAPACITY];
     tickets[0] = lab_io_submit(queue, path, 0, memory, 0, 4096);
     REQUIRE(tickets[0]); await_worker();
@@ -106,6 +115,11 @@ int main(void) {
     for (unsigned i = 0; i < LAB_IO_CAPACITY; ++i)
         if (i != 3) REQUIRE(finish(tickets[i], LAB_STREAM_OK));
     REQUIRE(finish(replacement, LAB_STREAM_OK));
+    checked(pthread_mutex_lock(&gate)); record_order = 0;
+    REQUIRE(order_count == 8);
+    const unsigned expected_order[] = {0, 1, 2, 4, 5, 6, 7, 8};
+    for (unsigned i = 0; i < 8; ++i) REQUIRE(order[i] == expected_order[i] * 4096);
+    checked(pthread_mutex_unlock(&gate));
     REQUIRE(lab_guest_read(memory, 0, output, sizeof(output)));
     for (size_t i = 0; i < sizeof(output); ++i) {
         int written = i / 4096 < 9 && i / 4096 != 3;
@@ -129,6 +143,15 @@ int main(void) {
     REQUIRE(lab_guest_protect(memory, 4096, 4096, LAB_GUEST_READ));
     REQUIRE(finish(lab_io_submit(queue, path, 0, memory, 4095, 2), LAB_STREAM_DENIED));
     REQUIRE(lab_guest_protect(memory, 4096, 4096, LAB_GUEST_RW));
+    // Permissions are evaluated at commit, not at submission; no stale granted
+    // access survives a permission change while the worker is parked.
+    block_worker();
+    LabIoTicket protected = lab_io_submit(queue, path, 0, memory, 8192, 4096);
+    REQUIRE(protected); await_worker();
+    REQUIRE(lab_guest_protect(memory, 8192, 4096, LAB_GUEST_READ));
+    unblock_worker();
+    REQUIRE(finish(protected, LAB_STREAM_DENIED));
+    REQUIRE(lab_guest_protect(memory, 8192, 4096, LAB_GUEST_RW));
     PlatThread *producers[4];
     for (uintptr_t i = 0; i < 4; ++i) {
         producers[i] = plat_thread_new(producer, (void *)i, "queue-producer");

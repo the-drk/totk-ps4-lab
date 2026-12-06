@@ -1,0 +1,39 @@
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+
+SPEC = importlib.util.spec_from_file_location("hosted_evidence", Path(__file__).resolve().parents[1] / "tools/hosted_evidence.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class EvidenceTests(unittest.TestCase):
+    def parse(self, xml, required=("one",)):
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "tests.xml"
+            path.write_text(xml)
+            return MODULE.junit_summary(path, required)
+
+    def test_pass(self):
+        self.assertEqual(self.parse('<testsuite><testcase name="one" status="run" time="1.5"/></testsuite>'),
+                         [{"name": "one", "seconds": 1.5}])
+
+    def test_missing_extra_duplicate(self):
+        for body in ('', '<testcase name="two"/>', '<testcase name="one"/><testcase name="one"/>'):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.parse(f'<testsuite>{body}</testsuite>')
+
+    def test_nonpassing(self):
+        for tag in ("failure", "error", "skipped"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                self.parse(f'<testsuite><testcase name="one"><{tag}/></testcase></testsuite>')
+        with self.assertRaises(ValueError):
+            self.parse('<testsuite><testcase name="one" status="notrun"/></testsuite>')
+
+    def test_hash(self):
+        with tempfile.TemporaryDirectory() as raw:
+            path = Path(raw) / "fixture"
+            path.write_bytes(b"abc")
+            self.assertEqual(MODULE.artifact(path), {"name": "fixture", "bytes": 3,
+                "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})

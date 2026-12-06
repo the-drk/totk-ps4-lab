@@ -49,6 +49,10 @@ jobs:
             --objects build/adapter-audit/*.o --output build/adapter-audit/coverage.json \
             --baseline ci/adapter-api-baseline.json
           nm -u build/adapter-audit/*.o > build/adapter-audit/undefined-symbols.txt
+      - name: Compile selected real runtime objects without generated-header substitutes
+        run: |
+          python3 tools/runtime_object_audit.py --reference refs/pc-recomp \
+            --adapter-objects build/adapter-audit/*.o --output build/runtime-audit
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -57,6 +61,9 @@ jobs:
             build/adapter-audit/coverage.json
             build/adapter-audit/undefined-symbols.txt
             build/adapter-audit/negative-check.log
+            build/runtime-audit/*.json
+            build/runtime-audit/*.log
+            build/runtime-audit/*.txt
           retention-days: 14
   thread-races:
     runs-on: ubuntu-24.04

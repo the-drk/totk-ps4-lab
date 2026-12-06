@@ -35,12 +35,17 @@ jobs:
       - name: Repeat optimized I/O and teardown contracts
         run: |
           ctest --test-dir build/io -R 'upstream_(file|file_metadata|file_failure|stream|io_queue|io_queue_failure|rmutex)_contract' \
-            --repeat until-fail:25 --output-on-failure
+            --repeat until-fail:25 --output-on-failure --output-junit stress.xml
+          python3 tools/hosted_evidence.py --build build/io --compiler '${{ matrix.compiler }}' \
+            --optimization '${{ matrix.optimization }}' --repetitions 25 --output build/io/evidence.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: io-${{ matrix.compiler }}-O${{ matrix.optimization }}
-          path: build/io/Testing/Temporary/LastTest.log
+          path: |
+            build/io/Testing/Temporary/LastTest.log
+            build/io/stress.xml
+            build/io/evidence.json
           retention-days: 14
   static-analysis:
     runs-on: ubuntu-24.04
