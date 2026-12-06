@@ -45,6 +45,17 @@ if(TOTK_PC_SOURCE)
         -march=btver2 -mno-avx2 -mno-fma)
     add_executable(thread_contract tests/thread_contract.c
         src/platform/thread_posix.c src/platform/time_posix.c)
+    add_executable(lifecycle_contract tests/lifecycle_contract.c
+        src/platform/thread_posix.c src/platform/time_posix.c src/platform/event.c src/platform/sync_posix.c)
+    target_include_directories(lifecycle_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+    target_compile_options(lifecycle_contract PRIVATE -Wall -Wextra -Werror
+        -march=btver2 -mno-avx2 -mno-fma)
+    add_executable(guest_memory_contract tests/guest_memory_contract.c
+        src/platform/lab_guest_memory.c src/platform/lab_vm.c
+        src/platform/thread_posix.c src/platform/time_posix.c)
+    target_include_directories(guest_memory_contract PRIVATE src "${TOTK_PC_SOURCE}/runtime/platform")
+    target_compile_options(guest_memory_contract PRIVATE -Wall -Wextra -Werror
+        -march=btver2 -mno-avx2 -mno-fma)
     add_executable(sync_contract tests/sync_contract.c src/platform/sync_posix.c
         src/platform/thread_posix.c src/platform/time_posix.c)
     add_executable(event_contract tests/event_contract.c src/platform/event.c
@@ -58,15 +69,16 @@ if(TOTK_PC_SOURCE)
     # test bodies. Renaming is private to each object target, not global macros.
     add_executable(totk_lab_diagnostic src/diagnostic.cpp
         src/platform/alloc_posix.c src/platform/event.c src/platform/sync_posix.c
-        src/platform/thread_posix.c src/platform/time_posix.c src/platform/lab_vm.c)
+        src/platform/thread_posix.c src/platform/time_posix.c src/platform/lab_vm.c
+        src/platform/lab_guest_memory.c)
     target_compile_features(totk_lab_diagnostic PRIVATE cxx_std_17)
     target_include_directories(totk_lab_diagnostic PRIVATE
         "${TOTK_PC_SOURCE}/runtime/platform" src)
     target_compile_options(totk_lab_diagnostic PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
-    set(diagnostic_suites platform alloc thread sync event vm cpu_platform)
-    set(diagnostic_entries time alloc thread sync event vm cpu)
-    foreach(index RANGE 0 6)
+    set(diagnostic_suites platform alloc thread sync event vm cpu_platform lifecycle guest_memory)
+    set(diagnostic_entries time alloc thread sync event vm cpu lifecycle guest_memory)
+    foreach(index RANGE 0 8)
         list(GET diagnostic_suites ${index} suite)
         list(GET diagnostic_entries ${index} entry)
         add_library(diagnostic_${suite} OBJECT tests/${suite}_contract.c)
@@ -96,11 +108,17 @@ if(TOTK_PC_SOURCE)
         # An archive is not a runtime link or an executable correctness test.
         add_library(ps4_adapter_compile STATIC src/platform/alloc_posix.c
             src/platform/event.c src/platform/file_posix.c src/platform/sync_posix.c
-            src/platform/thread_posix.c src/platform/time_posix.c src/platform/lab_vm.c)
+            src/platform/thread_posix.c src/platform/time_posix.c src/platform/lab_vm.c
+            src/platform/lab_guest_memory.c)
         target_include_directories(ps4_adapter_compile PRIVATE
             "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(ps4_adapter_compile PRIVATE -Wall -Wextra -Werror
             -march=btver2 -mno-avx2 -mno-fma)
+        foreach(target lifecycle_contract guest_memory_contract)
+            ps4_kit_app(${target})
+            target_link_options(${target} PRIVATE
+                --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+        endforeach()
         target_compile_definitions(totk_lab_diagnostic PRIVATE TOTK_LAB_PS4=1)
         ps4_kit_app(totk_lab_diagnostic)
         target_link_options(totk_lab_diagnostic PRIVATE
@@ -125,6 +143,21 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
+        add_executable(thread_failure_contract tests/thread_failure_contract.c
+            src/platform/thread_posix.c src/platform/time_posix.c)
+        target_include_directories(thread_failure_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(thread_failure_contract PRIVATE -Wall -Wextra -Werror
+            -march=btver2 -mno-avx2 -mno-fma)
+        target_link_libraries(thread_failure_contract PRIVATE Threads::Threads)
+        target_link_options(thread_failure_contract PRIVATE -Wl,--wrap=pthread_mutex_init
+            -Wl,--wrap=pthread_cond_init -Wl,--wrap=pthread_attr_init -Wl,--wrap=pthread_create)
+        add_test(NAME upstream_thread_failure_contract COMMAND thread_failure_contract)
+        set_tests_properties(upstream_thread_failure_contract PROPERTIES TIMEOUT 30)
+        foreach(target lifecycle_contract guest_memory_contract)
+            target_link_libraries(${target} PRIVATE Threads::Threads)
+            add_test(NAME upstream_${target} COMMAND ${target})
+            set_tests_properties(upstream_${target} PROPERTIES TIMEOUT 45)
+        endforeach()
         add_executable(vm_failure_contract tests/vm_failure_contract.c src/platform/lab_vm.c)
         target_include_directories(vm_failure_contract PRIVATE src)
         target_compile_options(vm_failure_contract PRIVATE -Wall -Wextra -Werror

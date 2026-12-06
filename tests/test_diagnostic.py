@@ -8,11 +8,11 @@ spec.loader.exec_module(diagnostic)
 
 
 def records():
-    result = [{"schema": 1, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}]
+    result = [{"schema": 2, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}]
     for name in diagnostic.SUITES:
         result += [{"event": "suite_begin", "name": name},
                    {"event": "suite_end", "name": name, "result": 0}]
-    return result + [{"event": "summary", "suites": 7, "failures": 0,
+    return result + [{"event": "summary", "suites": len(diagnostic.SUITES), "failures": 0,
                       "negative_control": False, "journal_error": False}]
 
 

@@ -7,20 +7,21 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-SUITES = ["time", "allocation", "threads", "synchronization", "events", "bounded_vm", "cpu_platform"]
+SUITES = ["time", "allocation", "threads", "synchronization", "events", "bounded_vm", "cpu_platform",
+          "thread_lifecycle", "checked_guest_memory"]
 
 
 def validate(records, negative=False):
-    if len(records) != 16:
+    if len(records) != 2 + 2 * len(SUITES):
         raise ValueError("Incomplete or extra diagnostic records")
-    if records[0] != {"schema": 1, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}:
+    if records[0] != {"schema": 2, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}:
         raise ValueError("Unexpected diagnostic identity")
     for index, name in enumerate(SUITES):
         if records[1 + index * 2] != {"event": "suite_begin", "name": name}:
             raise ValueError("Unexpected suite start/order")
         if records[2 + index * 2] != {"event": "suite_end", "name": name, "result": 0}:
             raise ValueError("Suite failed or result missing")
-    if records[-1] != {"event": "summary", "suites": 7, "failures": int(negative),
+    if records[-1] != {"event": "summary", "suites": len(SUITES), "failures": int(negative),
                        "negative_control": negative, "journal_error": False}:
         raise ValueError("Unexpected diagnostic summary")
 
@@ -41,8 +42,9 @@ def main():
             if result.returncode != int(negative):
                 raise ValueError(f"Runner status {result.returncode}: {result.stdout}\n{result.stderr}")
         records = [json.loads(line) for line in report.read_text().splitlines()]
-        validate(records[:16])
-        validate(records[16:], negative=True)
+        count = 2 + 2 * len(SUITES)
+        validate(records[:count])
+        validate(records[count:], negative=True)
         # The journal must not follow a symlink or claim success without a report.
         link = root / "link.jsonl"
         link.symlink_to(report)

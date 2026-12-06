@@ -9,6 +9,7 @@
     "plat_mutex_init", "plat_mutex_lock", "plat_mutex_lock_shared", "plat_mutex_trylock",
     "plat_mutex_trylock_shared", "plat_mutex_unlock", "plat_mutex_unlock_shared",
     "plat_now_ns", "plat_once", "plat_sleep_ms", "plat_sleep_ns",
-    "plat_thread_join", "plat_thread_new", "plat_thread_new_ex", "plat_wait_ns"
+    "plat_thread_join", "plat_thread_join_ns", "plat_thread_detach", "plat_thread_spawn",
+    "plat_thread_new", "plat_thread_new_ex", "plat_wait_ns"
   ]
 }
