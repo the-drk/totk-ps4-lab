@@ -10,6 +10,53 @@ concurrency:
   group: bringup-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  adapter-object-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch pinned read-only PC reference
+        run: python3 tools/lab.py fetch pc-recomp
+      - name: Compile all adapter sources at conservative x86-64-v2 baseline
+        run: |
+          mkdir -p build/adapter-audit
+          for source in src/platform/*.c; do
+            clang -O2 -Wall -Wextra -Werror -march=x86-64-v2 -fno-strict-aliasing \
+              -I refs/pc-recomp/runtime/platform -c "$source" \
+              -o "build/adapter-audit/$(basename "${source%.c}").o"
+          done
+          python3 refs/pc-recomp/tools/check_isa.py --objdump /usr/bin/objdump \
+            build/adapter-audit/*.o
+          if nm build/adapter-audit/*.o | grep -E ' [iI] '; then
+            echo 'Loader-time IFUNC dispatch is not supported by this adapter' >&2
+            exit 1
+          fi
+      - name: Verify ISA checker rejects an explicit AVX instruction
+        run: |
+          printf '%s\n' 'void unsupported(void) { __asm__ volatile("vzeroupper"); }' > build/adapter-audit/negative.c
+          clang -c build/adapter-audit/negative.c -o build/adapter-audit/negative.o
+          if python3 refs/pc-recomp/tools/check_isa.py --objdump /usr/bin/objdump \
+              build/adapter-audit/negative.o > build/adapter-audit/negative-check.log 2>&1; then
+            echo 'ISA negative control incorrectly passed' >&2
+            exit 1
+          fi
+          grep -q vzeroupper build/adapter-audit/negative-check.log
+          rm build/adapter-audit/negative.o
+      - name: Inventory missing external platform definitions
+        run: |
+          python3 tools/platform_coverage.py \
+            --header refs/pc-recomp/runtime/platform/platform.h \
+            --objects build/adapter-audit/*.o --output build/adapter-audit/coverage.json
+          nm -u build/adapter-audit/*.o > build/adapter-audit/undefined-symbols.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: adapter-object-audit
+          path: |
+            build/adapter-audit/coverage.json
+            build/adapter-audit/undefined-symbols.txt
+            build/adapter-audit/negative-check.log
+          retention-days: 14
   thread-races:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

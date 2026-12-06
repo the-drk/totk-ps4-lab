@@ -7,6 +7,17 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- A separate object-audit lane compiles every adapter C file at x86-64-v2,
+  a deliberately stricter subset than Jaguar (no AVX/BMI). The pinned upstream
+  ISA checker scans these objects; an explicit AVX negative-control object must
+  fail the checker. IFUNC symbols are rejected. This audits only these small,
+  unsanitized host objects, not the final executable, system libraries, generated
+  game code or PS4 ABI. Jaguar production-target checks remain separate work.
+- A preprocessed-header/object-symbol report lists implemented and missing
+  external platform functions. The declaration extractor is lexical, not an ABI
+  parser; its active header branch is Linux, not Orbis. Symbol presence does not
+  establish correctness. Missing functions are expected and remain undefined.
+
 - A pinned PC reference is fetched at the commit in `sources.lock.json`.
 - Original contract tests compile against its real `platform.h` and exercise
   CAS/xadd conventions, integer counter scaling and MXCSR save/restore.
