@@ -60,6 +60,11 @@ Default output: `~/totk-ps4-lab-build/adapters/`. All six adapter sources have
 cross-compiled locally; five contract EBOOTs passed the kit's OELF segment checks.
 They have not run on hardware. See [validation evidence](docs/VALIDATION.md).
 
+The optional EBOOT build now also includes a **unified seven-suite diagnostic**
+and a bounded VM experiment. The diagnostic links pinned CPU helpers with the
+adapters, records structured results and has a watchdog; it has no graphics/UI.
+See [diagnostic design, commands and limitations](docs/DIAGNOSTIC.md).
+
 Optional reference checkouts, ignored by Git:
 
 ```bash

@@ -2,6 +2,7 @@
 // No Linux-only APIs, priority changes, affinity guesses or signal interruption.
 #include "platform.h"
 #include <pthread.h>
+#include <limits.h>
 #include <stdlib.h>
 
 struct PlatThread {
@@ -20,6 +21,9 @@ PlatThread *plat_thread_new_ex(PlatThreadFn fn, void *arg, const char *name, siz
     // Portable POSIX has no thread-name API. Naming is diagnostic, not simulated.
     (void)name;
     if (!fn) return NULL;
+    // The kit may clamp tiny stacks up to its own minimum. Reject malformed
+    // explicit requests here so host and console contract behavior agrees.
+    if (stack && stack < PTHREAD_STACK_MIN) return NULL;
     PlatThread *thread = calloc(1, sizeof(*thread));
     if (!thread) return NULL;
     thread->fn = fn;

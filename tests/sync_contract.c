@@ -40,7 +40,10 @@ int main(void) {
     // Concurrent first use exercises publication of the zero-initialized lock.
     for (int i = 0; i < THREADS; ++i) {
         threads[i] = plat_thread_new(increment, NULL, "sync-worker");
-        if (!threads[i]) return 1;
+        if (!threads[i]) {
+            for (int j = 0; j < i; ++j) plat_thread_join(threads[j]);
+            return 1;
+        }
     }
     for (int i = 0; i < THREADS; ++i) plat_thread_join(threads[i]);
     failures += expect(counter == THREADS * ITERATIONS, "exclusive contention preserves increments");
@@ -62,7 +65,14 @@ int main(void) {
     plat_mutex_unlock(&mutex);
     for (int i = 0; i < THREADS; ++i) {
         threads[i] = plat_thread_new(waiter, NULL, "condition-waiter");
-        if (!threads[i]) return 1;
+        if (!threads[i]) {
+            plat_mutex_lock(&mutex);
+            ready = 1;
+            plat_cond_broadcast(&condition);
+            plat_mutex_unlock(&mutex);
+            for (int j = 0; j < i; ++j) plat_thread_join(threads[j]);
+            return 1;
+        }
     }
     plat_mutex_lock(&mutex);
     while (waiting != THREADS) plat_cond_wait(&condition, &mutex);

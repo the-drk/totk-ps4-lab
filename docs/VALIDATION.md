@@ -4,6 +4,14 @@ Date: 2026-12-06. No console tests performed.
 
 ## Adapter PS4 cross-build (2026-12-06)
 
+The subsequent unified diagnostic increment also cross-compiled, linked and
+converted `vm_contract` and `totk_lab_diagnostic` successfully; both passed the
+kit's OELF segment guard. The aggregate runner includes all seven suites,
+including the pinned CPU/platform test. Seven known target output sets are
+hashed by `tools/ps4_build_report.py` with undefined-symbol inventories. The
+separate laboratory VM source also compiles in the adapter archive. No console
+execution or packages were involved. See `DIAGNOSTIC.md` for exact scope.
+
 Using the existing WSL kit and SDK, without installing dependencies or modifying
 kit files, all six current adapter sources compiled with Clang 21.1.8 and Jaguar
 flags into `libps4_adapter_compile.a`. Five synthetic contract executables

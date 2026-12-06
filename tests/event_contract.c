@@ -33,7 +33,18 @@ static void worker(void *raw) {
 static int start_workers(PlatThread **threads, PlatEvent *event) {
     for (int i = 0; i < WORKERS; ++i) {
         threads[i] = plat_thread_new(worker, event, "event-waiter");
-        if (!threads[i]) return 0;
+        if (!threads[i]) {
+            // Release and join already-started workers before the aggregate
+            // runner continues. Auto events need one acknowledged token each.
+            for (int token = 1; token <= i; ++token) {
+                plat_event_set(event);
+                plat_mutex_lock(&progress_lock);
+                while (passed < token) plat_cond_wait(&progress_changed, &progress_lock);
+                plat_mutex_unlock(&progress_lock);
+            }
+            for (int j = 0; j < i; ++j) plat_thread_join(threads[j]);
+            return 0;
+        }
     }
     plat_mutex_lock(&progress_lock);
     while (started != WORKERS) plat_cond_wait(&progress_changed, &progress_lock);

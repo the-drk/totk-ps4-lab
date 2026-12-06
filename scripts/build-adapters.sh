@@ -18,6 +18,8 @@ printf 'Compile-only adapter archive. No runtime link, package or deployment. Bu
 if [[ "${TOTK_LAB_EBOOTS:-0}" == 1 ]]; then
     cmake --build "$BUILD" --target alloc_contract_eboot thread_contract_eboot \
         sync_contract_eboot event_contract_eboot platform_contract_eboot \
+        vm_contract_eboot totk_lab_diagnostic_eboot \
         --parallel "${TOTK_LAB_JOBS:-2}"
+    python3 "$ROOT/tools/ps4_build_report.py" --build "$BUILD"
     printf 'Synthetic contract EBOOTs only; not console-tested. No package or deployment.\n'
 fi

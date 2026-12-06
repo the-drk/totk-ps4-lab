@@ -70,9 +70,10 @@ jobs:
           cmake -S . -B build/tsan -G Ninja \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
-            -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g"
-          cmake --build build/tsan --target thread_contract sync_contract event_contract file_contract cpu_platform_contract --parallel 2
-          ctest --test-dir build/tsan -R 'upstream_(thread|sync|event|file|cpu_platform)_contract' --repeat until-fail:5 --output-on-failure
+            -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g"
+          cmake --build build/tsan --target thread_contract sync_contract event_contract file_contract cpu_platform_contract totk_lab_diagnostic --parallel 2
+          ctest --test-dir build/tsan -R 'upstream_(thread|sync|event|file|cpu_platform|diagnostic)_contract' --repeat until-fail:5 --output-on-failure
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -95,7 +96,8 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           cmake --build build/contracts --parallel 2
           ctest --test-dir build/contracts --output-on-failure
-          ctest --test-dir build/contracts -R 'upstream_(thread|sync|event|file|cpu_platform)_contract' --repeat until-fail:10 --output-on-failure
+          ctest --test-dir build/contracts -R 'upstream_(thread|sync|event|file|cpu_platform|vm|vm_failure|diagnostic)_contract' --repeat until-fail:10 --output-on-failure
+          python3 tools/check_diagnostic.py --executable build/contracts/totk_lab_diagnostic
       - name: Inventory adapter blockers
         run: python3 tools/audit_platform.py --output build/platform-audit.json
       - uses: actions/upload-artifact@v4
