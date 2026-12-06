@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/platform/**', 'tests/*contract.c', 'CMakeLists.txt', '.github/workflows/io-stress.yml']
+    paths: ['src/platform/**', 'tests/*contract.c', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/io-stress.yml']
 permissions:
   contents: read
 concurrency:
