@@ -9,17 +9,50 @@
 
 struct PlatFile { int fd; };
 
-PlatFile *plat_file_open(const char *path) {
-    if (!path) return NULL;
-    size_t length = strlen(path);
-    if (length >= PLAT_PATH_MAX) return NULL;
-    char normalized[PLAT_PATH_MAX];
+static int normalize(const char *path, char normalized[PLAT_PATH_MAX]) {
+    if (!path) return 0;
+    size_t length = strnlen(path, PLAT_PATH_MAX);
+    if (!length || length >= PLAT_PATH_MAX) return 0;
     for (size_t i = 0; i <= length; ++i) normalized[i] = path[i] == '\\' ? '/' : path[i];
+    return 1;
+}
+
+static int path_info(const char *path, struct stat *info) {
+    char normalized[PLAT_PATH_MAX];
+    if (!normalize(path, normalized)) return 0;
+    int result;
+    do { result = stat(normalized, info); } while (result < 0 && errno == EINTR);
+    return result == 0;
+}
+
+int plat_file_exists(const char *path) {
+    struct stat info;
+    return path_info(path, &info) && S_ISREG(info.st_mode);
+}
+
+int plat_dir_exists(const char *path) {
+    struct stat info;
+    return path_info(path, &info) && S_ISDIR(info.st_mode);
+}
+
+int64_t plat_file_size(const char *path) {
+    struct stat info;
+    if (!path_info(path, &info) || !S_ISREG(info.st_mode) || info.st_size < 0) return -1;
+    return (int64_t)info.st_size;
+}
+
+PlatFile *plat_file_open(const char *path) {
+    char normalized[PLAT_PATH_MAX];
+    if (!normalize(path, normalized)) return NULL;
     int fd;
-    do { fd = open(normalized, O_RDONLY | O_CLOEXEC); } while (fd < 0 && errno == EINTR);
+    // O_NONBLOCK prevents a FIFO/device path hanging before regular-file type
+    // validation. It has no effect on regular-file positional reads.
+    do { fd = open(normalized, O_RDONLY | O_CLOEXEC | O_NONBLOCK); } while (fd < 0 && errno == EINTR);
     if (fd < 0) return NULL;
     struct stat info;
-    if (fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
+    int result;
+    do { result = fstat(fd, &info); } while (result < 0 && errno == EINTR);
+    if (result != 0 || !S_ISREG(info.st_mode)) {
         close(fd);
         return NULL;
     }
@@ -46,4 +79,49 @@ int64_t plat_file_pread(PlatFile *file, void *buffer, uint32_t count, uint64_t o
     do { result = pread(file->fd, buffer, count, (off_t)offset); } while (result < 0 && errno == EINTR);
     if (result < 0) return errno == EFAULT ? -2 : -1;
     return result; // Short reads are returned, not hidden; caller owns retry policy.
+}
+
+int plat_file_id(PlatFile *file, PlatFileId *out) {
+    if (!file || !out) return 0;
+    struct stat info;
+    int result;
+    do { result = fstat(file->fd, &info); } while (result < 0 && errno == EINTR);
+    if (result < 0 || info.st_size < 0 || !S_ISREG(info.st_mode)) return 0;
+    // Opaque identity units only, not a UTC timestamp API. Unsigned arithmetic
+    // keeps old/pre-epoch timestamps defined. No creation-time promise on POSIX.
+    PlatFileId value = {(uint64_t)info.st_dev, (uint64_t)info.st_ino, (uint64_t)info.st_size,
+        (uint64_t)info.st_mtim.tv_sec * UINT64_C(1000000000) + (uint64_t)info.st_mtim.tv_nsec,
+        (uint64_t)info.st_ctim.tv_sec * UINT64_C(1000000000) + (uint64_t)info.st_ctim.tv_nsec};
+    *out = value;
+    return 1;
+}
+
+uint8_t *plat_file_read(const char *path, uint64_t *size) {
+    PlatFile *file = plat_file_open(path);
+    if (!file) return NULL;
+    PlatFileId before, after;
+    uint8_t *data = NULL;
+    if (!plat_file_id(file, &before) || !before.size || before.size > (UINT64_C(1) << 30)) goto done;
+    data = malloc((size_t)before.size + 1);
+    if (!data) goto done;
+    uint64_t offset = 0;
+    while (offset < before.size) {
+        uint32_t count = (uint32_t)(before.size - offset);
+        if (count > 1024 * 1024) count = 1024 * 1024;
+        int64_t result = plat_file_pread(file, data + offset, count, offset);
+        if (result <= 0 || (uint64_t)result > count) goto failed;
+        offset += (uint64_t)result;
+    }
+    if (!plat_file_id(file, &after) || before.volume != after.volume || before.file_id != after.file_id
+        || before.size != after.size || before.write_time != after.write_time
+        || before.create_time != after.create_time) goto failed;
+    data[before.size] = 0;
+    if (size) *size = before.size;
+    goto done;
+failed:
+    free(data);
+    data = NULL;
+done:
+    plat_file_close(file);
+    return data;
 }

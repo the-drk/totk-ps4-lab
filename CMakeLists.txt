@@ -115,7 +115,7 @@ if(TOTK_PC_SOURCE)
         add_library(ps4_adapter_compile STATIC src/platform/alloc_posix.c
             src/platform/event.c src/platform/file_posix.c src/platform/sync_posix.c
             src/platform/thread_posix.c src/platform/time_posix.c src/platform/lab_vm.c
-            src/platform/lab_guest_memory.c)
+            src/platform/lab_guest_memory.c src/platform/lab_stream.c)
         target_include_directories(ps4_adapter_compile PRIVATE
             "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(ps4_adapter_compile PRIVATE -Wall -Wextra -Werror
@@ -200,6 +200,23 @@ if(TOTK_PC_SOURCE)
         target_link_libraries(file_contract PRIVATE Threads::Threads)
         add_test(NAME upstream_file_contract COMMAND file_contract)
         set_tests_properties(upstream_file_contract PROPERTIES TIMEOUT 30)
+        add_executable(file_metadata_contract tests/file_metadata_contract.c src/platform/file_posix.c)
+        add_executable(file_failure_contract tests/file_failure_contract.c src/platform/file_posix.c)
+        target_link_options(file_failure_contract PRIVATE -Wl,--wrap=malloc -Wl,--wrap=open
+            -Wl,--wrap=stat -Wl,--wrap=fstat -Wl,--wrap=pread)
+        add_executable(stream_contract tests/stream_contract.c src/platform/lab_stream.c
+            src/platform/file_posix.c src/platform/lab_guest_memory.c src/platform/lab_vm.c
+            src/platform/thread_posix.c src/platform/time_posix.c)
+        target_link_options(stream_contract PRIVATE -Wl,--wrap=malloc
+            -Wl,--wrap=plat_file_id -Wl,--wrap=plat_file_pread)
+        target_link_libraries(stream_contract PRIVATE Threads::Threads)
+        foreach(target file_metadata_contract file_failure_contract stream_contract)
+            target_include_directories(${target} PRIVATE src "${TOTK_PC_SOURCE}/runtime/platform")
+            target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                -march=btver2 -mno-avx2 -mno-fma)
+            add_test(NAME upstream_${target} COMMAND ${target})
+            set_tests_properties(upstream_${target} PROPERTIES TIMEOUT 45)
+        endforeach()
         add_test(NAME upstream_alloc_contract COMMAND alloc_contract)
         set_tests_properties(upstream_alloc_contract PROPERTIES TIMEOUT 15)
         target_link_libraries(event_contract PRIVATE Threads::Threads)

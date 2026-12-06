@@ -70,6 +70,9 @@ described in [lifecycle and memory bring-up](docs/LIFECYCLE-AND-MEMORY.md).
 Instrumented dirty-page snapshots and generation-based exclusive operations are
 described in [memory tracking](docs/MEMORY-TRACKING.md); these do not replace
 the runtime's direct-pointer VM or native CPU helpers.
+Read-only metadata, bounded whole-file reads and the staged file-to-checked-memory
+bridge are documented in [file streaming](docs/FILE-STREAMING.md). The bridge is
+not a game filesystem or direct-pointer pager.
 
 Optional reference checkouts, ignored by Git:
 
