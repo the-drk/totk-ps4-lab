@@ -23,8 +23,8 @@ jobs:
             -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g"
-          cmake --build build/tsan --target thread_contract --parallel 2
-          ctest --test-dir build/tsan -R upstream_thread_contract --output-on-failure
+          cmake --build build/tsan --target thread_contract sync_contract --parallel 2
+          ctest --test-dir build/tsan -R 'upstream_(thread|sync)_contract' --output-on-failure
       - uses: actions/upload-artifact@v4
         if: always()
         with:
