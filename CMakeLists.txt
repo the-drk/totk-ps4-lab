@@ -39,6 +39,10 @@ if(TOTK_PC_SOURCE)
         message(FATAL_ERROR "TOTK_PC_SOURCE must contain the pinned PC runtime")
     endif()
     add_executable(platform_contract tests/platform_contract.c src/platform/time_posix.c)
+    add_executable(alloc_contract tests/alloc_contract.c src/platform/alloc_posix.c)
+    target_include_directories(alloc_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+    target_compile_options(alloc_contract PRIVATE -Wall -Wextra -Werror
+        -march=btver2 -mno-avx2 -mno-fma)
     add_executable(thread_contract tests/thread_contract.c
         src/platform/thread_posix.c src/platform/time_posix.c)
     add_executable(sync_contract tests/sync_contract.c src/platform/sync_posix.c
@@ -58,6 +62,9 @@ if(TOTK_PC_SOURCE)
     target_compile_options(platform_contract PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)
     if(TOTK_LAB_PS4)
+        ps4_kit_app(alloc_contract)
+        target_link_options(alloc_contract PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
         ps4_kit_app(event_contract)
         target_link_options(event_contract PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
@@ -72,6 +79,8 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
+        add_test(NAME upstream_alloc_contract COMMAND alloc_contract)
+        set_tests_properties(upstream_alloc_contract PROPERTIES TIMEOUT 15)
         target_link_libraries(event_contract PRIVATE Threads::Threads)
         add_test(NAME upstream_event_contract COMMAND event_contract)
         set_tests_properties(upstream_event_contract PROPERTIES TIMEOUT 30)

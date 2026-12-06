@@ -7,6 +7,16 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- The aligned-allocation subset uses `posix_memalign` and the matching `free`.
+  It rejects zero sizes, invalid/small alignments and requests beyond PTRDIFF_MAX;
+  it does not round sizes. Synthetic tests cover non-multiple sizes and alignments
+  through 16 KiB. These are heap allocations, not guest VM reservations, GPU memory,
+  physical alignment or proof of working Orbis allocation wrappers.
+- `ci/adapter-api-baseline.json` lists 29 required external definitions. The object
+  audit fails if any disappear or stop matching the preprocessed declarations.
+  The previous report contained 27 adapter definitions out of 165 external header
+  declarations; this is symbol coverage, not a percentage of runtime completion.
+
 - A separate object-audit lane compiles every adapter C file at x86-64-v2,
   a deliberately stricter subset than Jaguar (no AVX/BMI). The pinned upstream
   ISA checker scans these objects; an explicit AVX negative-control object must
