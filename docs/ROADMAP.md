@@ -33,6 +33,13 @@ working audio/input, no kernel/driver errors and correct relaunch.
 4. Build an asset-free runtime selftest linked to the kit without duplicate wrappers.
 5. Keep the old PS4 port as reference; reopen its build only if its licensed base is recovered.
 
+Current partial evidence: hosted Actions compile five real pinned runtime objects
+and relocatably link them together and with the original adapters. Three more
+units stop at real generated-header boundaries. This is not item 4 complete: no
+runtime executable or backend VM/fiber/interruption implementation exists.
+Laboratory async I/O, atomic scatter commits and recursive/blocking-once tests
+reduce isolated integration risks but do not replace the guest scheduler.
+
 Gate: unit/selftests passing, documented memory budget and error paths; unsupported
 services fail visibly rather than returning fabricated success.
 

@@ -7,6 +7,17 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- Bounded asynchronous I/O/scatter commits, blocking once publication and native
+  recursive locks now have dedicated tests. Clang/GCC `-O0/-O2/-O3` hosted lanes
+  repeat eleven I/O/lock suites 25 times, preserve JUnit/compiler/source/binary-hash
+  evidence and run static analysis. The external baseline is 43 definitions and
+  the console diagnostic is eleven suites/schema 4. See
+  [async I/O and locks](ASYNC-IO-AND-LOCKS.md).
+- Selected real pinned runtime units compile and undergo two relocatable links
+  without runtime stubs. Missing generated-header boundaries remain explicit;
+  the gate inventories unresolved platform services rather than pretending the
+  laboratory APIs satisfy them. See [runtime link gap](RUNTIME-LINK-GAP.md).
+
 - Read-only file metadata/whole-file reads and staged file-to-checked-memory
   transfers have dedicated host fixture and fault suites. Both sanitizer lanes
   repeat them, including a 1000-transfer byte-array/dirty-page oracle and 160

@@ -37,3 +37,8 @@ class EvidenceTests(unittest.TestCase):
             path.write_bytes(b"abc")
             self.assertEqual(MODULE.artifact(path), {"name": "fixture", "bytes": 3,
                 "sha256": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"})
+
+    def test_invalid_time(self):
+        for value in ("nan", "inf", "-1", "nonsense"):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.parse(f'<testsuite><testcase name="one" time="{value}"/></testsuite>')

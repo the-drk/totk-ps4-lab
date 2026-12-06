@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import math
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
@@ -26,7 +27,13 @@ def junit_summary(path, required):
         # CTest emits status=run; unknown status must not imply a pass.
         if case.get("status", "run") not in ("run", "passed"):
             raise ValueError("Unexpected test status")
-    return [{"name": case.get("name"), "seconds": float(case.get("time", "0"))} for case in cases]
+    summary = []
+    for case in cases:
+        seconds = float(case.get("time", "0"))
+        if not math.isfinite(seconds) or seconds < 0:
+            raise ValueError("Invalid elapsed time in evidence")
+        summary.append({"name": case.get("name"), "seconds": seconds})
+    return summary
 
 
 def artifact(path):
