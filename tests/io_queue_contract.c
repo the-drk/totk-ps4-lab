@@ -159,6 +159,24 @@ int main(void) {
     }
     for (unsigned i = 0; i < 4; ++i) plat_thread_join(producers[i]);
     REQUIRE(!failures && lab_guest_read(memory, 0, output, 16384) && !memcmp(source, output, 16384));
+    // Submit a scatter request while another request holds the sole worker.
+    // Reusing the caller descriptors must not redirect the accepted transfer.
+    block_worker();
+    LabIoTicket barrier = lab_io_submit(queue, path, 0, memory, 0, 1);
+    REQUIRE(barrier); await_worker();
+    LabStreamSegment vector[] = {{0, 32768, 4096}, {4096, 49152, 4096}, {8192, 32768, 8}};
+    LabIoTicket scatter = lab_io_submitv(queue, path, memory, vector, 3);
+    REQUIRE(scatter);
+    memset(vector, 0xff, sizeof(vector));
+    unblock_worker();
+    REQUIRE(finish(barrier, LAB_STREAM_OK) && finish(scatter, LAB_STREAM_OK));
+    REQUIRE(lab_guest_read(memory, 32768, output, 4096));
+    REQUIRE(!memcmp(output, source + 8192, 8) && !memcmp(output + 8, source + 8, 4088));
+    REQUIRE(lab_guest_read(memory, 49152, output, 4096) && !memcmp(output, source + 4096, 4096));
+    REQUIRE(!lab_io_submitv(queue, path, memory, NULL, 1));
+    REQUIRE(!lab_io_submitv(queue, path, memory, vector, 0));
+    REQUIRE(!lab_io_submitv(queue, path, memory, vector, LAB_GUEST_MAX_SEGMENTS + 1));
+    REQUIRE(!lab_io_submitv(queue, path, memory, vector, 3));
     // Queue owns an open handle, not a pathname to resolve later.
     block_worker();
     LabIoTicket first = lab_io_submit(queue, path, 0, memory, 0, 1);

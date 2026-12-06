@@ -16,6 +16,10 @@ LabIoQueue *lab_io_queue_new(void);
 // on rejection. Caller retains guest-memory ownership through terminal status.
 LabIoTicket lab_io_submit(LabIoQueue *queue, const char *path, uint64_t file_offset,
     LabGuestMemory *memory, uint64_t guest_offset, size_t bytes);
+// Descriptors are copied on successful submission; callers may immediately
+// reuse their descriptor array. Same bounds/atomic commit as lab_stream_readv.
+LabIoTicket lab_io_submitv(LabIoQueue *queue, const char *path, LabGuestMemory *memory,
+    const LabStreamSegment *segments, size_t count);
 // Output remains unchanged for invalid/stale tickets. Terminal slots remain
 // occupied until released, bounding both pending requests and unconsumed results.
 int lab_io_poll(LabIoQueue *queue, LabIoTicket ticket, LabIoStatus *out);

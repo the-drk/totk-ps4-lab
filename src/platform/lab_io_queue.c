@@ -8,8 +8,8 @@ typedef struct {
     LabIoTicket ticket;
     PlatFile *file;
     LabGuestMemory *memory;
-    uint64_t file_offset, guest_offset;
-    size_t bytes;
+    LabStreamSegment segments[LAB_GUEST_MAX_SEGMENTS];
+    size_t count;
     LabIoStatus status;
 } Request;
 struct LabIoQueue {
@@ -48,8 +48,11 @@ static void *run(void *raw) {
         next->status.state = LAB_IO_RUNNING;
         checked(pthread_cond_broadcast(&q->changed));
         checked(pthread_mutex_unlock(&q->lock));
-        LabStreamResult result = lab_stream_read(next->file, next->file_offset,
-            next->memory, next->guest_offset, next->bytes);
+        LabStreamResult result;
+        if (next->count == 1) {
+            const LabStreamSegment *r = &next->segments[0];
+            result = lab_stream_read(next->file, r->file_offset, next->memory, r->guest_offset, r->bytes);
+        } else result = lab_stream_readv(next->file, next->memory, next->segments, next->count);
         plat_file_close(next->file);
         checked(pthread_mutex_lock(&q->lock));
         next->file = NULL;
@@ -85,9 +88,22 @@ failed_mutex:
 }
 LabIoTicket lab_io_submit(LabIoQueue *q, const char *path, uint64_t file_offset,
     LabGuestMemory *memory, uint64_t guest_offset, size_t bytes) {
-    if (!q || !memory || !bytes || bytes > LAB_VM_MAX_BYTES
-        || file_offset > INT64_MAX || bytes > (uint64_t)INT64_MAX - file_offset
-        || guest_offset > UINT64_MAX - bytes) return 0;
+    LabStreamSegment segment = {file_offset, guest_offset, bytes};
+    return lab_io_submitv(q, path, memory, &segment, 1);
+}
+LabIoTicket lab_io_submitv(LabIoQueue *q, const char *path, LabGuestMemory *memory,
+    const LabStreamSegment *segments, size_t count) {
+    if (!q || !memory || !segments || !count || count > LAB_GUEST_MAX_SEGMENTS) return 0;
+    LabStreamSegment requests[LAB_GUEST_MAX_SEGMENTS];
+    size_t total = 0;
+    for (size_t i = 0; i < count; ++i) {
+        requests[i] = segments[i];
+        const LabStreamSegment *r = &requests[i];
+        if (!r->bytes || r->bytes > LAB_VM_MAX_BYTES - total || r->file_offset > INT64_MAX
+            || r->bytes > (uint64_t)INT64_MAX - r->file_offset
+            || r->guest_offset > UINT64_MAX - r->bytes) return 0;
+        total += r->bytes;
+    }
     PlatFile *file = plat_file_open(path);
     if (!file) return 0;
     checked(pthread_mutex_lock(&q->lock));
@@ -97,8 +113,12 @@ LabIoTicket lab_io_submit(LabIoQueue *q, const char *path, uint64_t file_offset,
     LabIoTicket ticket = 0;
     if (slot && !q->closing && q->next != UINT64_MAX) {
         ticket = ++q->next;
-        *slot = (Request){ticket, file, memory, file_offset, guest_offset, bytes,
-                         {LAB_IO_QUEUED, LAB_STREAM_OK}};
+        slot->ticket = ticket;
+        slot->file = file;
+        slot->memory = memory;
+        slot->count = count;
+        for (size_t i = 0; i < count; ++i) slot->segments[i] = requests[i];
+        slot->status = (LabIoStatus){LAB_IO_QUEUED, LAB_STREAM_OK};
         checked(pthread_cond_broadcast(&q->changed));
     }
     checked(pthread_mutex_unlock(&q->lock));
