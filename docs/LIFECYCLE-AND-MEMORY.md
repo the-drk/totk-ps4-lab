@@ -65,4 +65,5 @@ These changes extend the symbol baseline from 32 to 35 platform definitions.
 The nine-target PS4 build report includes standalone lifecycle/checked-memory
 executables plus the aggregate runner. Local SDK compile/link/EBOOT conversion
 is separate from hosted sanitizer execution; neither is console execution.
-Guest fibers, asynchronous interruption, runtime VM and graphics remain absent.
+Asynchronous interruption, runtime VM and graphics remain absent. A host-tested fiber
+adapter exists separately: [scheduler and fiber contract](SCHEDULER-CONTRACT.md).

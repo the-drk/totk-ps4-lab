@@ -36,7 +36,10 @@ working audio/input, no kernel/driver errors and correct relaunch.
 Current partial evidence: hosted Actions compile five real pinned runtime objects
 and relocatably link them together and with the original adapters. Three more
 units stop at real generated-header boundaries. This is not item 4 complete: no
-runtime executable or backend VM/fiber/interruption implementation exists.
+runtime executable or backend VM/interruption implementation exists. A fiber
+adapter and its contract tests exist on the host only; see
+[scheduler and fiber contract](SCHEDULER-CONTRACT.md). It is not yet compiled for
+or run on the console.
 Laboratory async I/O, atomic scatter commits and recursive/blocking-once tests
 reduce isolated integration risks but do not replace the guest scheduler.
 
