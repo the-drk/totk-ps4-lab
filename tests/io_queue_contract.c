@@ -15,6 +15,7 @@ static uint64_t order[16];
 static unsigned order_count;
 static int record_order;
 static unsigned char source[65536], output[65536];
+static unsigned char model[65536];
 static LabIoQueue *queue;
 static LabGuestMemory *memory;
 static char path[128];
@@ -177,6 +178,49 @@ int main(void) {
     REQUIRE(!lab_io_submitv(queue, path, memory, vector, 0));
     REQUIRE(!lab_io_submitv(queue, path, memory, vector, LAB_GUEST_MAX_SEGMENTS + 1));
     REQUIRE(!lab_io_submitv(queue, path, memory, vector, 3));
+    // Independent queue/commit oracle: each round gates the first request,
+    // fills every slot, cancels a seeded subset, then compares ordered overlapping
+    // commits and the exact union of dirty pages against a plain byte model.
+    REQUIRE(lab_guest_read(memory, 0, model, sizeof(model)));
+    REQUIRE(lab_guest_dirty_snapshot(memory, dirty, sizeof(dirty), 1));
+    uint32_t seed = 0x618371;
+    for (unsigned round = 0; round < 250; ++round) {
+        uint64_t from[LAB_IO_CAPACITY], to[LAB_IO_CAPACITY];
+        size_t bytes[LAB_IO_CAPACITY];
+        int cancelled[LAB_IO_CAPACITY] = {0};
+        unsigned char expected_dirty[16] = {0};
+        block_worker();
+        for (unsigned i = 0; i < LAB_IO_CAPACITY; ++i) {
+            seed = seed * 1664525u + 1013904223u; bytes[i] = 1 + seed % 4096;
+            seed = seed * 1664525u + 1013904223u; from[i] = seed % (sizeof(source) - bytes[i] + 1);
+            seed = seed * 1664525u + 1013904223u; to[i] = seed % (sizeof(source) - bytes[i] + 1);
+            tickets[i] = lab_io_submit(queue, path, from[i], memory, to[i], bytes[i]);
+            REQUIRE(tickets[i]);
+            if (!i) await_worker();
+        }
+        REQUIRE(!lab_io_submit(queue, path, 0, memory, 0, 1));
+        for (unsigned i = 1; i < LAB_IO_CAPACITY; ++i) {
+            seed = seed * 1664525u + 1013904223u;
+            if (seed & 4) { REQUIRE(lab_io_cancel(queue, tickets[i])); cancelled[i] = 1; }
+        }
+        for (unsigned i = 0; i < LAB_IO_CAPACITY; ++i) {
+            if (cancelled[i]) continue;
+            memcpy(model + to[i], source + from[i], bytes[i]);
+            for (size_t page = to[i] / 4096; page <= (to[i] + bytes[i] - 1) / 4096; ++page)
+                expected_dirty[page] = 1;
+        }
+        unblock_worker();
+        for (unsigned i = 0; i < LAB_IO_CAPACITY; ++i) {
+            if (!cancelled[i]) REQUIRE(finish(tickets[i], LAB_STREAM_OK));
+            else {
+                REQUIRE(lab_io_wait(queue, tickets[i], 0, &status) == 1 && status.state == LAB_IO_CANCELLED);
+                REQUIRE(lab_io_release(queue, tickets[i]));
+            }
+        }
+        REQUIRE(lab_guest_read(memory, 0, output, sizeof(output)) && !memcmp(output, model, sizeof(model)));
+        REQUIRE(lab_guest_dirty_snapshot(memory, dirty, sizeof(dirty), 1)
+            && !memcmp(dirty, expected_dirty, sizeof(dirty)));
+    }
     // Queue owns an open handle, not a pathname to resolve later.
     block_worker();
     LabIoTicket first = lab_io_submit(queue, path, 0, memory, 0, 1);
