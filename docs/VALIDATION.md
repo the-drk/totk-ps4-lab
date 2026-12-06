@@ -2,6 +2,24 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Lifecycle and checked memory validation
+
+Commit `f383889` passed all six hosted jobs:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/47699491369
+The nine-suite aggregate runner and standalone lifecycle/checked-memory suites
+passed five repeated TSan runs and the initial plus ten repeated ASan/UBSan runs.
+Native-init/create failure injection passed under ASan/UBSan. Journal schema 2
+validation passed including the negative exit/path controls. Object auditing,
+the expanded 35-definition baseline and existing CPU checks passed.
+
+The committed sources cross-built with the existing local kit into nine known
+EBOOT targets, including standalone lifecycle/checked-memory tests and the
+expanded aggregate runner. Changed OELFs passed the segment guard, and hashes/
+undefined-symbol inventories were regenerated with provenance for `f383889`.
+Thirteen Python tooling tests passed locally under WSL. No console execution,
+package creation or external kit modifications were performed. See
+`LIFECYCLE-AND-MEMORY.md` for timed-join and checked-access limitations.
+
 ## Unified diagnostic validation
 
 Commit `401f504` passed all six hosted bring-up jobs:

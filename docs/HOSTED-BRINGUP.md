@@ -7,6 +7,14 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- Extended thread ownership checks exercise timed join, detach and spawn, with
+  callback/public-handle references and host native-init/create fault injection.
+  Checked-copy memory tests exhaust 81 mixed 4 KiB permission combinations and
+  crossing accesses on 16 KiB backing. Both new suites run standalone and in the
+  expanded nine-suite diagnostic under repeated sanitizers. These experiments
+  do not provide guest fibers, hard realtime joins or direct-pointer guest VM.
+  Details: [lifecycle and memory](LIFECYCLE-AND-MEMORY.md).
+
 - The unified seven-suite diagnostic runs under repeated ASan/UBSan and TSan.
   Its host journal checker tests complete ordered results, append, negative exit,
   symlink/FIFO rejection and the report size cap. A separate bounded VM experiment
@@ -45,7 +53,7 @@ No SDK, game input, private save, generated game code or game shader is used.
   it does not round sizes. Synthetic tests cover non-multiple sizes and alignments
   through 16 KiB. These are heap allocations, not guest VM reservations, GPU memory,
   physical alignment or proof of working Orbis allocation wrappers.
-- `ci/adapter-api-baseline.json` lists 32 required external definitions. The object
+- `ci/adapter-api-baseline.json` lists 35 required external definitions. The object
   audit fails if any disappear or stop matching the preprocessed declarations.
   The previous report contained 27 adapter definitions out of 165 external header
   declarations; this is symbol coverage, not a percentage of runtime completion.
