@@ -7,6 +7,14 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- The ten-suite diagnostic includes software dirty-page snapshots and checked
+  little-endian CAS/generation-exclusive operations. A seeded 10,000-operation
+  independent byte-array oracle checks permissions, bytes, dirty snapshots and
+  CAS outcomes. Tests cover ABA, same-value/page writes, stale region lifetimes
+  and concurrent exclusive increments. These are serialized instrumented-memory
+  experiments, not native ARM monitor emulation or direct-pointer write tracking.
+  See [memory tracking](MEMORY-TRACKING.md).
+
 - Extended thread ownership checks exercise timed join, detach and spawn, with
   callback/public-handle references and host native-init/create fault injection.
   Checked-copy memory tests exhaust 81 mixed 4 KiB permission combinations and

@@ -2,6 +2,25 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Instrumented tracking/exclusive validation
+
+Commit `b1292bd` passed all six hosted bring-up jobs:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/47700238547
+The ten-suite diagnostic and standalone tracking tests passed five repeated TSan
+runs and initial plus ten repeated ASan/UBSan runs. Coverage includes the
+10,000-operation independent permission/data/dirty/CAS oracle, ABA and lifetime
+monitor rejection, conservative same-page invalidation and 4000 concurrent
+exclusive-loop increments per tracking-suite execution. Journal schema 3 checks,
+CPU suites, object audit and the 35-symbol baseline passed. Repository checks:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/47700238696
+
+The committed sources cross-compiled and linked into ten known synthetic EBOOT
+targets using the existing kit. Changed OELFs passed the segment guard. Build
+hashes and undefined-symbol inventories were regenerated with provenance for
+`b1292bd`. Thirteen Python tooling tests passed locally. These results do not
+validate native ARM exclusives, raw-pointer write tracking, rendering or console
+execution. See `MEMORY-TRACKING.md` for instrumented-access-only guarantees.
+
 ## Lifecycle and checked memory validation
 
 Commit `f383889` passed all six hosted jobs:
