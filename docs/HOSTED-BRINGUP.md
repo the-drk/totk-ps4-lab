@@ -17,6 +17,11 @@ No SDK, game input, private save, generated game code or game shader is used.
   and lifter. Atomic/SIMD cases use explicit Jaguar flags, fixed seeds and a bounded
   sample. SIMD skips the expensive full encoding-validity census.
 - A source inventory reports known Linux-only VM/syscall/context dependencies.
+- The original thread subset implements create, explicit stack sizing, join and
+  once-only callback publication. Tests repeat 32 rounds of four contending threads
+  and check ordinary-data visibility, exactly-once execution and creation failures.
+  Names are not applied yet. No timed join, detach, affinity, priorities, fibers or
+  asynchronous interruption implementation is provided.
 - The original page-state model exhausts all 256 permission combinations within
   one 16 KiB host page and tests transactional rejection of invalid ranges.
   Mixed guest permissions are flagged, never silently widened. This is bookkeeping
@@ -59,3 +64,14 @@ reproduced unchanged. No game-bearing artifacts may be reused.
 4. Approve a reproducible hosted toolchain lane, then cross-build the same contract
    test (`TOTK_PC_SOURCE` is supported by the PS4 CMake build).
 5. Add on-console logging and capability reporting before game boot work.
+
+## Thread prototype limits
+
+The 16 MiB default reserved stack follows upstream's contract; POSIX/Orbis backing
+behavior must be measured rather than assumed lazy. Handles have unique ownership
+and may only be joined once, by another thread. Callback cancellation/thread exit
+and recursive initialization of the same once object are not supported. The once
+prototype uses acquire/release atomics and 1 ms blocking polling while another
+callback runs; it is not intended for hot paths or final scheduler integration.
+Unimplemented platform functions have no definitions, so linking a runtime that
+requires them fails rather than silently claiming they work.

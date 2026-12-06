@@ -10,6 +10,27 @@ concurrency:
   group: bringup-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  thread-races:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact read-only PC reference
+        run: python3 tools/lab.py fetch pc-recomp
+      - name: Thread lifecycle and publication under ThreadSanitizer
+        run: |
+          cmake -S . -B build/tsan -G Ninja \
+            -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+            -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g"
+          cmake --build build/tsan --target thread_contract --parallel 2
+          ctest --test-dir build/tsan -R upstream_thread_contract --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thread-race-evidence
+          path: build/tsan/Testing/Temporary/LastTest.log
+          retention-days: 14
   platform:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
