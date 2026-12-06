@@ -2,6 +2,14 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Hosted bring-up baseline
+
+Run https://github.com/the-drk/totk-ps4-lab/actions/runs/47688205823 passed:
+ASan/UBSan platform-contract tests, upstream flag checks, atomic differential
+checks (8 cases per sequence), and a sampled SIMD differential run (128 encodings,
+4 cases, seed 1, no full validity census). Jaguar flags were used for CPU tests.
+These are hosted Linux results, not Orbis or console correctness proof.
+
 | Check | Result |
 |---|---|
 | Python tooling unit tests | 3 passed under WSL Python 3.12 |

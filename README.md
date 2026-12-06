@@ -23,6 +23,11 @@ in this starter. The path guard is a safety net, not a complete content or licen
 
 ## Start in WSL
 
+For ongoing development, prefer [hosted bring-up](docs/HOSTED-BRINGUP.md):
+GitHub Actions runs the pinned runtime's synthetic CPU checks and the initial
+platform-contract tests without an SDK or game files. Local builds below remain
+optional; no heavy local rebuild is required for those CI checks.
+
 ```bash
 cd /mnt/c/Users/drk/Desktop/cli-node-windows-x64/totk-ps4-lab
 python3 -m unittest discover -s tests -v
