@@ -7,6 +7,14 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- The unified seven-suite diagnostic runs under repeated ASan/UBSan and TSan.
+  Its host journal checker tests complete ordered results, append, negative exit,
+  symlink/FIFO rejection and the report size cap. A separate bounded VM experiment
+  tests whole-granule RW/read/none cycles and injected OS failures without causing
+  deliberate faults. See [diagnostic scope](DIAGNOSTIC.md). Neither component
+  implements guest VM, scheduling or graphics. PS4 EBOOT conversion was checked
+  separately with the existing local kit; hosted PS4 provisioning is still blocked.
+
 - An original synthetic CPU/platform integration test includes the pinned `cpu.h`
   directly (no copied helpers or fabricated runtime-service stubs). Four adapter
   threads start behind a manual-reset event, use separately aligned `Cpu` states

@@ -52,12 +52,13 @@ For the adapter SDK compile check (existing SDK/kit only):
 
 ```bash
 bash scripts/build-adapters.sh
-# Optional: link/convert five synthetic contract EBOOTs, still no package/deploy.
+# Optional: link/convert seven synthetic EBOOTs, still no package/deploy.
 TOTK_LAB_EBOOTS=1 bash scripts/build-adapters.sh
 ```
 
-Default output: `~/totk-ps4-lab-build/adapters/`. All six adapter sources have
-cross-compiled locally; five contract EBOOTs passed the kit's OELF segment checks.
+Default output: `~/totk-ps4-lab-build/adapters/`. All six upstream-API adapter
+sources and the separate VM experiment have cross-compiled locally; seven
+synthetic EBOOTs passed the kit's OELF segment checks.
 They have not run on hardware. See [validation evidence](docs/VALIDATION.md).
 
 The optional EBOOT build now also includes a **unified seven-suite diagnostic**

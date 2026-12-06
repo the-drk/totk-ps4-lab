@@ -2,6 +2,25 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Unified diagnostic validation
+
+Commit `401f504` passed all six hosted bring-up jobs:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/47697859481
+The seven-suite aggregate runner passed five repeated TSan runs and the initial
+plus ten repeated ASan/UBSan runs. Standalone VM and injected-failure tests passed
+ASan/UBSan, and the journal checker validated append, failure exit, symlink,
+oversize and FIFO rejection. Existing CPU differential/sample suites, object ISA
+audit and 32-function API baseline stayed green. Standard repository checks also
+passed: https://github.com/the-drk/totk-ps4-lab/actions/runs/47697859415
+Thirteen Python tests and the path guard passed locally under WSL Python.
+
+The final committed sources were then cross-built again with the existing kit;
+all seven EBOOT targets built and the new/changed OELFs passed the segment guard.
+The evidence report was regenerated with source provenance for `401f504`.
+These are host execution and PS4 compile/link/conversion results, not console
+execution. Report-path behavior, watchdog exit, real page protections and
+kernel synchronization remain unverified on hardware.
+
 ## Adapter PS4 cross-build (2026-12-06)
 
 The subsequent unified diagnostic increment also cross-compiled, linked and
