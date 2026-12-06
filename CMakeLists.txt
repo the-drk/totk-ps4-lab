@@ -62,6 +62,16 @@ if(TOTK_PC_SOURCE)
     target_compile_options(platform_contract PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)
     if(TOTK_LAB_PS4)
+        # Compile every current adapter against the real SDK, including the
+        # read-only file subset whose synthetic fixtures are host-only.
+        # An archive is not a runtime link or an executable correctness test.
+        add_library(ps4_adapter_compile STATIC src/platform/alloc_posix.c
+            src/platform/event.c src/platform/file_posix.c src/platform/sync_posix.c
+            src/platform/thread_posix.c src/platform/time_posix.c)
+        target_include_directories(ps4_adapter_compile PRIVATE
+            "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(ps4_adapter_compile PRIVATE -Wall -Wextra -Werror
+            -march=btver2 -mno-avx2 -mno-fma)
         ps4_kit_app(alloc_contract)
         target_link_options(alloc_contract PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)

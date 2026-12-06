@@ -9,6 +9,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Tooling tests and tracked-path guard
         run: |
+          bash -n scripts/build-probe.sh scripts/build-adapters.sh
           python3 -m unittest discover -s tests -v
           python3 tools/lab.py guard
       - name: Build original host probe

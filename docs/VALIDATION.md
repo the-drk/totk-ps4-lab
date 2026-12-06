@@ -2,6 +2,29 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Adapter PS4 cross-build (2026-12-06)
+
+Using the existing WSL kit and SDK, without installing dependencies or modifying
+kit files, all six current adapter sources compiled with Clang 21.1.8 and Jaguar
+flags into `libps4_adapter_compile.a`. Five synthetic contract executables
+(`alloc_contract`, `thread_contract`, `sync_contract`, `event_contract`,
+`platform_contract`) linked and converted to EBOOT. The kit's OELF segment guard
+passed for each. Output: `/root/totk-ps4-lab-build/adapters/`.
+
+Reproduce with `TOTK_LAB_EBOOTS=1 bash scripts/build-adapters.sh` using the same
+externally provisioned kit. The script writes provenance before compilation.
+The recorded kit still has six pre-existing toolchain modifications; SDK/sysroot
+binaries are not pinned. This is not a clean-room reproducibility claim.
+
+The read-only file adapter is compile-only here; its host filesystem fixture and
+the CPU/platform integration test are not linked into these PS4 executables.
+No EBOOT was executed, packaged, uploaded or deployed. Console-safe test entry/
+exit, visible result capture and package identity still require review.
+
+Latest hosted CPU/platform integration evidence:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/47696318589
+All six jobs passed, including repeated ASan/UBSan and Clang TSan checks.
+
 ## Hosted bring-up baseline
 
 The subsequent synchronization run

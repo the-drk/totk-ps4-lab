@@ -48,6 +48,18 @@ Default cross-build output: `~/totk-ps4-lab-build/probe/`:
 The probe uses stdout, then the kit's shell-managed exit. No persistent result
 capture or onscreen UI is implemented yet; do not treat it as a console acceptance test.
 
+For the adapter SDK compile check (existing SDK/kit only):
+
+```bash
+bash scripts/build-adapters.sh
+# Optional: link/convert five synthetic contract EBOOTs, still no package/deploy.
+TOTK_LAB_EBOOTS=1 bash scripts/build-adapters.sh
+```
+
+Default output: `~/totk-ps4-lab-build/adapters/`. All six adapter sources have
+cross-compiled locally; five contract EBOOTs passed the kit's OELF segment checks.
+They have not run on hardware. See [validation evidence](docs/VALIDATION.md).
+
 Optional reference checkouts, ignored by Git:
 
 ```bash
