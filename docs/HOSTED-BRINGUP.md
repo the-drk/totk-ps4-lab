@@ -18,6 +18,9 @@ No SDK, game input, private save, generated game code or game shader is used.
   ASan/UBSan and TSan. This is not generated guest code, dispatch, fibers, an ARM
   scheduler or a VM mapping test. It does not validate ABA detection (the upstream
   value-based monitor cannot provide it), 128-bit exclusives or FP execution.
+  Both sanitizer lanes use Clang because `cpu.h` transitively includes SIMD
+  helpers with Clang-only builtins. Pinned runtime headers are system includes
+  for this target; original test and adapter sources retain strict warnings.
 
 - Read-only file handles normalize both separator styles, reject directories,
   preserve independent read offsets through `pread`, retry interrupted reads and

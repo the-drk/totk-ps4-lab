@@ -83,8 +83,12 @@ if(TOTK_PC_SOURCE)
         add_executable(cpu_platform_contract tests/cpu_platform_contract.c
             src/platform/alloc_posix.c src/platform/event.c src/platform/sync_posix.c
             src/platform/thread_posix.c src/platform/time_posix.c)
+        # cpu.h transitively includes Clang-specific SIMD builtins. Treat pinned
+        # third-party headers as system headers; our own sources retain -Werror.
+        target_include_directories(cpu_platform_contract SYSTEM PRIVATE
+            "${TOTK_PC_SOURCE}/runtime")
         target_include_directories(cpu_platform_contract PRIVATE
-            "${TOTK_PC_SOURCE}/runtime" "${TOTK_PC_SOURCE}/runtime/platform")
+            "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(cpu_platform_contract PRIVATE -Wall -Wextra -Werror
             -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
         target_link_libraries(cpu_platform_contract PRIVATE Threads::Threads)
