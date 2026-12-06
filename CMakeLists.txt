@@ -115,7 +115,7 @@ if(TOTK_PC_SOURCE)
         add_library(ps4_adapter_compile STATIC src/platform/alloc_posix.c
             src/platform/event.c src/platform/file_posix.c src/platform/sync_posix.c
             src/platform/thread_posix.c src/platform/time_posix.c src/platform/lab_vm.c
-            src/platform/lab_guest_memory.c src/platform/lab_stream.c)
+            src/platform/lab_guest_memory.c src/platform/lab_stream.c src/platform/lab_io_queue.c)
         target_include_directories(ps4_adapter_compile PRIVATE
             "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(ps4_adapter_compile PRIVATE -Wall -Wextra -Werror
@@ -216,6 +216,25 @@ if(TOTK_PC_SOURCE)
                 -march=btver2 -mno-avx2 -mno-fma)
             add_test(NAME upstream_${target} COMMAND ${target})
             set_tests_properties(upstream_${target} PROPERTIES TIMEOUT 45)
+        endforeach()
+        foreach(target io_queue_contract io_queue_failure_contract)
+            add_executable(${target} tests/${target}.c src/platform/lab_io_queue.c
+                src/platform/lab_stream.c src/platform/file_posix.c
+                src/platform/lab_guest_memory.c src/platform/lab_vm.c
+                src/platform/thread_posix.c src/platform/time_posix.c)
+            target_include_directories(${target} PRIVATE src "${TOTK_PC_SOURCE}/runtime/platform")
+            target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                -march=btver2 -mno-avx2 -mno-fma)
+            target_link_libraries(${target} PRIVATE Threads::Threads)
+            add_test(NAME upstream_${target} COMMAND ${target})
+            set_tests_properties(upstream_${target} PROPERTIES TIMEOUT 60)
+        endforeach()
+        target_link_options(io_queue_contract PRIVATE -Wl,--wrap=lab_stream_read -Wl,--wrap=pthread_join)
+        foreach(symbol calloc pthread_mutex_init pthread_mutex_destroy pthread_condattr_init
+                pthread_condattr_setclock pthread_condattr_destroy pthread_cond_init pthread_cond_destroy
+                pthread_attr_init pthread_attr_setstacksize pthread_attr_destroy pthread_create
+                plat_file_open plat_file_close)
+            target_link_options(io_queue_failure_contract PRIVATE -Wl,--wrap=${symbol})
         endforeach()
         add_test(NAME upstream_alloc_contract COMMAND alloc_contract)
         set_tests_properties(upstream_alloc_contract PROPERTIES TIMEOUT 15)
