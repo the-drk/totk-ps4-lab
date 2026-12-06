@@ -52,16 +52,16 @@ For the adapter SDK compile check (existing SDK/kit only):
 
 ```bash
 bash scripts/build-adapters.sh
-# Optional: link/convert ten synthetic EBOOTs, still no package/deploy.
+# Optional: link/convert twelve synthetic EBOOTs, still no package/deploy.
 TOTK_LAB_EBOOTS=1 bash scripts/build-adapters.sh
 ```
 
 Default output: `~/totk-ps4-lab-build/adapters/`. All six upstream-API adapter
-sources and separate memory experiments have cross-compiled locally; ten
+sources and separate memory experiments have cross-compiled locally; twelve
 synthetic EBOOTs passed the kit's OELF segment checks.
 They have not run on hardware. See [validation evidence](docs/VALIDATION.md).
 
-The optional EBOOT build now also includes a **unified ten-suite diagnostic**
+The optional EBOOT build now also includes a **unified eleven-suite diagnostic**
 and a bounded VM experiment. The diagnostic links pinned CPU helpers with the
 adapters, records structured results and has a watchdog; it has no graphics/UI.
 See [diagnostic design, commands and limitations](docs/DIAGNOSTIC.md).
@@ -73,6 +73,11 @@ the runtime's direct-pointer VM or native CPU helpers.
 Read-only metadata, bounded whole-file reads and the staged file-to-checked-memory
 bridge are documented in [file streaming](docs/FILE-STREAMING.md). The bridge is
 not a game filesystem or direct-pointer pager.
+Bounded asynchronous request ownership, atomic scatter commits, native recursive
+locks and hosted compiler/optimization stress are documented in
+[asynchronous I/O and locks](docs/ASYNC-IO-AND-LOCKS.md). The real pinned runtime's
+[object/link gap](docs/RUNTIME-LINK-GAP.md) is now audited in Actions without
+fabricating missing generated headers or unsupported platform services.
 
 Optional reference checkouts, ignored by Git:
 

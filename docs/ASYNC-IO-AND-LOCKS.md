@@ -69,14 +69,15 @@ contract has no destruction API. This backend must not link upstream `common.c`
 alongside the existing event/once adapters: it would duplicate definitions.
 
 The external definition baseline is now 43. The aggregate diagnostic has eleven
-suites and schema 4, and the build manifest expects eleven synthetic PS4 targets.
+suites and schema 4, and the build manifest expects twelve synthetic PS4 targets,
+including standalone concurrent-vector visibility and recursive-lock contracts.
 The queue/scatter host fixture tests are not part of the console diagnostic.
 
 ## Hosted validation design
 
 - Existing ASan/UBSan and TSan lanes repeat the new contracts.
 - Six additional lanes cover Clang and GCC at `-O0`, `-O2` and `-O3`, each repeating
-  eight I/O/lock suites 25 times with Jaguar flags. A static analyzer checks the
+  eleven I/O/lock suites 25 times with Jaguar flags. A static analyzer checks the
   original I/O and recursive-lock sources without suppressing findings.
 - JUnit outcomes, source/reference commits, compiler identity and executable SHA-256
   hashes are retained in short-lived private Actions artifacts. Evidence generation
@@ -91,6 +92,16 @@ The queue/scatter host fixture tests are not part of the console diagnostic.
 - A 2000-operation independent byte-array oracle compares vector writes/streams,
   page dirtiness, ordered overlaps, late-fault rollback and exclusive preservation.
 - Recursive locks exercise 8000 nested updates and concurrent publication of 32 locks.
+  Host subprocess negative controls require SIGABRT for four constructor failures
+  and unowned, double or wrong-owner unlock. These intentional abort/fork tests
+  run under ASan/UBSan and optimized lanes, not TSan's threaded-fork environment.
+- Native blocking once publication replaces millisecond timer polling. A gated
+  callback parks 15 observed waiters; independent-object nesting and 102400 reads
+  test publication without lost wakeups. Callbacks run outside the shared gate;
+  recursively entering the same once object remains prohibited. Storage reset
+  requires excluding every caller. Callbacks must return normally.
+- Concurrent vector visibility performs 6000 four-segment writes, 6000 whole-region
+  reads and 3000 atomic dirty snapshots; readers cannot observe partial commits.
 
 These checks do not establish console scheduling fairness, performance, thread-stack
 budgets, filesystem correctness on hardware or game runtime boot.

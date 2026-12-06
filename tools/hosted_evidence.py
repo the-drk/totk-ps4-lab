@@ -8,7 +8,7 @@ import subprocess
 import xml.etree.ElementTree as ET
 
 IO_TESTS = {f"upstream_{name}_contract" for name in (
-    "file", "file_metadata", "file_failure", "stream", "scatter", "io_queue", "io_queue_failure", "rmutex", "once", "vector_atomic")}
+    "file", "file_metadata", "file_failure", "stream", "scatter", "io_queue", "io_queue_failure", "rmutex", "rmutex_failure", "once", "vector_atomic")}
 
 
 def junit_summary(path, required):
