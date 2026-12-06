@@ -7,6 +7,14 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- Read-only file metadata/whole-file reads and staged file-to-checked-memory
+  transfers have dedicated host fixture and fault suites. Both sanitizer lanes
+  repeat them, including a 1000-transfer byte-array/dirty-page oracle and 160
+  concurrent transfers. The required external adapter baseline is now 40
+  definitions. File fixtures remain outside the console diagnostic, and the
+  stream bridge does not implement a game filesystem or direct-pointer pager.
+  See [file streaming](FILE-STREAMING.md).
+
 - The ten-suite diagnostic includes software dirty-page snapshots and checked
   little-endian CAS/generation-exclusive operations. A seeded 10,000-operation
   independent byte-array oracle checks permissions, bytes, dirty snapshots and

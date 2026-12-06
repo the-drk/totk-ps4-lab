@@ -2,6 +2,33 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Read-only metadata and checked-memory streaming
+
+Commit `f70dc8b` passed all six hosted bring-up jobs:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/47701217993
+Repository checks also passed:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/47701218086
+The three new host suites passed five repeated TSan runs and the initial plus
+ten repeated ASan/UBSan runs. They exercise real synthetic files, deterministic
+syscall/allocation faults, unchanged failure outputs, a 1000-transfer independent
+byte-array/dirty-page oracle, software-exclusive invalidation and 160 concurrent
+256 KiB transfers per streaming-suite execution. The adapter audit enforced the
+new 40-definition baseline and passed its ISA negative control. Existing CPU and
+ten-suite diagnostic checks passed unchanged.
+
+The file/stream sources compiled against the existing PS4 SDK in the adapter
+archive, including its `stat` timestamp fields. The ten existing EBOOT targets
+were retained and their manifest/provenance regenerated for `f70dc8b`; no new
+file/stream executable was linked for PS4. The external kit's six pre-existing
+modifications were preserved. Thirteen Python tests and the path guard passed.
+
+Local non-sanitized WSL runs passed file fault and streaming suites. The Jaguar
+metadata executable terminated with SIGILL locally; a separate x86-64-v2 metadata
+build passed. This local Jaguar execution discrepancy was not diagnosed and must
+not be counted as a pass; the hosted Jaguar sanitizer builds passed. Compilation
+and hosted tests remain no evidence of console filesystem behavior or game boot.
+See `FILE-STREAMING.md` for snapshot and instrumented-memory limitations.
+
 ## Instrumented tracking/exclusive validation
 
 Commit `b1292bd` passed all six hosted bring-up jobs:
