@@ -136,6 +136,9 @@ int plat_thread_spawn(PlatThreadFn fn, void *arg, const char *name, size_t stack
     return 1;
 }
 
+static pthread_mutex_t once_gate = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t once_changed = PTHREAD_COND_INITIALIZER;
+
 void plat_once(PlatOnce *once, void (*fn)(void *), void *arg) {
     // 0: not started, 1: callback running, 2: callback returned. Acquire/release
     // publishes ordinary callback writes to every caller. Callback cannot exit
@@ -144,13 +147,19 @@ void plat_once(PlatOnce *once, void (*fn)(void *), void *arg) {
     if (__atomic_compare_exchange_n(&once->state, &expected, 1, 0,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
         fn(arg);
+        checked(pthread_mutex_lock(&once_gate));
         __atomic_store_n(&once->state, 2, __ATOMIC_RELEASE);
+        checked(pthread_cond_broadcast(&once_changed));
+        checked(pthread_mutex_unlock(&once_gate));
         return;
     }
+    if (__atomic_load_n(&once->state, __ATOMIC_ACQUIRE) == 2) return;
+    checked(pthread_mutex_lock(&once_gate));
     while (__atomic_load_n(&once->state, __ATOMIC_ACQUIRE) != 2) {
-        // Block rather than hold a Jaguar core in a priority-sensitive spin.
-        // Prototype only: replace with tested Orbis blocking synchronization
-        // before using this on runtime hot paths.
-        plat_sleep_ms(1);
+        // Sleep on publication, not repeated timer wakeups. The completing
+        // callback takes the same gate before publishing/broadcasting, so no
+        // transition can be lost between the predicate and native wait.
+        checked(pthread_cond_wait(&once_changed, &once_gate));
     }
+    checked(pthread_mutex_unlock(&once_gate));
 }
