@@ -1,6 +1,71 @@
-# Local validation record
+# Hosted and local validation record
 
 Date: 2026-12-06. No console tests performed.
+
+## Asynchronous I/O, scatter commits and native lock bring-up
+
+Final implementation commit `44c319ad0d5ef961917ff20f4a6fa6f53f24e489`
+passed all three hosted workflows:
+
+- Six bring-up jobs, including ASan/UBSan, TSan, pinned CPU tests and adapter/real
+  runtime object auditing:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/47704505136
+- Seven optimization/static-analysis jobs: Clang and GCC at `-O0`, `-O2`, `-O3`,
+  each repeating eleven I/O/lock suites 25 times (1650 suite executions across
+  the six lanes), plus Clang static analysis:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/47704504956
+- Repository checks: 23 Python tooling tests, tracked-path guard and both original
+  host checks:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/47704504951
+
+Hosted evidence includes JUnit, compiler/source/reference identities and executable
+SHA-256 hashes. The final Clang `-O3` artifact was downloaded for inspection.
+JUnit records final outcomes; the workflow/logs, not JUnit alone, establish the
+requested repetitions. Executable lanes retain Jaguar flags with no AVX2/FMA.
+
+The implementation adds eight-slot owned asynchronous I/O, copied scatter
+descriptors, queued-only cancellation, retained terminal results and joined
+shutdown. Vector transfers validate/stage all segments before one checked-memory
+commit, with ordered overlaps. Tests include the 2000-transfer vector oracle,
+250-round/2000-request cancellation/data/dirty oracle, 800 concurrent producer
+submissions, eight constructor rollback stages and 100 full-queue teardown cycles.
+Concurrent visibility covers 6000 vector writes, 6000 whole-region reads and
+3000 dirty snapshots per suite execution.
+
+Native recursive locks bring the enforced external platform baseline to 43
+definitions. Tests cover 8000 nested updates, publication of 32 lazy locks and
+seven isolated SIGABRT negative controls. Once publication now blocks on native
+condition variables rather than timer polling, tests 15 observed parked waiters
+and 102400 published reads, and avoids locked CAS for completed objects. The
+aggregate diagnostic is eleven suites/schema 4. Intentional fork/abort lock tests
+run under ASan/UBSan and optimization lanes, not TSan.
+
+The initial queue increment exposed a TSan race in the failure-test
+`live_threadattrs` counter: sanitizer thread startup also invokes wrapped native
+attribute functions. Atomic accounting fixed the test; subsequent complete TSan
+runs, including the final implementation, passed. This was not suppressed.
+
+Five unmodified pinned runtime units compile (`kernel.c`, `ipc.c`, `fs_host.c`,
+`dispatch.c`, `hostfn.c`). Two relocatable links resolve actual cross-unit/adapter
+definitions without runtime stubs. Objects pass the pinned conservative x86-64-v2
+ISA checker. Exact missing-generated-header gates remain: `layout.h` for memory
+and loader, `romfs_config.h` for RomFS. Partial links are not executable runtime
+links. See `RUNTIME-LINK-GAP.md` for the unresolved service inventory.
+
+Local compilation was limited to the unavailable hosted SDK environment. Final
+sources cross-compiled into the adapter archive and all twelve synthetic PS4
+targets linked/converted with the existing kit. Changed OELFs passed segment
+guards; hashes and provenance were regenerated for `44c319a` under
+`/root/totk-ps4-lab-build/adapters/`. The kit's six pre-existing modifications
+were preserved and fingerprinted. SDK/sysroot artifacts remain unpinned and
+hosted SDK provisioning remains unconfigured.
+
+No packages, deployments, console executions or game boot occurred. The previous
+local non-sanitized Jaguar metadata SIGILL remains undiagnosed. Checked-copy
+atomicity/tracking does not cover direct CPU pointers or GPU writes. Guest fibers,
+interruption, runtime VM semantics, complete native thread services and
+graphics/audio/input integration remain boot blockers. See
+`ASYNC-IO-AND-LOCKS.md` for ownership and cancellation limitations.
 
 ## Read-only metadata and checked-memory streaming
 
