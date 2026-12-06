@@ -214,8 +214,12 @@ if(TOTK_PC_SOURCE)
             src/platform/thread_posix.c src/platform/time_posix.c)
         target_link_options(stream_contract PRIVATE -Wl,--wrap=malloc
             -Wl,--wrap=plat_file_id -Wl,--wrap=plat_file_pread)
+        add_executable(scatter_contract tests/scatter_contract.c src/platform/lab_stream.c
+            src/platform/file_posix.c src/platform/lab_guest_memory.c src/platform/lab_vm.c)
+        target_link_options(scatter_contract PRIVATE -Wl,--wrap=plat_file_pread)
+        target_link_libraries(scatter_contract PRIVATE Threads::Threads)
         target_link_libraries(stream_contract PRIVATE Threads::Threads)
-        foreach(target file_metadata_contract file_failure_contract stream_contract)
+        foreach(target file_metadata_contract file_failure_contract stream_contract scatter_contract)
             target_include_directories(${target} PRIVATE src "${TOTK_PC_SOURCE}/runtime/platform")
             target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
                 -march=btver2 -mno-avx2 -mno-fma)

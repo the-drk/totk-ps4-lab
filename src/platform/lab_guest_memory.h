@@ -15,6 +15,12 @@ int lab_guest_protect(LabGuestMemory *memory, uint64_t offset, uint64_t bytes,
                       LabGuestPermission permission);
 int lab_guest_read(LabGuestMemory *memory, uint64_t offset, void *out, size_t bytes);
 int lab_guest_write(LabGuestMemory *memory, uint64_t offset, const void *in, size_t bytes);
+enum { LAB_GUEST_MAX_SEGMENTS = 16 };
+typedef struct { uint64_t offset; const void *data; size_t bytes; } LabGuestWrite;
+// Validate every segment under one access lock before mutating any bytes or
+// tracking state. Overlapping segments are allowed: later entries win. Caller
+// buffers/descriptors must remain immutable and cannot alias private backing.
+int lab_guest_writev(LabGuestMemory *memory, const LabGuestWrite *writes, size_t count);
 // Snapshot page dirtiness under the access lock. One byte per 4 KiB page, in
 // offset order. An undersized buffer fails without copying or clearing state.
 // clear=1 starts a new tracking interval atomically with the snapshot.

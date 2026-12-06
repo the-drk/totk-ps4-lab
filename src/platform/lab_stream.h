@@ -16,6 +16,11 @@ extern "C" {
 // Identity checks detect some mutations, not a coherent snapshot or file lock.
 LabStreamResult lab_stream_read(PlatFile *file, uint64_t file_offset,
     LabGuestMemory *memory, uint64_t guest_offset, size_t bytes);
+typedef struct { uint64_t file_offset, guest_offset; size_t bytes; } LabStreamSegment;
+// At most 16 segments and 1 MiB staged total; one observable source identity
+// interval and one all-or-nothing checked writev commit. Later overlaps win.
+LabStreamResult lab_stream_readv(PlatFile *file, LabGuestMemory *memory,
+    const LabStreamSegment *segments, size_t count);
 #ifdef __cplusplus
 }
 #endif

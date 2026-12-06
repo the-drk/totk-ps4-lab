@@ -98,6 +98,27 @@ int lab_guest_write(LabGuestMemory *memory, uint64_t offset, const void *in, siz
     return ok;
 }
 
+int lab_guest_writev(LabGuestMemory *memory, const LabGuestWrite *writes, size_t count) {
+    if (!memory || !writes || !count || count > LAB_GUEST_MAX_SEGMENTS) return 0;
+    checked(pthread_mutex_lock(&memory->lock));
+    int ok = 1;
+    size_t total = 0;
+    for (size_t i = 0; i < count; ++i) {
+        if (!writes[i].data || !accessible(memory, writes[i].offset, writes[i].bytes, 1)
+            || writes[i].bytes > LAB_VM_MAX_BYTES - total) { ok = 0; break; }
+        total += writes[i].bytes;
+    }
+    if (ok) {
+        for (size_t i = 0; i < count; ++i) {
+            memcpy((unsigned char *)lab_vm_base(memory->backing) + writes[i].offset,
+                   writes[i].data, writes[i].bytes);
+            changed(memory, writes[i].offset, writes[i].bytes);
+        }
+    }
+    checked(pthread_mutex_unlock(&memory->lock));
+    return ok;
+}
+
 size_t lab_guest_page_count(const LabGuestMemory *memory) {
     return memory ? lab_vm_size(memory->backing) / 4096 : 0;
 }
