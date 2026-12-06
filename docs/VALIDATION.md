@@ -4,6 +4,12 @@ Date: 2026-12-06. No console tests performed.
 
 ## Hosted bring-up baseline
 
+The subsequent synchronization run
+https://github.com/the-drk/totk-ps4-lab/actions/runs/47689385935 passed reader/writer
+and condition-variable contract checks under ASan/UBSan and TSan, plus existing
+CPU checks. Events and repeated stress checks were added afterward and require
+their own run evidence; earlier green results do not cover later code.
+
 Run https://github.com/the-drk/totk-ps4-lab/actions/runs/47688205823 passed:
 ASan/UBSan platform-contract tests, upstream flag checks, atomic differential
 checks (8 cases per sequence), and a sampled SIMD differential run (128 encodings,

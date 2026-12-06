@@ -43,6 +43,11 @@ if(TOTK_PC_SOURCE)
         src/platform/thread_posix.c src/platform/time_posix.c)
     add_executable(sync_contract tests/sync_contract.c src/platform/sync_posix.c
         src/platform/thread_posix.c src/platform/time_posix.c)
+    add_executable(event_contract tests/event_contract.c src/platform/event.c
+        src/platform/sync_posix.c src/platform/thread_posix.c src/platform/time_posix.c)
+    target_include_directories(event_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+    target_compile_options(event_contract PRIVATE -Wall -Wextra -Werror
+        -march=btver2 -mno-avx2 -mno-fma)
     target_include_directories(sync_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_options(sync_contract PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)
@@ -53,6 +58,9 @@ if(TOTK_PC_SOURCE)
     target_compile_options(platform_contract PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)
     if(TOTK_LAB_PS4)
+        ps4_kit_app(event_contract)
+        target_link_options(event_contract PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
         ps4_kit_app(sync_contract)
         target_link_options(sync_contract PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
@@ -64,6 +72,9 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
+        target_link_libraries(event_contract PRIVATE Threads::Threads)
+        add_test(NAME upstream_event_contract COMMAND event_contract)
+        set_tests_properties(upstream_event_contract PROPERTIES TIMEOUT 30)
         target_link_libraries(sync_contract PRIVATE Threads::Threads)
         add_test(NAME upstream_sync_contract COMMAND sync_contract)
         set_tests_properties(upstream_sync_contract PROPERTIES TIMEOUT 30)

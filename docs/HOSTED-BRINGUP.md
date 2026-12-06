@@ -69,6 +69,21 @@ reproduced unchanged. No game-bearing artifacts may be reused.
 
 ## Synchronization prototype
 
+The event layer now implements manual and auto reset using the tested mutex and
+condition contracts. Auto signals retain one token and repeated sets coalesce;
+manual signals remain set until reset. Timed waits recompute remaining time from
+the original monotonic start after wakeups, rather than restarting the timeout.
+Event initialization must happen once before publication; destruction or reuse
+is not supported by this process-lifetime prototype. Reset does not promise to
+release a waiter that has not yet consumed a signal.
+
+Event tests check zero-time polling, initially signaled state, token coalescing,
+timeout, manual persistence/reset, multi-waiter broadcast and one-at-a-time auto
+consumption. Startup/progress handshakes avoid relying on fixed sleeps. All waits
+are bounded by CTest's process timeout; a deadlock is a test failure, not a hang
+of the whole runner. Synchronization suites repeat five times under TSan and ten
+additional times under ASan/UBSan. This increases coverage, not proof of all schedules.
+
 `sync_posix.c` implements zero-initialized reader/writer locks and condition
 variables with a private POSIX mutex/condition gate. Waiting writers block new
 readers. Condition waits atomically release that same gate and reacquire public
