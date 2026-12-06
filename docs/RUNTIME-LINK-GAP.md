@@ -8,7 +8,10 @@ the laboratory or modified under `refs/`, and no generated game layout or RomFS
 configuration is invented.
 
 At pinned reference `a08476d1d70f9b88148bf60b630d14201d849fcb`, these units compile
-as host Jaguar objects: `kernel.c`, `ipc.c`, `fs_host.c`, `dispatch.c`, `hostfn.c`.
+as host objects: `kernel.c`, `ipc.c`, `fs_host.c`, `dispatch.c`, `hostfn.c`.
+The object audit uses the conservative x86-64-v2 baseline and pinned ISA checker;
+the executable contract lanes separately use Jaguar flags. Jaguar allows AVX,
+whereas this conservative audit deliberately does not.
 Three units stop at real generated-header boundaries: `memory.c` and `loader.c`
 need `layout.h`; `romfs.c` needs `romfs_config.h`. The gate now enforces these exact
 outcomes so a new unrelated compiler failure cannot be mislabeled a known blocker.

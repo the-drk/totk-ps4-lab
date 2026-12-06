@@ -89,6 +89,9 @@ The queue/scatter host fixture tests are not part of the console diagnostic.
   shutdown are tested without arbitrary timing sleeps.
 - Four producers submit 800 transfers; a failure suite exercises eight constructor
   rollback stages and 100 full-queue teardown cycles with exact handle accounting.
+  A 250-round, 2000-request independent asynchronous oracle fills the queue,
+  cancels a seeded subset and compares overlapping FIFO commits and exact dirty
+  page unions against a plain byte-array model.
 - A 2000-operation independent byte-array oracle compares vector writes/streams,
   page dirtiness, ordered overlaps, late-fault rollback and exclusive preservation.
 - Recursive locks exercise 8000 nested updates and concurrent publication of 32 locks.

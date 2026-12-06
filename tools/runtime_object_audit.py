@@ -66,7 +66,7 @@ def main():
     objects = []
     for unit in UNITS:
         obj = output / f"{unit}.o"
-        flags = ["-O1", "-g", "-march=btver2", "-mno-avx2", "-mno-fma", "-fno-strict-aliasing",
+        flags = ["-O1", "-g", "-march=x86-64-v2", "-fno-strict-aliasing",
                  "-Werror=implicit-function-declaration", "-Werror=incompatible-pointer-types"]
         process = subprocess.run([args.compiler, *flags, "-I", str(args.reference / "runtime"),
                                   "-c", str(args.reference / "runtime" / unit), "-o", str(obj)],
@@ -85,6 +85,8 @@ def main():
             item["weak_unresolved"] = sorted(weak)
         units.append(item)
     check_compilation_gate(units)
+    subprocess.run(["python3", str(args.reference / "tools/check_isa.py"),
+                    "--objdump", "/usr/bin/objdump", *map(str, objects)], check=True)
     # A relocatable link resolves actual inter-object references while preserving
     # missing services as undefined. It neither loads nor runs the runtime.
     combined = output / "runtime-partial.o"
@@ -107,6 +109,7 @@ def main():
     if {name for name in adapted_strong if name.startswith("plat_")} != set(partial["missing_platform"]):
         raise SystemExit("Adapter partial link changed unresolved platform inventory unexpectedly")
     report = {"schema": 2, "reference_commit": actual, "units": units, "partial_link": partial,
+              "runtime_object_isa_check": "passed pinned conservative checker",
               "adapter_definition_count": len(available),
               "limitations": "Selected standalone object compilation only. Missing generated headers are not "
                               "fabricated. Non-platform symbols can be supplied by other runtime units or libc; "

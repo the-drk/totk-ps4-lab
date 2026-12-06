@@ -33,8 +33,10 @@ Neither identity checking nor staging provides a coherent source snapshot or a
 file lock. In-place modifications can escape timestamp observation, and a change
 after the final check cannot be detected. A successful call does not prove the
 source was immutable. Callers needing that guarantee must supply immutable input
-or separate synchronization. No cancellation, asynchronous queue, direct-pointer
-VM paging, executable mapping, writable filesystem or GPU upload is implemented.
+or separate synchronization. The synchronous API does not implement cancellation.
+A separate bounded laboratory queue now supplies queued-request cancellation and
+owned asynchronous submissions; see `ASYNC-IO-AND-LOCKS.md`. No direct-pointer VM
+paging, executable mapping, writable filesystem or GPU upload is implemented.
 
 ## Validation scope
 
@@ -47,7 +49,7 @@ and dirty state, compare 1000 seeded transfers against an independent byte-array
 oracle, check exclusive invalidation and run 160 concurrent 256 KiB transfers.
 
 These suites are repeated in hosted ASan/UBSan and TSan lanes. They remain outside
-the ten-suite console diagnostic because temporary-file creation and link-time
+the eleven-suite console diagnostic because temporary-file creation and link-time
 fault wrappers are host-specific. Production file and stream sources are included
 in the PS4 compile-only archive; its successful build is not an executable file
-I/O test. The existing ten synthetic EBOOTs do not yet exercise this bridge.
+I/O test. The twelve synthetic EBOOTs do not yet exercise the file/queue bridge.
