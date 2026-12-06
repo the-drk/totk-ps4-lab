@@ -79,6 +79,15 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
+        # Fixtures use host temporary files; no console filesystem assumptions.
+        add_executable(file_contract tests/file_contract.c src/platform/file_posix.c
+            src/platform/thread_posix.c src/platform/time_posix.c)
+        target_include_directories(file_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(file_contract PRIVATE -Wall -Wextra -Werror
+            -march=btver2 -mno-avx2 -mno-fma)
+        target_link_libraries(file_contract PRIVATE Threads::Threads)
+        add_test(NAME upstream_file_contract COMMAND file_contract)
+        set_tests_properties(upstream_file_contract PROPERTIES TIMEOUT 30)
         add_test(NAME upstream_alloc_contract COMMAND alloc_contract)
         set_tests_properties(upstream_alloc_contract PROPERTIES TIMEOUT 15)
         target_link_libraries(event_contract PRIVATE Threads::Threads)

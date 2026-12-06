@@ -7,12 +7,22 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- Read-only file handles normalize both separator styles, reject directories,
+  preserve independent read offsets through `pread`, retry interrupted reads and
+  report EOF/short reads. Offsets/ranges beyond signed 64-bit limits are rejected.
+  EFAULT is mapped to the header's -2 result; other read errors return -1. No
+  read-only-page fault probe has been run. A live read must never race close.
+  Synthetic fixtures test 2000 concurrent reads, tail reads, EOF, missing paths,
+  normalization and invalid offsets. Tests use only temporary host-generated data.
+  This does not establish save-path safety, durability, Orbis I/O behavior or
+  RomFS streaming performance. Atomic save writing/rename remain unimplemented.
+
 - The aligned-allocation subset uses `posix_memalign` and the matching `free`.
   It rejects zero sizes, invalid/small alignments and requests beyond PTRDIFF_MAX;
   it does not round sizes. Synthetic tests cover non-multiple sizes and alignments
   through 16 KiB. These are heap allocations, not guest VM reservations, GPU memory,
   physical alignment or proof of working Orbis allocation wrappers.
-- `ci/adapter-api-baseline.json` lists 29 required external definitions. The object
+- `ci/adapter-api-baseline.json` lists 32 required external definitions. The object
   audit fails if any disappear or stop matching the preprocessed declarations.
   The previous report contained 27 adapter definitions out of 165 external header
   declarations; this is symbol coverage, not a percentage of runtime completion.
