@@ -143,6 +143,7 @@ void plat_once(PlatOnce *once, void (*fn)(void *), void *arg) {
     // 0: not started, 1: callback running, 2: callback returned. Acquire/release
     // publishes ordinary callback writes to every caller. Callback cannot exit
     // its thread or recursively call the same once object.
+    if (__atomic_load_n(&once->state, __ATOMIC_ACQUIRE) == 2) return;
     int32_t expected = 0;
     if (__atomic_compare_exchange_n(&once->state, &expected, 1, 0,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {

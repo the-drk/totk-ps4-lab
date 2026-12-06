@@ -56,6 +56,7 @@ static void many_worker(void *raw) {
         }
     }
 }
+static void forbidden(void *raw) { (void)raw; plat_inc32(&failures); }
 #define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #x); return 1; } } while (0)
 int main(void) {
     hold = 1;
@@ -77,6 +78,9 @@ int main(void) {
     }
     for (unsigned i = 0; i < THREADS; ++i) plat_thread_join(threads[i]);
     for (unsigned i = 0; i < OBJECTS; ++i) REQUIRE(calls[i] == 1 && objects[i].state == 2);
+    // Completed objects must ignore a different callback/argument on the fast
+    // path; callback identity is not part of the once state machine.
+    for (unsigned i = 0; i < OBJECTS; ++i) plat_once(&objects[i], forbidden, NULL);
     REQUIRE(!failures && !sleeps);
     puts("PASS blocking once: 15 parked waiters, nested independent callbacks, 102400 published reads");
     return 0;
