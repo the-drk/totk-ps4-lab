@@ -31,10 +31,10 @@ jobs:
           cmake -S . -B build/io -G Ninja -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS="-O$OPT -g -fno-omit-frame-pointer"
           cmake --build build/io --target file_contract file_metadata_contract file_failure_contract \
-            stream_contract scatter_contract io_queue_contract io_queue_failure_contract rmutex_contract once_contract --parallel 2
+            stream_contract scatter_contract io_queue_contract io_queue_failure_contract rmutex_contract once_contract vector_atomic_contract --parallel 2
       - name: Repeat optimized I/O and teardown contracts
         run: |
-          ctest --test-dir build/io -R 'upstream_(file|file_metadata|file_failure|stream|scatter|io_queue|io_queue_failure|rmutex|once)_contract' \
+          ctest --test-dir build/io -R 'upstream_(file|file_metadata|file_failure|stream|scatter|io_queue|io_queue_failure|rmutex|once|vector_atomic)_contract' \
             --repeat until-fail:25 --output-on-failure --output-junit stress.xml
           python3 tools/hosted_evidence.py --build build/io --compiler '${{ matrix.compiler }}' \
             --optimization '${{ matrix.optimization }}' --repetitions 25 --output build/io/evidence.json

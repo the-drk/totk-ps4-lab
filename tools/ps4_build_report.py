@@ -8,7 +8,7 @@ import subprocess
 
 TARGETS = ("alloc_contract", "thread_contract", "sync_contract", "event_contract",
            "platform_contract", "vm_contract", "totk_lab_diagnostic", "lifecycle_contract",
-           "guest_memory_contract", "memory_tracking_contract", "rmutex_contract")
+           "guest_memory_contract", "memory_tracking_contract", "rmutex_contract", "vector_atomic_contract")
 
 
 def artifact(path, root):
