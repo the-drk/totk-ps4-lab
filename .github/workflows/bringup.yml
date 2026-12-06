@@ -1,0 +1,77 @@
+name: Asset-free runtime bring-up
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/**', 'tests/**', 'tools/**', 'CMakeLists.txt', 'sources.lock.json', '.github/workflows/bringup.yml']
+permissions:
+  contents: read
+concurrency:
+  group: bringup-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  platform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact read-only PC reference
+        run: python3 tools/lab.py fetch pc-recomp
+      - name: Compile and test Jaguar platform subset with sanitizers
+        run: |
+          cmake -S . -B build/contracts -G Ninja \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          cmake --build build/contracts --parallel 2
+          ctest --test-dir build/contracts --output-on-failure
+      - name: Inventory adapter blockers
+        run: python3 tools/audit_platform.py --output build/platform-audit.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platform-contract-evidence
+          path: |
+            build/platform-audit.json
+            build/contracts/Testing/Temporary/LastTest.log
+          retention-days: 14
+  cpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [flags, atomic, simd]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch exact read-only PC reference
+        run: python3 tools/lab.py fetch pc-recomp
+      - name: Install host-only test dependencies (no SDK)
+        run: |
+          python3 -m venv build/venv
+          build/venv/bin/pip install -r ci/requirements.txt
+      - name: Run pinned synthetic CPU tests
+        env:
+          CC: clang
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -o pipefail
+          if [ "$SUITE" = flags ]; then
+            clang -O1 -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing \
+              -I refs/pc-recomp/runtime refs/pc-recomp/tests/flags_check.c -o build/flags
+            build/flags | tee build/flags.log
+          elif [ "$SUITE" = atomic ]; then
+            build/venv/bin/python refs/pc-recomp/tests/diff/atomic.py \
+              --cases 8 --jobs 2 --seed 1 '--cflags=-march=btver2 -mno-avx2 -mno-fma' | tee build/atomic.log
+          else
+            build/venv/bin/python refs/pc-recomp/tests/diff/simd.py \
+              --encodings 128 --cases 4 --jobs 2 --seed 1 --no-validity \
+              '--cflags=-march=btver2 -mno-avx2 -mno-fma' | tee build/simd.log
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cpu-${{ matrix.suite }}-evidence
+          path: build/*.log
+          retention-days: 14

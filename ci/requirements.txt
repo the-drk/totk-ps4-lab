@@ -1,0 +1,3 @@
+# Host-only differential test tools; no game inputs or SDK packages.
+capstone==5.0.6
+unicorn==2.1.4
