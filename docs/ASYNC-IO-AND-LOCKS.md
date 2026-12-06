@@ -68,7 +68,7 @@ public introspection interface. Storage is process-lifetime because the upstream
 contract has no destruction API. This backend must not link upstream `common.c`
 alongside the existing event/once adapters: it would duplicate definitions.
 
-The external definition baseline is now 43 (48 after the fiber adapter). The aggregate diagnostic has eleven
+The external definition baseline is now 43 (56 after the fiber and scheduling adapters). The aggregate diagnostic has eleven
 suites and schema 4, and the build manifest expects twelve synthetic PS4 targets,
 including standalone concurrent-vector visibility and recursive-lock contracts.
 The queue/scatter host fixture tests are not part of the console diagnostic.

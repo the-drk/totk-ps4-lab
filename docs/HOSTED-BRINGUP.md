@@ -10,15 +10,17 @@ No SDK, game input, private save, generated game code or game shader is used.
 - Bounded asynchronous I/O/scatter commits, blocking once publication and native
   recursive locks now have dedicated tests. Clang/GCC `-O0/-O2/-O3` hosted lanes
   repeat eleven I/O/lock suites 25 times, preserve JUnit/compiler/source/binary-hash
-  evidence and run static analysis. The external baseline is 48 definitions (43
-  plus the five fiber functions) and the console diagnostic is eleven suites/schema 4.
+  evidence and run static analysis. The external baseline is 56 definitions (43
+  plus five fiber and eight scheduling-primitive functions) and the console diagnostic is eleven suites/schema 4.
   See [async I/O and locks](ASYNC-IO-AND-LOCKS.md).
 - A fiber adapter (`plat_fiber_*`) has contract tests for callee-saved registers,
   MXCSR/x87 state, stack alignment, 128-fiber isolation, 40,000 cross-thread
   migrations, a guard-page fault, fork-based misuse deaths and injected
   mmap/mprotect/munmap/calloc failures. Both ASan/UBSan and TSan lanes run them.
   They are standalone, not part of the console diagnostic, and not a guest
-  scheduler, interruption or console result. See
+  scheduler, interruption or console result. A small scheduling-primitive adapter
+  (yield, thread identity, priority as a hint, CPU time as unknown) has its own
+  contract test in the same lanes. See
   [scheduler and fiber contract](SCHEDULER-CONTRACT.md).
 - Selected real pinned runtime units compile and undergo two relocatable links
   without runtime stubs. Missing generated-header boundaries remain explicit;

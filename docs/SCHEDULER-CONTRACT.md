@@ -2,8 +2,9 @@
 
 Written 2026-12-07 against pinned `pc-recomp` `a08476d1d70f9b88148bf60b630d14201d849fcb`
 (`runtime/kernel.c`, `runtime/platform/platform.h`, `runtime/platform/linux.c`).
-Status: section **F (fibers) is implemented and tested on a host**; sections **I
-(interruption)** and **P (priority, yield, affinity, accounting)** are specification
+Status: section **F (fibers)** and most of section **P (yield, thread identity,
+priority as a hint, CPU time as "unknown")** are implemented and tested on a host;
+section **I (interruption)** and the affinity/usable-CPU part of P are specification
 only. Nothing here has run on a PS4. See [section 7](#7-what-this-does-and-does-not-prove).
 
 ## 1. Ownership
@@ -20,9 +21,10 @@ owns is the **platform adapter** underneath: the primitives `kernel.c` calls thr
 |---|---|---|---|
 | `plat_fiber_*` (5) | One host fiber per guest fiber (`HOST_STACK` = 256 MiB reserved, up to `FIBER_MAX` = 1024), each with its own `Cpu`. A fiber may resume on another thread. `ExitThread` on a fiber unwinds by switching to the thread's own context. | Hand-written register swap; guard is a hard-coded 4 KiB `mprotect` whose failure is ignored. | **Implemented**, F1–F10 |
 | `plat_intr_*` (4) | Asynchronous preemption: a waiter stops the core owner, reads `rip`/`rsp`, and redirects `rip` to `kern_ap_stub` only when `rip` is inside lifted code and the owner's host depth is 0; otherwise the owner is only marked. | Signal handshake (`SIGRTMIN+4`, `SA_ONSTACK`), 200 µs stop timeout. | Not implemented |
-| `plat_thread_priority`, `_set_priority`, `_priority_get` | Seven Windows-style levels. | Mapped to nice values, silently skipped when the process could not raise them again. | Not implemented |
-| `plat_yield` | Core hand-off when a spinner has waited past its threshold. | `sched_yield` | Not implemented |
-| `plat_thread_affinity`, `plat_cpu_usable`, `plat_thread_id`, `plat_thread_cpu_ns`, `plat_thread_cycles(_forget)` | Pool sizing, per-thread accounting for scheduler traces. | `sched_*`, `/proc` | Not implemented |
+| `plat_thread_priority`, `_set_priority`, `_priority_get` | Seven Windows-style levels; the audio and render threads ask for the highest, background workers for below normal. | Mapped to nice values, silently skipped when the process could not raise them again. | **Implemented as a no-op hint** (P1) |
+| `plat_yield` | Core hand-off when a spinner has waited past its threshold, and the wait loops of the Vulkan job queue. | `sched_yield` | **Implemented** (`sched_yield`) |
+| `plat_thread_id`, `plat_thread_cpu_ns`, `plat_thread_cycles(_forget)` | Thread identity (the kernel treats 0 as "no thread"), per-thread accounting for scheduler traces. | `gettid`, `/proc` | **Implemented**; CPU time reports "unknown" |
+| `plat_thread_affinity`, `plat_cpu_usable` | Pool sizing and core pinning. | `sched_*` | Not implemented |
 
 Scheduler behaviour that the primitives must support, as documented in `kernel.c`:
 
@@ -94,17 +96,30 @@ Tests: `tests/fiber_contract.c`, `tests/fiber_failure_contract.c`.
   availability, and signal delivery latency to a thread blocked in the kernel. Upstream's
   System V `kern_ap_stub` already preserves the 128-byte red zone.
 
-## 5. Priority, yield, affinity, accounting (P), specification only
+## 5. Priority, yield, identity, accounting (P)
 
-- **P1** Seven levels. An implementation may skip a change it could not undo; upstream's
-  Linux backend does exactly that. The guest scheduler is virtual, so host priority is a hint,
-  and the runtime must behave correctly if every call is a no-op.
-- **P2** `plat_yield` gives the rest of the slice to another ready thread; it may return at once.
-- **P3** Affinity masks are bit n = processor n; return the previous mask, 0 on failure. The
-  three guest cores are independent of host cores; the host needs more threads (render, audio,
-  I/O, workers) than three.
-- **P4** `plat_thread_cpu_ns` and `plat_thread_cycles` return 0 for "unknown". They feed
-  scheduler traces, not correctness.
+Implementation: `src/platform/sched_posix.c`. Tests: `tests/sched_contract.c`. The tests state
+the contract, not this implementation, so an adapter that later applies priorities or reports
+real CPU time must still pass them.
+
+- **P1 Priority is a hint.** Seven levels. An implementation may skip a change it could not
+  undo; upstream's Linux backend does exactly that, and the guest scheduler is virtual. The lab
+  adapter applies nothing and `plat_thread_priority_get` reports the one level in force
+  (normal), so a runtime that saves a level with `_get` and restores it with the setter
+  round-trips. It never reports a level that is not in force. Applying real levels needs the
+  Orbis scheduling API verified first (R7).
+- **P2 Yield.** `plat_yield` gives the rest of the slice to another ready thread and may return
+  at once. It is not a no-op: the runtime also uses it inside wait loops.
+- **P3 Affinity.** Specification only: masks are bit n = processor n, return the previous mask,
+  0 on failure. The three guest cores are independent of host cores; the host needs more threads
+  (render, audio, I/O, workers) than three.
+- **P4 CPU time.** `plat_thread_cpu_ns` and `plat_thread_cycles` return 0 for "unknown" and a
+  value never decreases for the same thread. The adapter returns 0 and never derives a value
+  from wall-clock time. Reading `kern_chain_cpu`, a runtime that gets 0 cycles runs its 50 ms
+  calibration spin once on the calling (render) thread and then reports unknown for good.
+- **P5 Thread identity.** `plat_thread_id` is non-zero, stable for the life of the thread, and
+  distinct among threads alive at the same time. It is a lab counter, not an OS thread id, so it
+  must not be passed to an OS API. It is per thread, not per fiber (F6).
 
 ## 6. Open risks, none verified on hardware
 
@@ -116,6 +131,7 @@ Tests: `tests/fiber_contract.c`, `tests/fiber_failure_contract.c`.
 | R4 | `MAP_NORESERVE` and `MAP_STACK` are used only where defined. | Same. |
 | R5 | Signal-based interruption versus the kit's crash infrastructure (I5). | Design before I1–I6. |
 | R6 | Userspace CET shadow stacks (opt-in on Linux hosts) would fault on manual stack switching. Not applicable to the console. | None. |
+| R7 | Priority is not applied (P1). Requests by upstream for the audio and render threads to run at the highest level are ignored, so frame pacing may differ from a host where they take effect. The effect on the console is unknown. | Verify the Orbis scheduling API on the kit, then map the seven levels and test for starvation. |
 
 ## 7. What this does and does not prove
 
@@ -127,23 +143,26 @@ Tests: `tests/fiber_contract.c`, `tests/fiber_failure_contract.c`.
   alternating thread migrations of one fiber and the guard-page fault test. Clang sanitizer
   runtimes were not installed in the environment used; the CI lanes use clang and are the
   first run with it.
-- The adapter compiles with the CI audit flags (`-march=x86-64-v2`), passes the ISA check with
-  no IFUNC, and the external definition baseline rises from 43 to 48.
-- In the real-runtime link audit, all five `plat_fiber_*` symbols moved to *adapter-satisfied*.
-  Still unresolved: the four `plat_intr_*`, `plat_yield`, the thread-accounting set, and the
-  rest listed in [RUNTIME-LINK-GAP](RUNTIME-LINK-GAP.md).
+- `sched_contract` passes the same way (clang and gcc at `-O0`, `-O2`, `-O3`, `-Os`; gcc ASan+UBSan
+  10 repeats; TSan 5 repeats).
+- Both adapters compile with the CI audit flags (`-march=x86-64-v2`), pass the ISA check with
+  no IFUNC, and the external definition baseline rises from 43 to 56 (13 more: 5 fiber, 8
+  scheduling).
+- In the real-runtime link audit, the five `plat_fiber_*` symbols and the scheduling set moved
+  to *adapter-satisfied*. Still unresolved on the scheduling side: the four `plat_intr_*` and
+  `plat_cpu_usable`; the rest are listed in [RUNTIME-LINK-GAP](RUNTIME-LINK-GAP.md).
 - Informational only: about 14–17 ns per switch on the development host. This says nothing
   about Jaguar.
 
-**Not proven.** The adapter is not added to any PS4 target and has not been compiled with the
+**Not proven.** Neither adapter is added to any PS4 target or has been compiled with the
 SDK or kit. No hardware run. No guest `InitializeFiber` / `SwitchToFiber` workload, because no
 runtime executable exists yet. No performance claim for the console.
 
 ## 8. Next steps
 
-1. Implement the small P-set (`plat_yield`, priority, `plat_thread_id`, CPU-time stubs that
-   return "unknown") so the object audit's missing set shrinks and `kernel.c` links further.
-2. Add `fiber_contract` to the PS4 build list, compile with the kit, run it on the console, and
-   record R1–R3.
-3. Decide the host-stack policy (R1) before any guest fiber is created.
+1. Add `fiber_contract` and `sched_contract` to the PS4 build list, compile with the kit, run
+   them on the console, and record R1–R3 and R7.
+2. Decide the host-stack policy (R1) before any guest fiber is created.
+3. Implement the remaining small gaps the object audit lists (`plat_cpu_usable`, affinity,
+   module information) so `kernel.c` links further.
 4. Implement `plat_intr_*` last, after I6 is answered, and run with `TOTK_ASYNC_PREEMPT=2` first.
