@@ -44,7 +44,7 @@ int main(void) {
     PlatThreadFn functions[] = {writer, writer, reader, reader, snapshotter};
     PlatThread *threads[5];
     for (uintptr_t i = 0; i < 5; ++i) {
-        threads[i] = plat_thread_new(functions[i], (void *)(i == 1), "vector-atomic");
+        threads[i] = plat_thread_new(functions[i], (void *)(uintptr_t)(i == 1), "vector-atomic");
         if (!threads[i]) return 1;
     }
     for (unsigned i = 0; i < 5; ++i) plat_thread_join(threads[i]);
