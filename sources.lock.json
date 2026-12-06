@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "assessed_on": "2026-12-06",
+  "sources": {
+    "ps4-port": {
+      "url": "https://github.com/iHaiDeeZ/TOTK-PS4.git",
+      "commit": "aa5ad9b01510f3e6cdf6f6c44408bc3a645727ac",
+      "role": "PS4 reference; blocked upstream dependency; not a complete buildable baseline"
+    },
+    "pc-recomp": {
+      "url": "https://github.com/valentderah/totk-pc-recomp.git",
+      "commit": "a08476d1d70f9b88148bf60b630d14201d849fcb",
+      "role": "Preferred available game-code/lifter candidate; PS4 adaptation not implemented"
+    },
+    "android": {
+      "url": "https://github.com/mamcjr/TOTKDroid.git",
+      "commit": "727915858666f3381a2cc244c5b077a0de4b86e9",
+      "role": "Read-only graphics and game-fix reference; ARM64 native path not usable on PS4"
+    },
+    "ps4-kit": {
+      "url": "https://github.com/the-drk/ps4-kit.git",
+      "commit": "e06a0151b4cf139b4184152061d57d43a1476cd9",
+      "role": "External platform runtime; local dirty checkout must be recorded"
+    },
+    "smw-ps4": {
+      "url": "https://github.com/iHaiDeeZ/SMW.git",
+      "commit": "2e8c2adfac0675a960192336ca26249019eca489",
+      "role": "Historical build-tree reference; not a substitute for the missing recompiler"
+    }
+  },
+  "unavailable": [
+    {
+      "url": "https://github.com/BelmanteGu/SuperMarioWonderRecomp.git",
+      "commit": "f44d1424442a80d35c0a04f30ec15a71efa55796",
+      "evidence": "GitHub API returned 404 on 2026-12-06; may be deleted, renamed or private"
+    }
+  ]
+}

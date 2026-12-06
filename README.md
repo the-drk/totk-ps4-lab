@@ -1,0 +1,67 @@
+# TOTK PS4 Lab
+
+An asset-free engineering workspace for assessing a native *Tears of the Kingdom*
+PS4 port. **Not a playable port, emulator, or game installer.** Nothing here boots TOTK yet.
+
+## Decision
+
+Use **ps4-kit for the platform**, the **existing TOTK PS4 port as a hardware/reference
+baseline**, and evaluate the **available PC recomp as the game-code foundation**.
+The old PS4 port's required recompiler currently returns 404; do not pretend its
+patch alone is enough to reproduce it. See [the assessment](docs/ASSESSMENT.md),
+[integration boundaries](docs/ARCHITECTURE.md), and [milestones](docs/ROADMAP.md).
+
+## What works in this repository
+
+- Pinned, optional read-only reference fetching, without executing upstream scripts.
+- Toolchain diagnostics and build-provenance recording, including dirty-kit detection.
+- A small original CPU/memory/thread probe, built natively or through ps4-kit to EBOOT.
+- Asset-free unit tests, CI, and a tracked-path guard against common private/game outputs.
+
+There is **no game runtime integration, Vulkan probe, PKG packaging, or console deployment**
+in this starter. The path guard is a safety net, not a complete content or license scanner.
+
+## Start in WSL
+
+```bash
+cd /mnt/c/Users/drk/Desktop/cli-node-windows-x64/totk-ps4-lab
+python3 -m unittest discover -s tests -v
+python3 tools/lab.py guard
+python3 tools/lab.py doctor --kit /root/ps4-kit --require-ps4
+
+# Original probe only; needs no game or SDK on the host path.
+cmake -S . -B build/host -G Ninja -DCMAKE_CXX_COMPILER=clang++-21
+cmake --build build/host
+ctest --test-dir build/host --output-on-failure
+
+# PS4 cross-build; writes outside the source tree and does NOT upload or package.
+PS4_KIT=/root/ps4-kit bash scripts/build-probe.sh
+```
+
+Default cross-build output: `~/totk-ps4-lab-build/probe/`:
+`totk_lab_probe`, `totk_lab_probe_eboot/eboot.bin`, OELF and `provenance.json`.
+The probe uses stdout, then the kit's shell-managed exit. No persistent result
+capture or onscreen UI is implemented yet; do not treat it as a console acceptance test.
+
+Optional reference checkouts, ignored by Git:
+
+```bash
+python3 tools/lab.py fetch ps4-port
+python3 tools/lab.py fetch pc-recomp
+python3 tools/lab.py fetch android
+```
+
+Existing checkouts are never reset or overwritten. A partial/failed fetch is left
+in place for inspection, not automatically deleted. An existing kit can be used
+externally; it does not need to be copied or fetched into this repository.
+
+## Game and licensing boundary
+
+Use only game data you are authorized to access. No keys, game files, extracted
+modules, generated game C/C++, shaders, saves, or game-containing packages belong
+in Git or CI artifacts. This workspace does not obtain or extract games.
+Keep private data outside the repository or under ignored `private/` and
+`generated/`. Review staged files manually as well as running the guard.
+
+The scaffold is MIT; external projects retain their own licenses. See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). No Nintendo affiliation.
