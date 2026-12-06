@@ -52,21 +52,24 @@ For the adapter SDK compile check (existing SDK/kit only):
 
 ```bash
 bash scripts/build-adapters.sh
-# Optional: link/convert nine synthetic EBOOTs, still no package/deploy.
+# Optional: link/convert ten synthetic EBOOTs, still no package/deploy.
 TOTK_LAB_EBOOTS=1 bash scripts/build-adapters.sh
 ```
 
 Default output: `~/totk-ps4-lab-build/adapters/`. All six upstream-API adapter
-sources and separate memory experiments have cross-compiled locally; nine
+sources and separate memory experiments have cross-compiled locally; ten
 synthetic EBOOTs passed the kit's OELF segment checks.
 They have not run on hardware. See [validation evidence](docs/VALIDATION.md).
 
-The optional EBOOT build now also includes a **unified nine-suite diagnostic**
+The optional EBOOT build now also includes a **unified ten-suite diagnostic**
 and a bounded VM experiment. The diagnostic links pinned CPU helpers with the
 adapters, records structured results and has a watchdog; it has no graphics/UI.
 See [diagnostic design, commands and limitations](docs/DIAGNOSTIC.md).
 Thread ownership/timed joins and instrumented 4 KiB memory permissions are
 described in [lifecycle and memory bring-up](docs/LIFECYCLE-AND-MEMORY.md).
+Instrumented dirty-page snapshots and generation-based exclusive operations are
+described in [memory tracking](docs/MEMORY-TRACKING.md); these do not replace
+the runtime's direct-pointer VM or native CPU helpers.
 
 Optional reference checkouts, ignored by Git:
 

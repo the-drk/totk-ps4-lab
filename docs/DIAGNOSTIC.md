@@ -1,9 +1,10 @@
 # Unified asset-free diagnostic
 
-`totk_lab_diagnostic` runs nine original suites in one process: monotonic time,
+`totk_lab_diagnostic` runs ten original suites in one process: monotonic time,
 allocation, thread/once publication, reader/writer locks and conditions, events,
 bounded mappings, pinned CPU-helper/platform integration, extended thread
-lifecycle, and checked-copy guest memory. Schema 2 distinguishes the expanded
+lifecycle, checked-copy guest memory, and instrumented memory tracking/exclusives.
+Schema 3 distinguishes the expanded
 suite set from older reports. See [lifecycle/memory details](LIFECYCLE-AND-MEMORY.md).
 The CPU helper suite
 is now included in a linked PS4 executable, not only in Linux tests. This is not
@@ -61,7 +62,7 @@ TOTK_LAB_EBOOTS=1 bash scripts/build-adapters.sh
 
 The runner EBOOT is at
 `~/totk-ps4-lab-build/adapters/totk_lab_diagnostic_eboot/eboot.bin`.
-`ps4-build-report.json` hashes nine known synthetic executable/OELF/EBOOT sets
+`ps4-build-report.json` hashes ten known synthetic executable/OELF/EBOOT sets
 and inventories their ELF undefined symbols. It is not a dependency allowlist,
 signature, ABI approval or reproducible SDK attestation. No binaries are uploaded.
 The existing kit's six local modifications are fingerprinted and preserved.

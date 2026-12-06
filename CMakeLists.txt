@@ -56,6 +56,12 @@ if(TOTK_PC_SOURCE)
     target_include_directories(guest_memory_contract PRIVATE src "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_options(guest_memory_contract PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)
+    add_executable(memory_tracking_contract tests/memory_tracking_contract.c
+        src/platform/lab_guest_memory.c src/platform/lab_vm.c
+        src/platform/thread_posix.c src/platform/time_posix.c)
+    target_include_directories(memory_tracking_contract PRIVATE src "${TOTK_PC_SOURCE}/runtime/platform")
+    target_compile_options(memory_tracking_contract PRIVATE -Wall -Wextra -Werror
+        -march=btver2 -mno-avx2 -mno-fma)
     add_executable(sync_contract tests/sync_contract.c src/platform/sync_posix.c
         src/platform/thread_posix.c src/platform/time_posix.c)
     add_executable(event_contract tests/event_contract.c src/platform/event.c
@@ -76,9 +82,9 @@ if(TOTK_PC_SOURCE)
         "${TOTK_PC_SOURCE}/runtime/platform" src)
     target_compile_options(totk_lab_diagnostic PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
-    set(diagnostic_suites platform alloc thread sync event vm cpu_platform lifecycle guest_memory)
-    set(diagnostic_entries time alloc thread sync event vm cpu lifecycle guest_memory)
-    foreach(index RANGE 0 8)
+    set(diagnostic_suites platform alloc thread sync event vm cpu_platform lifecycle guest_memory memory_tracking)
+    set(diagnostic_entries time alloc thread sync event vm cpu lifecycle guest_memory memory_tracking)
+    foreach(index RANGE 0 9)
         list(GET diagnostic_suites ${index} suite)
         list(GET diagnostic_entries ${index} entry)
         add_library(diagnostic_${suite} OBJECT tests/${suite}_contract.c)
@@ -114,7 +120,7 @@ if(TOTK_PC_SOURCE)
             "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(ps4_adapter_compile PRIVATE -Wall -Wextra -Werror
             -march=btver2 -mno-avx2 -mno-fma)
-        foreach(target lifecycle_contract guest_memory_contract)
+        foreach(target lifecycle_contract guest_memory_contract memory_tracking_contract)
             ps4_kit_app(${target})
             target_link_options(${target} PRIVATE
                 --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
@@ -153,7 +159,7 @@ if(TOTK_PC_SOURCE)
             -Wl,--wrap=pthread_cond_init -Wl,--wrap=pthread_attr_init -Wl,--wrap=pthread_create)
         add_test(NAME upstream_thread_failure_contract COMMAND thread_failure_contract)
         set_tests_properties(upstream_thread_failure_contract PROPERTIES TIMEOUT 30)
-        foreach(target lifecycle_contract guest_memory_contract)
+        foreach(target lifecycle_contract guest_memory_contract memory_tracking_contract)
             target_link_libraries(${target} PRIVATE Threads::Threads)
             add_test(NAME upstream_${target} COMMAND ${target})
             set_tests_properties(upstream_${target} PROPERTIES TIMEOUT 45)
