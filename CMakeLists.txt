@@ -77,7 +77,7 @@ if(TOTK_PC_SOURCE)
     add_executable(event_contract tests/event_contract.c src/platform/event.c
         src/platform/sync_posix.c src/platform/thread_posix.c src/platform/time_posix.c)
     add_executable(fiber_contract tests/fiber_contract.c src/platform/fiber_posix.c
-        src/platform/thread_posix.c src/platform/time_posix.c)
+        src/platform/sched_posix.c src/platform/thread_posix.c src/platform/time_posix.c)
     target_include_directories(fiber_contract PRIVATE src src/platform "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_options(fiber_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     add_executable(sched_contract tests/sched_contract.c src/platform/sched_posix.c
@@ -166,6 +166,20 @@ if(TOTK_PC_SOURCE)
         ps4_kit_app(platform_contract)
         target_link_options(platform_contract PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+        # Opt-in scheduling bring-up (TOTK_LAB_SCHED=1 in scripts/build-adapters.sh). Kept apart from
+        # ps4_adapter_compile so a kit API that is still unverified (thread-local storage, sched_yield,
+        # lazy stack commit) cannot break the archive and EBOOTs that already build.
+        add_library(ps4_sched_compile STATIC src/platform/fiber_posix.c src/platform/sched_posix.c)
+        target_include_directories(ps4_sched_compile PRIVATE src/platform
+            "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(ps4_sched_compile PRIVATE -Wall -Wextra -Werror
+            -march=btver2 -mno-avx2 -mno-fma)
+        foreach(target fiber_contract sched_contract)
+            target_compile_definitions(${target} PRIVATE TOTK_LAB_PS4=1)
+            ps4_kit_app(${target})
+            target_link_options(${target} PRIVATE
+                --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+        endforeach()
     else()
         find_package(Threads REQUIRED)
         add_executable(rmutex_failure_contract tests/rmutex_failure_contract.c src/platform/rmutex_posix.c)

@@ -1,23 +1,23 @@
 // Asset-free contract tests for the fiber adapter (docs/SCHEDULER-CONTRACT.md, section F).
 // No guest code, no scheduler: only context switching, per-fiber state, migration between
 // threads, accounting and deliberate misuse. Death tests fork and run first, while the
-// process is still single-threaded. Host only: fork, signals and sigaltstack are not
+// process is still single-threaded. Host only (they are compiled out with TOTK_LAB_PS4):
+// fork, signals and sigaltstack are not
 // assumed on the console.
 #define _GNU_SOURCE
 #include "platform.h"
 #include "lab_fiber.h"
-#include <errno.h>
-#include <fcntl.h>
 #include <inttypes.h>
-#include <pthread.h>
-#include <sched.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/syscall.h>
+#ifndef TOTK_LAB_PS4
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { ++failures; printf("FAIL line %d: %s\n", __LINE__, #cond); } } while (0)
@@ -262,10 +262,11 @@ static uint32_t mig_turn;
 static unsigned long mig_counter, mig_thread_changes, mig_local_errors;
 static uintptr_t mig_last_thread;
 
-// pthread_self() is a const function: the compiler may compute it once and reuse the value after a
-// fiber has moved to another thread. Code running on fibers must read thread identity through
-// something opaque; this is the hazard the contract's F-rules on thread-local state describe.
-static uintptr_t thread_token(void) { return (uintptr_t)syscall(SYS_gettid); }
+// Thread identity on a fiber must come from something the compiler cannot treat as constant:
+// pthread_self() is a const function, so it may be computed once and reused after a fiber has
+// moved to another thread (this test first failed for exactly that reason). plat_thread_id is an
+// ordinary external call, and the rule F6 in docs/SCHEDULER-CONTRACT.md applies to every caller.
+static uintptr_t thread_token(void) { return (uintptr_t)plat_thread_id(); }
 
 static void migrate_fiber(void *arg) {
     (void)arg;
@@ -286,7 +287,7 @@ static void migrate_worker(void *arg) {
     mig_base[me] = plat_fiber_self();
     for (unsigned round = 0; round < MIGRATIONS; ++round) {
         const uint32_t want = round * 2 + me;
-        while (__atomic_load_n(&mig_turn, __ATOMIC_ACQUIRE) != want) sched_yield();
+        while (__atomic_load_n(&mig_turn, __ATOMIC_ACQUIRE) != want) plat_yield();
         mig_resumer = mig_base[me];
         plat_fiber_switch(mig_fiber);
         __atomic_store_n(&mig_turn, want + 1, __ATOMIC_RELEASE);
@@ -342,6 +343,7 @@ static void test_cost_report(void) {
     plat_fiber_free(f);
 }
 
+#ifndef TOTK_LAB_PS4
 // ---- death tests: misuse and the guard page (fork; before any thread exists) -------------------
 static void quiet_child(void) {
     int null = open("/dev/null", O_WRONLY);
@@ -431,6 +433,8 @@ static void test_death(void) {
     CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 42);   // faulted inside the guard, nowhere else
 }
 
+#endif
+
 int main(void) {
 #ifndef TOTK_LAB_PS4
     test_death();
@@ -448,7 +452,12 @@ int main(void) {
     test_migration();
     test_cost_report();
     plat_fiber_unself();
+#ifdef TOTK_LAB_PS4
+#define DEATH_NOTE "no fork-based death tests on the console"
+#else
+#define DEATH_NOTE "guard/misuse deaths"
+#endif
     printf("%s fiber contract: registers, FP state, alignment, %d-fiber isolation, %d migrations, "
-           "guard/misuse deaths; failures=%d\n", failures ? "FAIL" : "PASS", MANY, 2 * MIGRATIONS, failures);
+           DEATH_NOTE "; failures=%d\n", failures ? "FAIL" : "PASS", MANY, 2 * MIGRATIONS, failures);
     return failures != 0;
 }

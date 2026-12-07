@@ -20,6 +20,11 @@ class BuildReportTests(unittest.TestCase):
             self.assertEqual(value["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
             self.assertEqual(value["bytes"], path.stat().st_size)
 
+    def test_sched_targets_are_separate_and_never_overlap(self):
+        self.assertEqual(report.selected_targets(False), report.TARGETS)
+        self.assertEqual(report.selected_targets(True), ("fiber_contract", "sched_contract"))
+        self.assertFalse(set(report.SCHED_TARGETS) & set(report.TARGETS))
+
     def test_missing_output_rejected(self):
         with tempfile.TemporaryDirectory() as raw:
             root = Path(raw)

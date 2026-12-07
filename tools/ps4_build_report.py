@@ -9,6 +9,13 @@ import subprocess
 TARGETS = ("alloc_contract", "thread_contract", "sync_contract", "event_contract",
            "platform_contract", "vm_contract", "totk_lab_diagnostic", "lifecycle_contract",
            "guest_memory_contract", "memory_tracking_contract", "rmutex_contract", "vector_atomic_contract")
+# Opt-in scheduling bring-up (scripts/build-adapters.sh with TOTK_LAB_SCHED=1): reported on its own, so the
+# existing twelve-target report is never required to exist for it and never overwritten by it.
+SCHED_TARGETS = ("fiber_contract", "sched_contract")
+
+
+def selected_targets(sched_only):
+    return SCHED_TARGETS if sched_only else TARGETS
 
 
 def artifact(path, root):
@@ -22,10 +29,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--nm", default="llvm-nm-21")
+    parser.add_argument("--sched-only", action="store_true",
+                        help="report only the opt-in fiber/scheduling targets, to ps4-sched-build-report.json")
     args = parser.parse_args()
     root = args.build.resolve()
     results = []
-    for target in TARGETS:
+    for target in selected_targets(args.sched_only):
         executable = root / target
         symbols = subprocess.check_output([args.nm, "--undefined-only", str(executable)], text=True)
         symbol_file = root / f"{target}-undefined.txt"
@@ -38,7 +47,7 @@ def main():
     report = {"schema": 1, "asset_free": True, "targets": results,
               "provenance": artifact(provenance, root),
               "limitations": "Hashes and symbol inventory only. Not runtime/ABI validation, SDK pinning, signing or reproducibility attestation. No binaries uploaded."}
-    output = root / "ps4-build-report.json"
+    output = root / ("ps4-sched-build-report.json" if args.sched_only else "ps4-build-report.json")
     output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"Recorded {len(results)} asset-free PS4 targets: {output}")
 

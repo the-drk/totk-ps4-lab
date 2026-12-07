@@ -160,8 +160,9 @@ runtime executable exists yet. No performance claim for the console.
 
 ## 8. Next steps
 
-1. Add `fiber_contract` and `sched_contract` to the PS4 build list, compile with the kit, run
-   them on the console, and record R1–R3 and R7.
+1. Build them with the kit (`TOTK_LAB_SCHED=1 scripts/build-adapters.sh`, wired but never run
+   against the real kit), run them on the console following
+   [the bring-up runbook](PS4-BRINGUP-RUNBOOK.md), and record R1–R3 and R7.
 2. Decide the host-stack policy (R1) before any guest fiber is created.
 3. Implement the remaining small gaps the object audit lists (`plat_cpu_usable`, affinity,
    module information) so `kernel.c` links further.

@@ -15,6 +15,13 @@ ps4_cmake -S "$ROOT" -B "$BUILD" -G Ninja -DTOTK_LAB_PS4=ON \
     -DTOTK_PC_SOURCE="$ROOT/refs/pc-recomp" -DPS4_KIT="$PS4_KIT" -DPS4_KIT_NETFS=OFF
 cmake --build "$BUILD" --target ps4_adapter_compile --parallel "${TOTK_LAB_JOBS:-2}"
 printf 'Compile-only adapter archive. No runtime link, package or deployment. Build: %s\n' "$BUILD"
+if [[ "${TOTK_LAB_SCHED:-0}" == 1 ]]; then
+    # Opt-in and separate: first compile of fibers and scheduling primitives against the kit.
+    cmake --build "$BUILD" --target ps4_sched_compile fiber_contract_eboot sched_contract_eboot \
+        --parallel "${TOTK_LAB_JOBS:-2}"
+    python3 "$ROOT/tools/ps4_build_report.py" --build "$BUILD" --sched-only
+    printf 'Scheduling EBOOTs built; NOT console-tested. See docs/PS4-BRINGUP-RUNBOOK.md before running.\n'
+fi
 if [[ "${TOTK_LAB_EBOOTS:-0}" == 1 ]]; then
     cmake --build "$BUILD" --target alloc_contract_eboot thread_contract_eboot \
         sync_contract_eboot event_contract_eboot platform_contract_eboot \
