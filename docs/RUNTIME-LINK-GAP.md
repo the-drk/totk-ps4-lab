@@ -79,3 +79,16 @@ memory budgets and the licensed upstream dependency graph remain separate work.
 - Unverified on the console: statvfs, hard links, fsync on the save mount, and the real path layout.
   A failure is reported as `PLAT_FS_ERROR` or 0, never faked. `plat_fs_busy_reason` is always empty
   (only Windows needs it). Baseline: 92 of 165 external functions defined.
+
+## Process and loader adapter (5 more definitions)
+
+`src/platform/proc_posix.c` defines `plat_exe_path`, `plat_exe_base`, `plat_module_of`, `plat_run_self` and
+`plat_commit_info` (`tests/proc_contract.c`; the test binary runs itself as the child). Host build: `/proc`,
+`dladdr`, `posix_spawn`; the child environment is a private copy, so no `setenv` races. Kit build
+(`TOTK_LAB_PS4`): the console has no `/proc`, no queryable loader and no child processes, so these return
+0, -1 or "unknown" rather than guess; `plat_exe_base() == 0` makes the runtime's offsets absolute addresses.
+Whether the runtime's probes and crash reports are useful in that mode is unverified.
+
+State after this step: the real-runtime object audit misses only `plat_intr_free/resume/self/stop`
+(interruption, specification-only, needs console facts, see SCHEDULER-CONTRACT section I).
+97 of 165 external functions are defined; the other 68 are not referenced by the audited objects.
