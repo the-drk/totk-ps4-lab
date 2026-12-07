@@ -237,6 +237,13 @@ if(TOTK_PC_SOURCE)
         add_test(NAME upstream_proc_contract COMMAND proc_contract)
         set_tests_properties(upstream_proc_contract PROPERTIES TIMEOUT 120)
 
+        add_executable(intr_contract tests/intr_contract.c src/platform/intr_posix.c src/platform/time_posix.c)
+        target_include_directories(intr_contract PRIVATE src/platform "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(intr_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        target_link_libraries(intr_contract PRIVATE Threads::Threads)
+        add_test(NAME upstream_intr_contract COMMAND intr_contract)
+        set_tests_properties(upstream_intr_contract PROPERTIES TIMEOUT 120)
+
         add_executable(sched_contract_cap tests/sched_contract.c src/platform/sched_posix.c
             src/platform/thread_posix.c src/platform/time_posix.c)
         target_include_directories(sched_contract_cap PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")

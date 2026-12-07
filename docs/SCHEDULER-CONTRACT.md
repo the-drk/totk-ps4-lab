@@ -4,7 +4,9 @@ Written 2026-12-07 against pinned `pc-recomp` `a08476d1d70f9b88148bf60b630d14201
 (`runtime/kernel.c`, `runtime/platform/platform.h`, `runtime/platform/linux.c`).
 Status: section **F (fibers)** and most of section **P (yield, thread identity,
 priority as a hint, CPU time as "unknown", process id, usable CPUs)** are implemented and
-tested on a host; section **I (interruption)** and thread/process affinity are
+tested on a host; section **I (interruption)** is implemented for a Linux x86-64 host
+(`src/platform/intr_posix.c`) and is a stub on the console build (`plat_intr_self` returns NULL, so
+the runtime skips asynchronous preemption for that thread); thread/process affinity is
 specification only. Nothing here has run on a PS4. See [section 7](#7-what-this-does-and-does-not-prove).
 
 ## 1. Ownership
@@ -79,7 +81,7 @@ Tests: `tests/fiber_contract.c`, `tests/fiber_failure_contract.c`.
 - **F10 Sanitizers.** ASan and TSan fiber annotations are compiled in when the sanitizer is
   active, and stacks abandoned mid-run are unpoisoned before unmapping.
 
-## 4. Interruption contract (I), specification only
+## 4. Interruption contract (I): host implementation, console stub
 
 - **I1** `plat_intr_self` is called by the thread that may later be stopped; NULL on failure.
 - **I2** `plat_intr_stop` returns 1 only with the target stopped and its `rip`/`rsp` read.
@@ -158,8 +160,7 @@ real CPU time must still pass them.
   no IFUNC, and the external definition baseline rises from 43 to 58 (15 more: 5 fiber, 10
   scheduling).
 - In the real-runtime link audit, the five `plat_fiber_*` symbols and the scheduling set moved
-  to *adapter-satisfied*. Still unresolved on the scheduling side: the four `plat_intr_*` and
-  nothing else in the audited set; the rest are listed in [RUNTIME-LINK-GAP](RUNTIME-LINK-GAP.md).
+  to *adapter-satisfied*. Interruption is host-implemented (see section 4) so nothing in the audited set is unresolved; the rest are listed in [RUNTIME-LINK-GAP](RUNTIME-LINK-GAP.md).
 - Informational only: about 14–17 ns per switch on the development host. This says nothing
   about Jaguar.
 
@@ -175,4 +176,8 @@ runtime executable exists yet. No performance claim for the console.
 2. Decide the host-stack policy (R1) before any guest fiber is created.
 3. Implement the remaining gaps the object audit lists (module information, then affinity and
    topology when an audited object needs them) so `kernel.c` links further.
-4. Implement `plat_intr_*` last, after I6 is answered, and run with `TOTK_ASYNC_PREEMPT=2` first.
+4. `plat_intr_*` is implemented on the host and tested (stop, resume, redirect through a stack-free
+   landing, timeout with a masked signal, stale signals, handle recycling; `tests/intr_contract.c`).
+   The console build reports no handle. Do not enable a real console implementation until I6 is
+   answered on the kit; until then run with `TOTK_ASYNC_PREEMPT=2`, or accept the runtime's one log
+   line per thread ("no interruption handle") with preemption left to checkpoints.

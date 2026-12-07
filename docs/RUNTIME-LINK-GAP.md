@@ -89,6 +89,15 @@ memory budgets and the licensed upstream dependency graph remain separate work.
 0, -1 or "unknown" rather than guess; `plat_exe_base() == 0` makes the runtime's offsets absolute addresses.
 Whether the runtime's probes and crash reports are useful in that mode is unverified.
 
-State after this step: the real-runtime object audit misses only `plat_intr_free/resume/self/stop`
-(interruption, specification-only, needs console facts, see SCHEDULER-CONTRACT section I).
-97 of 165 external functions are defined; the other 68 are not referenced by the audited objects.
+## Interruption adapter (4 more definitions)
+
+`src/platform/intr_posix.c` defines `plat_intr_self/free/stop/resume`. Host (Linux x86-64): a real-time
+signal (`SIGRTMIN+4`) whose handler records `rip`/`rsp`, parks the thread on a futex and, on resume, may
+rewrite the saved `rip`. A stop that does not complete in 200 us withdraws its request, so a late signal does
+nothing. Handles are recycled, never unmapped, because a late signal may still read one. Console build:
+`plat_intr_self` returns NULL, nothing is faked (I6 unanswered). The handler does not yet coexist with a
+fault-based write watch or the kit's crash handlers (R5). The test cannot run under TSan (it ends a thread
+with a raw exit syscall).
+
+State after this step: the real-runtime object audit has **no** missing platform functions; 101 of 165
+external functions are defined. That means the audited objects link on the host, not that the runtime works.
