@@ -223,6 +223,12 @@ if(TOTK_PC_SOURCE)
         add_test(NAME upstream_mem_contract COMMAND mem_contract)
         add_test(NAME upstream_mem_16k_contract COMMAND mem_contract_16k)
 
+        add_executable(fs_contract tests/fs_contract.c src/platform/fs_posix.c src/platform/file_posix.c)
+        target_include_directories(fs_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(fs_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        add_test(NAME upstream_fs_contract COMMAND fs_contract)
+        set_tests_properties(upstream_fs_contract PROPERTIES TIMEOUT 60)
+
         add_executable(sched_contract_cap tests/sched_contract.c src/platform/sched_posix.c
             src/platform/thread_posix.c src/platform/time_posix.c)
         target_include_directories(sched_contract_cap PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")

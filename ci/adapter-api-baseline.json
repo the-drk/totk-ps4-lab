@@ -19,6 +19,7 @@
     "plat_mem_reserve", "plat_mem_alloc", "plat_mem_commit", "plat_mem_decommit", "plat_mem_protect",
     "plat_mem_state", "plat_mem_written", "plat_mem_fault_hook", "plat_mem_fault_reads",
     "plat_mem_readable", "plat_mem_read",
+    "plat_fs_kind", "plat_fs_os_error", "plat_fs_mkdir", "plat_fs_rmdir", "plat_fs_unlink", "plat_fs_rename", "plat_fs_link", "plat_fs_links", "plat_fs_sync_dir", "plat_fs_busy_reason", "plat_fs_list", "plat_fs_space", "plat_fs_mtime", "plat_fs_open", "plat_fs_create", "plat_file_pwrite", "plat_file_set_size", "plat_file_fsync", "plat_file_set_readonly", "plat_file_write",
     "plat_thread_join", "plat_thread_join_ns", "plat_thread_detach", "plat_thread_spawn",
     "plat_thread_new", "plat_thread_new_ex", "plat_wait_ns"
   ]

@@ -66,3 +66,16 @@ memory budgets and the licensed upstream dependency graph remain separate work.
 `tests/clock_contract.c`. The temp directory is `$TMPDIR` or `/tmp` on a host; a console build uses
 `TOTK_LAB_TEMP_DIR`, whose value is unverified until the kit's writable path is known. Local time zones
 (`plat_localtime`), executable and module queries and `plat_commit_info` are still not defined.
+
+## File-system adapter (20 more definitions)
+
+`src/platform/fs_posix.c` defines the sixteen `plat_fs_*` functions plus `plat_file_pwrite`,
+`plat_file_set_size`, `plat_file_fsync`, `plat_file_set_readonly` and `plat_file_write`
+(`tests/fs_contract.c`, in a private temp directory). Notes:
+- Symbolic links and special files are reported as `PLAT_FS_LINK` and never followed or opened;
+  `plat_fs_rmdir` removes a link to a directory but not the directory.
+- `plat_fs_rename` never replaces. It uses `renameat2(RENAME_NOREPLACE)` on a Linux host; elsewhere (and in
+  a kit build) it is check-then-rename, which is racy against other processes.
+- Unverified on the console: statvfs, hard links, fsync on the save mount, and the real path layout.
+  A failure is reported as `PLAT_FS_ERROR` or 0, never faked. `plat_fs_busy_reason` is always empty
+  (only Windows needs it). Baseline: 92 of 165 external functions defined.
