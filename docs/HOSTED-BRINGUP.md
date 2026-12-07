@@ -10,7 +10,7 @@ No SDK, game input, private save, generated game code or game shader is used.
 - Bounded asynchronous I/O/scatter commits, blocking once publication and native
   recursive locks now have dedicated tests. Clang/GCC `-O0/-O2/-O3` hosted lanes
   repeat eleven I/O/lock suites 25 times, preserve JUnit/compiler/source/binary-hash
-  evidence and run static analysis. The external baseline is 58 definitions (43
+  evidence and run static analysis. The external baseline is 61 definitions (43
   plus five fiber and ten scheduling-primitive functions) and the console diagnostic is eleven suites/schema 4.
   See [async I/O and locks](ASYNC-IO-AND-LOCKS.md).
 - A fiber adapter (`plat_fiber_*`) has contract tests for callee-saved registers,

@@ -84,6 +84,9 @@ if(TOTK_PC_SOURCE)
         src/platform/thread_posix.c src/platform/time_posix.c)
     target_include_directories(sched_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_options(sched_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+    add_executable(clock_contract tests/clock_contract.c src/platform/clock_posix.c)
+    target_include_directories(clock_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+    target_compile_options(clock_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     add_executable(vm_contract tests/vm_contract.c src/platform/lab_vm.c)
     target_include_directories(vm_contract PRIVATE src)
     target_compile_options(vm_contract PRIVATE -Wall -Wextra -Werror
@@ -205,6 +208,9 @@ if(TOTK_PC_SOURCE)
         add_test(NAME upstream_sched_contract COMMAND sched_contract)
         set_tests_properties(upstream_sched_contract PROPERTIES TIMEOUT 60)
         # The same test with the console cap applied: proves the cap clamps and never raises.
+        add_test(NAME upstream_clock_contract COMMAND clock_contract)
+        set_tests_properties(upstream_clock_contract PROPERTIES TIMEOUT 60)
+
         add_executable(sched_contract_cap tests/sched_contract.c src/platform/sched_posix.c
             src/platform/thread_posix.c src/platform/time_posix.c)
         target_include_directories(sched_contract_cap PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")

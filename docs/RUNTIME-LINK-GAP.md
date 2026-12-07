@@ -59,3 +59,10 @@ and no generated headers are produced. This supplies a regression-tested view of
 the actual integration gap, not evidence that a game-runtime executable exists.
 Vulkan/audio/input dependencies, complete renderer linkage, scheduling semantics,
 memory budgets and the licensed upstream dependency graph remain separate work.
+
+## Clock and temp-dir adapter (3 more definitions)
+
+`src/platform/clock_posix.c` defines `plat_unix_time_ns`, `plat_gmtime` and `plat_temp_dir`, checked by
+`tests/clock_contract.c`. The temp directory is `$TMPDIR` or `/tmp` on a host; a console build uses
+`TOTK_LAB_TEMP_DIR`, whose value is unverified until the kit's writable path is known. Local time zones
+(`plat_localtime`), executable and module queries and `plat_commit_info` are still not defined.
