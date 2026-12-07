@@ -80,7 +80,7 @@ jobs:
             -DCMAKE_C_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g" \
             -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g"
           cmake --build build/tsan --target thread_contract once_contract lifecycle_contract guest_memory_contract memory_tracking_contract sync_contract rmutex_contract event_contract file_contract file_metadata_contract file_failure_contract stream_contract scatter_contract io_queue_contract io_queue_failure_contract vector_atomic_contract cpu_platform_contract totk_lab_diagnostic --parallel 2
-          ctest --test-dir build/tsan -R 'upstream_(thread|once|fiber|sched|lifecycle|guest_memory|memory_tracking|sync|rmutex|event|file|file_metadata|file_failure|stream|scatter|io_queue|io_queue_failure|vector_atomic|cpu_platform|diagnostic)_contract' --repeat until-fail:5 --output-on-failure
+          ctest --test-dir build/tsan -R 'upstream_(thread|once|fiber|sched|sched_cap|lifecycle|guest_memory|memory_tracking|sync|rmutex|event|file|file_metadata|file_failure|stream|scatter|io_queue|io_queue_failure|vector_atomic|cpu_platform|diagnostic)_contract' --repeat until-fail:5 --output-on-failure
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -103,7 +103,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           cmake --build build/contracts --parallel 2
           ctest --test-dir build/contracts --output-on-failure
-          ctest --test-dir build/contracts -R 'upstream_(thread|once|thread_failure|fiber|fiber_failure|sched|lifecycle|guest_memory|memory_tracking|sync|rmutex|rmutex_failure|event|file|file_metadata|file_failure|stream|scatter|io_queue|io_queue_failure|vector_atomic|cpu_platform|vm|vm_failure|diagnostic)_contract' --repeat until-fail:10 --output-on-failure
+          ctest --test-dir build/contracts -R 'upstream_(thread|once|thread_failure|fiber|fiber_failure|sched|sched_cap|lifecycle|guest_memory|memory_tracking|sync|rmutex|rmutex_failure|event|file|file_metadata|file_failure|stream|scatter|io_queue|io_queue_failure|vector_atomic|cpu_platform|vm|vm_failure|diagnostic)_contract' --repeat until-fail:10 --output-on-failure
           python3 tools/check_diagnostic.py --executable build/contracts/totk_lab_diagnostic
       - name: Inventory adapter blockers
         run: python3 tools/audit_platform.py --output build/platform-audit.json

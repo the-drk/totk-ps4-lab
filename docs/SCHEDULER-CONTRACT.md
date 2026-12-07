@@ -3,9 +3,9 @@
 Written 2026-12-07 against pinned `pc-recomp` `a08476d1d70f9b88148bf60b630d14201d849fcb`
 (`runtime/kernel.c`, `runtime/platform/platform.h`, `runtime/platform/linux.c`).
 Status: section **F (fibers)** and most of section **P (yield, thread identity,
-priority as a hint, CPU time as "unknown")** are implemented and tested on a host;
-section **I (interruption)** and the affinity/usable-CPU part of P are specification
-only. Nothing here has run on a PS4. See [section 7](#7-what-this-does-and-does-not-prove).
+priority as a hint, CPU time as "unknown", process id, usable CPUs)** are implemented and
+tested on a host; section **I (interruption)** and thread/process affinity are
+specification only. Nothing here has run on a PS4. See [section 7](#7-what-this-does-and-does-not-prove).
 
 ## 1. Ownership
 
@@ -24,7 +24,8 @@ owns is the **platform adapter** underneath: the primitives `kernel.c` calls thr
 | `plat_thread_priority`, `_set_priority`, `_priority_get` | Seven Windows-style levels; the audio and render threads ask for the highest, background workers for below normal. | Mapped to nice values, silently skipped when the process could not raise them again. | **Implemented as a no-op hint** (P1) |
 | `plat_yield` | Core hand-off when a spinner has waited past its threshold, and the wait loops of the Vulkan job queue. | `sched_yield` | **Implemented** (`sched_yield`) |
 | `plat_thread_id`, `plat_thread_cpu_ns`, `plat_thread_cycles(_forget)` | Thread identity (the kernel treats 0 as "no thread"), per-thread accounting for scheduler traces. | `gettid`, `/proc` | **Implemented**; CPU time reports "unknown" |
-| `plat_thread_affinity`, `plat_cpu_usable` | Pool sizing and core pinning. | `sched_*` | Not implemented |
+| `plat_cpu_usable`, `plat_process_id` | Usable-CPU count (thread pools, and the thresholds that switch wait-spinning on at 6 or more CPUs) and unique temporary file names. | affinity mask / `getpid` | **Implemented** (P6, P7) |
+| `plat_thread_affinity`, `plat_process_affinity`, `plat_cpu_count`, `plat_cpu_cores` | Core pinning and topology. | `sched_*` | Not implemented; no audited object needs them yet |
 
 Scheduler behaviour that the primitives must support, as documented in `kernel.c`:
 
@@ -117,6 +118,13 @@ real CPU time must still pass them.
   value never decreases for the same thread. The adapter returns 0 and never derives a value
   from wall-clock time. Reading `kern_chain_cpu`, a runtime that gets 0 cycles runs its 50 ms
   calibration spin once on the calling (render) thread and then reports unknown for good.
+- **P6 Usable CPUs.** `plat_cpu_usable` is at least 1, stable across calls, and never more than
+  the process can run on. It is behavioural: upstream enables the kernel wait-spin and the
+  recorder spin at 6 or more, and sizes the ASTC pool as it minus 2. On a host it is the
+  affinity mask; elsewhere it is the online count, which may exceed what a game may use (R8).
+  `TOTK_LAB_USABLE_CPU_CAP` clamps it at build time and never raises it.
+- **P7 Process id.** `plat_process_id` is non-zero and stable; it is used in unique temporary
+  file names, so it is the OS process id.
 - **P5 Thread identity.** `plat_thread_id` is non-zero, stable for the life of the thread, and
   distinct among threads alive at the same time. It is a lab counter, not an OS thread id, so it
   must not be passed to an OS API. It is per thread, not per fiber (F6).
@@ -132,6 +140,7 @@ real CPU time must still pass them.
 | R5 | Signal-based interruption versus the kit's crash infrastructure (I5). | Design before I1–I6. |
 | R6 | Userspace CET shadow stacks (opt-in on Linux hosts) would fault on manual stack switching. Not applicable to the console. | None. |
 | R7 | Priority is not applied (P1). Requests by upstream for the audio and render threads to run at the highest level are ignored, so frame pacing may differ from a host where they take effect. The effect on the console is unknown. | Verify the Orbis scheduling API on the kit, then map the seven levels and test for starvation. |
+| R8 | The console OS may report more online CPUs than a game may use. An over-count would switch the upstream wait-spin on for cores the guest threads cannot actually have, and over-size the ASTC pool. The lab adapter cannot know the number. | Run `sched_contract` on the console, record `usable CPUs reported`, then set `TOTK_LAB_USABLE_CPU_CAP` in the kit build. |
 
 ## 7. What this does and does not prove
 
@@ -146,11 +155,11 @@ real CPU time must still pass them.
 - `sched_contract` passes the same way (clang and gcc at `-O0`, `-O2`, `-O3`, `-Os`; gcc ASan+UBSan
   10 repeats; TSan 5 repeats).
 - Both adapters compile with the CI audit flags (`-march=x86-64-v2`), pass the ISA check with
-  no IFUNC, and the external definition baseline rises from 43 to 56 (13 more: 5 fiber, 8
+  no IFUNC, and the external definition baseline rises from 43 to 58 (15 more: 5 fiber, 10
   scheduling).
 - In the real-runtime link audit, the five `plat_fiber_*` symbols and the scheduling set moved
   to *adapter-satisfied*. Still unresolved on the scheduling side: the four `plat_intr_*` and
-  `plat_cpu_usable`; the rest are listed in [RUNTIME-LINK-GAP](RUNTIME-LINK-GAP.md).
+  nothing else in the audited set; the rest are listed in [RUNTIME-LINK-GAP](RUNTIME-LINK-GAP.md).
 - Informational only: about 14–17 ns per switch on the development host. This says nothing
   about Jaguar.
 
@@ -164,6 +173,6 @@ runtime executable exists yet. No performance claim for the console.
    against the real kit), run them on the console following
    [the bring-up runbook](PS4-BRINGUP-RUNBOOK.md), and record R1–R3 and R7.
 2. Decide the host-stack policy (R1) before any guest fiber is created.
-3. Implement the remaining small gaps the object audit lists (`plat_cpu_usable`, affinity,
-   module information) so `kernel.c` links further.
+3. Implement the remaining gaps the object audit lists (module information, then affinity and
+   topology when an audited object needs them) so `kernel.c` links further.
 4. Implement `plat_intr_*` last, after I6 is answered, and run with `TOTK_ASYNC_PREEMPT=2` first.

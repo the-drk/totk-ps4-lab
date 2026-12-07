@@ -113,12 +113,27 @@ static void test_cpu_time(void) {
     (void)sink;
 }
 
+// ---- process id and usable CPUs ------------------------------------------------------------------
+static void test_process_and_cpus(void) {
+    const uint32_t pid = plat_process_id();
+    CHECK(pid != 0);
+    CHECK(plat_process_id() == pid);
+    const uint32_t cpus = plat_cpu_usable();
+    CHECK(cpus >= 1 && cpus <= 4096);
+    CHECK(plat_cpu_usable() == cpus);   // stable: the runtime reads it once and caches the decisions it drives
+#ifdef TOTK_LAB_USABLE_CPU_CAP
+    if (TOTK_LAB_USABLE_CPU_CAP > 0) CHECK(cpus <= (uint32_t)TOTK_LAB_USABLE_CPU_CAP);
+#endif
+    printf("INFO usable CPUs reported: %u (record this on the console; see R8)\n", cpus);
+}
+
 int main(void) {
+    test_process_and_cpus();
     test_thread_id();
     test_yield();
     test_priority();
     test_cpu_time();
-    printf("%s scheduling primitives: thread id, yield, priority, CPU-time; failures=%d\n",
+    printf("%s scheduling primitives: process id, usable CPUs, thread id, yield, priority, CPU-time; failures=%d\n",
            failures ? "FAIL" : "PASS", failures);
     return failures != 0;
 }

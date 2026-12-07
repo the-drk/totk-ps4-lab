@@ -27,10 +27,10 @@ remain undefined. Nothing from this audit is run or packaged.
 
 ## Important observed gaps
 
-- Kernel objects still need asynchronous interruption, usable-CPU discovery,
+- Kernel objects still need asynchronous interruption,
   module address information and guest-memory commit. These are not covered by
   the laboratory I/O worker. The fiber functions and the scheduling set (yield,
-  thread identity, priority as a hint, CPU time as unknown) now have host-tested
+  thread identity, priority as a hint, CPU time as unknown, process id, usable CPUs) now have host-tested
   adapters and show as adapter-satisfied in the combined link; see
   [scheduler and fiber contract](SCHEDULER-CONTRACT.md).
 - IPC still requires pointer-readable queries and self-process probe launching.

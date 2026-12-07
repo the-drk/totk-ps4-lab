@@ -14,6 +14,7 @@
     "plat_now_ns", "plat_once", "plat_sleep_ms", "plat_sleep_ns",
     "plat_thread_id", "plat_thread_priority", "plat_thread_set_priority", "plat_thread_priority_get",
     "plat_thread_cpu_ns", "plat_thread_cycles", "plat_thread_cycles_forget", "plat_yield",
+    "plat_process_id", "plat_cpu_usable",
     "plat_thread_join", "plat_thread_join_ns", "plat_thread_detach", "plat_thread_spawn",
     "plat_thread_new", "plat_thread_new_ex", "plat_wait_ns"
   ]
