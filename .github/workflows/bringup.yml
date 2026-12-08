@@ -53,6 +53,10 @@ jobs:
         run: |
           python3 tools/runtime_object_audit.py --reference refs/pc-recomp \
             --adapter-objects build/adapter-audit/*.o --output build/runtime-audit
+      - name: Census of every runtime source (informational; does not gate)
+        run: |
+          python3 tools/runtime_census.py --reference refs/pc-recomp \
+            --adapter-objects build/adapter-audit/*.o --output build/census
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -60,6 +64,7 @@ jobs:
           path: |
             build/adapter-audit/coverage.json
             build/adapter-audit/undefined-symbols.txt
+            build/census/runtime-census.json
             build/adapter-audit/negative-check.log
             build/runtime-audit/*.json
             build/runtime-audit/*.log
