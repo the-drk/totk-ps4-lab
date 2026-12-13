@@ -18,7 +18,7 @@ jobs:
         run: |
           cmake -S . -B build/cost -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS='-O2 -g'
-          cmake --build build/cost --target native_vm16_bench --parallel 2
+          cmake --build build/cost --target native_vm16_bench native_vm16_bench_baseline --parallel 2
       - name: Record environment and bounded repetitions
         run: |
           mkdir -p build/cost/evidence
@@ -27,9 +27,17 @@ jobs:
           lscpu > build/cost/evidence/cpu.txt
           clang --version > build/cost/evidence/compiler.txt
           sha256sum build/cost/native_vm16_bench > build/cost/evidence/binary.sha256
+          sha256sum build/cost/native_vm16_bench_baseline >> build/cost/evidence/binary.sha256
           for n in 1 2 3 4 5; do
-            timeout 30s build/cost/native_vm16_bench >> build/cost/evidence/samples.jsonl
+            if [ $((n % 2)) -eq 0 ]; then
+              timeout 30s build/cost/native_vm16_bench >> build/cost/evidence/batched.jsonl
+              timeout 30s build/cost/native_vm16_bench_baseline >> build/cost/evidence/baseline.jsonl
+            else
+              timeout 30s build/cost/native_vm16_bench_baseline >> build/cost/evidence/baseline.jsonl
+              timeout 30s build/cost/native_vm16_bench >> build/cost/evidence/batched.jsonl
+            fi
           done
+          python3 tools/vm_cost_summary.py --directory build/cost/evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:

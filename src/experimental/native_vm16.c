@@ -155,12 +155,14 @@ uint64_t lab_vm16_written(LabNativeVm16 *vm, size_t offset, size_t bytes,
             int permission = vm->pages[index].permission;
             int prot = permission == LAB_VM16_RW ? PROT_READ : native_permission(permission);
             size_t next = n + 1;
+#if !defined(LAB_VM16_SINGLE_PAGE_RESET)
             while (next < count && pages[next] == pages[next - 1] + LAB_VM16_PAGE) {
                 size_t other = (pages[next] - (uintptr_t)vm->base) / LAB_VM16_PAGE;
                 int p = vm->pages[other].permission;
                 if ((p == LAB_VM16_RW ? PROT_READ : native_permission(p)) != prot) break;
                 ++next;
             }
+#endif
             if (mprotect((void *)pages[n], (next - n) * LAB_VM16_PAGE, prot)) abort();
             for (; n < next; ++n) {
                 index = (pages[n] - (uintptr_t)vm->base) / LAB_VM16_PAGE;
