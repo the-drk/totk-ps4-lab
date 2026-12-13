@@ -6,6 +6,7 @@ from pathlib import Path
 from hosted_evidence import artifact, build_configuration, command, junit_summary
 
 BINARIES = {
+    "experimental_native_vm16_dispatch_contract": "native_vm16_dispatch_contract",
     "experimental_native_dirty16_contract": "native_dirty16_contract",
     "experimental_native_layout16_contract": "native_layout16_contract",
     "experimental_native_vm16_contract": "native_vm16_contract",

@@ -13,6 +13,14 @@ static int child(unsigned mode) {
     if (!vm || !lab_vm16_commit(vm, 0, LAB_VM16_PAGE)) return 20;
     volatile unsigned char *base = lab_vm16_base(vm);
     base[0] = 7;
+    if (mode == 4) {
+        if (!lab_vm16_commit(vm, LAB_VM16_PAGE, LAB_VM16_PAGE)
+            || !lab_vm16_protect(vm, 0, 2 * LAB_VM16_PAGE, LAB_VM16_READ)
+            || !lab_vm16_protect(vm, 0, LAB_VM16_PAGE, LAB_VM16_RW)) return 27;
+        base[0] = 10; // native patch page is writable
+        base[LAB_VM16_PAGE] = 11; // neighboring native page must remain sealed
+        return 28;
+    }
     if (mode == 0) { base[LAB_VM16_PAGE] = 9; return 21; }
     if (mode == 1) {
         if (!lab_vm16_protect(vm, 0, LAB_VM16_PAGE, LAB_VM16_READ)) return 22;
@@ -26,7 +34,7 @@ static int child(unsigned mode) {
     return base[0];
 }
 int main(void) {
-    for (unsigned mode = 0; mode < 4; ++mode) {
+    for (unsigned mode = 0; mode < 5; ++mode) {
         pid_t pid = fork();
         if (pid < 0) abort();
         if (!pid) {
@@ -43,6 +51,6 @@ int main(void) {
             abort();
         }
     }
-    puts("PASS VM16 hardware permission controls: reserved write, read-only write, NONE read, decommitted read all SIGSEGV");
+    puts("PASS VM16 hardware permission controls: reserved write, read-only write, NONE read, decommitted read and sealed neighbor write all SIGSEGV");
     return 0;
 }

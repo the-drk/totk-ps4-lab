@@ -53,3 +53,12 @@ port or console performance is established by this map.
   one-entry report buffer under a closed epoch, applying logical invalidations
   before source reset and checking complete coverage. Renderer integration and
   GPU synchronization remain pending.
+- `native_vm16_dispatch_contract` exercises four synthetic executing readers,
+  complete-call leases and 200 two-slot patch transactions. Slots separated by
+  4 KiB share one explicitly owned native page; readers cannot enter while it is
+  writable and resume only after reseal. A held callback checks that a coordinator
+  waits beyond lookup through call completion. The hardware fault controls also
+  reject writes to a sealed neighboring native page while the patch page is RW.
+  This is not `rt_dispatch_reroute` integration: that pinned function still uses
+  4 KiB protect calls and lacks a reader rendezvous. Production slot offsets,
+  failure handling after an unsuccessful reseal and plugin lifecycle remain gates.
