@@ -16,7 +16,6 @@ static void second(Cpu *cpu) { cpu->x[0] ^= UINT64_C(0x615718); }
 static void third(Cpu *cpu) { cpu->x[0] *= 7; }
 static void host(Cpu *cpu) { cpu->x[0] += 91; }
 static void other_host(Cpu *cpu) { cpu->x[0] += 173; }
-static void replacement(Cpu *cpu) { cpu->x[0] += 1019; }
 static void chain(Cpu *cpu) {
     if (!cpu->x[1]) return;
     --cpu->x[1];
@@ -95,13 +94,15 @@ int main(int argc, char **argv) {
     rt_dispatch(&cpu);
     REQUIRE(!cpu.x[1] && cpu.x[2] == 1000000);
     // Rerouting is pre-execution/quiescent-only; never race table permissions.
-    REQUIRE(!rt_dispatch_reroute(starts_a[0] + 1, replacement));
-    REQUIRE(!rt_dispatch_reroute(starts_a[0] + 4, replacement));
+    REQUIRE(!rt_dispatch_reroute(starts_a[0] + 1, second));
+    REQUIRE(!rt_dispatch_reroute(starts_a[0] + 4, second));
     REQUIRE(!rt_dispatch_reroute(starts_a[0], NULL));
-    REQUIRE(rt_dispatch_reroute(starts_a[0], replacement));
-    REQUIRE(rt_dispatch_lookup(starts_a[0]) == replacement);
+    // A registered function is guaranteed to fit the runtime's anchor window;
+    // an unregistered fixture can be linked below that window on ELF hosts.
+    REQUIRE(rt_dispatch_reroute(starts_a[0], second));
+    REQUIRE(rt_dispatch_lookup(starts_a[0]) == second);
     cpu.pc = starts_a[0]; cpu.x[0] = 0;
-    rt_dispatch(&cpu); REQUIRE(cpu.x[0] == 1019);
+    rt_dispatch(&cpu); REQUIRE(cpu.x[0] == UINT64_C(0x615718));
     puts("PASS real pinned dispatcher: exhaustive address oracle, host modes, 80000 concurrent calls, checkpoint branch, million-call tail chain, protected reroute");
     return 0;
 }

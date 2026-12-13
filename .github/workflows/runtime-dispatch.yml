@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/platform/memory_alloc_posix.c', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tools/check_runtime_dispatch.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
+    paths: ['src/platform/memory_alloc_posix.c', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tools/check_runtime_dispatch.py', 'tools/dispatch_evidence.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
 permissions:
   contents: read
 concurrency:
@@ -36,6 +36,7 @@ jobs:
           ctest --test-dir build/dispatch -R 'upstream_(runtime_dispatch|memory_alloc)' \
             --repeat until-fail:10 --output-on-failure --output-junit dispatch.xml
           (ulimit -s 256; build/dispatch/runtime_dispatch_contract 0)
+          python3 tools/dispatch_evidence.py --build build/dispatch
           git diff --exit-code -- refs/pc-recomp
           git -C refs/pc-recomp status --porcelain > build/dispatch/reference-status.txt
           test ! -s build/dispatch/reference-status.txt
@@ -50,6 +51,7 @@ jobs:
           name: runtime-dispatch-O${{ matrix.optimization }}-${{ matrix.sanitizer }}
           path: |
             build/dispatch/dispatch.xml
+            build/dispatch/evidence.json
             build/dispatch/*-commit.txt
             build/dispatch/compiler.txt
             build/dispatch/sha256.txt
