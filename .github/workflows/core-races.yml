@@ -1,0 +1,32 @@
+name: Core lifetime and epoch races
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/experimental/vm_epoch.*', 'src/platform/thread_identity_posix.c', 'tests/vm_epoch_contract.c', 'tests/thread_identity_contract.c', '.github/workflows/core-races.yml']
+permissions:
+  contents: read
+jobs:
+  thread-sanitizer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch pc-recomp
+      - run: python3 tools/check_host_cpu.py
+      - name: Build and repeat synchronization/lifetime contracts
+        run: |
+          cmake -S . -B build/races -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+            -DCMAKE_C_FLAGS='-O2 -g -fsanitize=thread -fno-omit-frame-pointer'
+          cmake --build build/races --target vm_epoch_contract thread_identity_contract --parallel 2
+          ctest --test-dir build/races -R '(experimental_vm_epoch_contract|upstream_thread_identity_contract)' \
+            --repeat until-fail:20 --output-junit races.xml --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-race-results
+          path: |
+            build/races/Testing/Temporary/LastTest.log
+            build/races/races.xml
+          retention-days: 30
