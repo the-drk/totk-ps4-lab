@@ -7,16 +7,18 @@ from hosted_evidence import artifact, build_configuration, command, junit_summar
 from check_runtime_dispatch import CASES
 from check_runtime_hostfn import CASES as HOST_CASES
 
+REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
+            for unit in ("dispatch", "hostfn") for profile in ("mode", "native_page") for mode in range(3)} | {
+    "upstream_runtime_dispatch_reject", "upstream_runtime_hostfn_reject",
+    "upstream_memory_alloc_contract", "upstream_memory_alloc_failure_contract"}
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    required = {f"upstream_runtime_dispatch_mode_{mode}" for mode in range(3)} | {
-        "upstream_runtime_dispatch_reject", "upstream_memory_alloc_contract", "upstream_memory_alloc_failure_contract"}
-    required |= {f"upstream_runtime_hostfn_mode_{mode}" for mode in range(3)} | {"upstream_runtime_hostfn_reject"}
-    tests = junit_summary(args.build / "dispatch.xml", required)
+    tests = junit_summary(args.build / "dispatch.xml", REQUIRED)
     reference = root / "refs/pc-recomp"
     lock = json.loads((root / "sources.lock.json").read_text())["sources"]["pc-recomp"]["commit"]
     actual = command("git", "-C", str(reference), "rev-parse", "HEAD")
@@ -32,12 +34,14 @@ def main():
     if host_controls != [{"case": name, "exit": 70, "diagnostic": text} for name, text in HOST_CASES.items()]:
         raise ValueError("Incomplete host registry fatal controls")
     inputs = [reference / "runtime/dispatch.c", root / "src/platform/memory_alloc_posix.c",
+              root / "tests/runtime_native_page_support.c",
               reference / "runtime/hostfn.c", *sorted((root / "tests").glob("runtime_hostfn*.c")),
               *sorted((root / "tests").glob("runtime_dispatch*.c")),
               *sorted((root / "tests").glob("memory_alloc*.c"))]
     binaries = [args.build / name for name in ("runtime_dispatch_contract", "runtime_dispatch_reject",
                                               "memory_alloc_contract", "memory_alloc_failure_contract",
-                                              "runtime_hostfn_contract", "runtime_hostfn_reject")]
+                                              "runtime_hostfn_contract", "runtime_hostfn_reject",
+                                              "runtime_dispatch_native_page", "runtime_hostfn_native_page")]
     report = {"schema": 1, "source_commit": command("git", "rev-parse", "HEAD"),
               "reference_commit": actual, "tests": tests, "fatal_controls": controls,
               "hostfn_fatal_controls": host_controls,

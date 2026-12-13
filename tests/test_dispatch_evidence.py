@@ -1,0 +1,30 @@
+import sys
+from pathlib import Path
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).parents[1] / "tools"))
+from dispatch_evidence import REQUIRED
+from hosted_evidence import junit_summary
+
+
+class DispatchEvidenceTests(unittest.TestCase):
+    def test_exact_expanded_coverage(self):
+        self.assertEqual(len(REQUIRED), 16)
+        self.assertEqual(sum("native_page" in name for name in REQUIRED), 6)
+        self.check_names(REQUIRED)
+
+    def check_names(self, names):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tests.xml"
+            path.write_text('<testsuite>' + ''.join(
+                f'<testcase name="{name}" time="0.1"/>' for name in names) + '</testsuite>')
+            return junit_summary(path, REQUIRED)
+
+    def test_missing_native_page_rejected(self):
+        with self.assertRaises(ValueError):
+            self.check_names(REQUIRED - {"upstream_runtime_hostfn_native_page_2"})
+
+    def test_unexpected_case_rejected(self):
+        with self.assertRaises(ValueError):
+            self.check_names(REQUIRED | {"unexpected"})

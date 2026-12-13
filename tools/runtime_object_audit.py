@@ -13,6 +13,7 @@ BLOCKED_HEADERS = {"memory.c": ["layout.h"], "loader.c": ["layout.h"], "romfs.c"
 QUERY_SERVICES = {"plat_fs_kind", "plat_fs_links", "plat_fs_list", "plat_fs_mtime",
                   "plat_fs_os_error", "plat_fs_space"}
 DISPATCH_SERVICES = {"plat_mem_alloc", "plat_mem_protect", "plat_commit_info"}
+KERNEL_IDENTITY_SERVICES = {"plat_thread_id", "plat_yield"}
 
 
 def fingerprint(path):
@@ -33,6 +34,12 @@ def check_dispatch_resolution(units):
     dispatch = next(unit for unit in units if unit["source"] == "dispatch.c")
     if not DISPATCH_SERVICES <= set(dispatch.get("adapter_satisfied", [])):
         raise ValueError("Real dispatch object no longer resolves every native memory service")
+
+
+def check_kernel_identity_resolution(units):
+    kernel = next(unit for unit in units if unit["source"] == "kernel.c")
+    if not KERNEL_IDENTITY_SERVICES <= set(kernel.get("adapter_satisfied", [])):
+        raise ValueError("Real kernel object no longer resolves native identity/yield services")
 
 
 def undefined_symbols(text):
@@ -117,6 +124,7 @@ def main():
     check_compilation_gate(units)
     check_query_resolution(units)
     check_dispatch_resolution(units)
+    check_kernel_identity_resolution(units)
     subprocess.run(["python3", str(args.reference / "tools/check_isa.py"),
                     "--objdump", "/usr/bin/objdump", *map(str, objects)], check=True)
     # A relocatable link resolves actual inter-object references while preserving

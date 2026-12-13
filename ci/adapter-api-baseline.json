@@ -14,6 +14,6 @@
     "plat_rmutex_lock", "plat_rmutex_trylock", "plat_rmutex_unlock",
     "plat_now_ns", "plat_once", "plat_sleep_ms", "plat_sleep_ns",
     "plat_thread_join", "plat_thread_join_ns", "plat_thread_detach", "plat_thread_spawn",
-    "plat_thread_new", "plat_thread_new_ex", "plat_wait_ns"
+    "plat_thread_new", "plat_thread_new_ex", "plat_wait_ns", "plat_thread_id", "plat_yield"
   ]
 }
