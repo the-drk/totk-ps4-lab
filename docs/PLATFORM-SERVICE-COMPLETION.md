@@ -100,3 +100,46 @@ not selected in production. The latest follow-up removes file write/read-only
 imports but does not resolve those architectural gaps. Census still observes
 55/120 standalone compiled units and the three generated-header-gated units.
 No full executable link or runtime consumer integration is claimed.
+
+## Follow-up: process identity and native data-image assembly
+
+Original process services now implement actual process ID, immediate exit,
+validated environment set/remove and bounded process CPU-time conversion.
+Environment mutation is initialization-only: no claim of safe concurrent getenv
+or mutation. CPU time returns zero when unavailable. Hosted synthetic contracts
+are configured; local hosted/SDK compilation, process EBOOT/segment and production
+archive builds passed. Execution remains blocked as described above.
+
+SDK inspection found a `dladdr` header declaration, but the external kit's reviewed
+linker script explicitly states that proper POSIX dladdr is unavailable on PS4.
+It would be misleading to add a Linux implementation plus console unknown stubs
+and count module discovery as complete. Similarly, SDK affinity declarations do
+not establish the process-usable CPU contract. Neither is guessed here.
+
+`native_image16` connects the strict layout planner to actual VM allocation,
+commit, data copying, zero fill and final permission sealing. It validates all
+segment ownership before reserving; failed private construction is discarded.
+Its contract checks copied data/zero fill, writable data, incompatible ownership
+rejection and collision refusal preserving the existing mapping. SDK EBOOT and
+segment checks passed. This is a reusable original **data-image** consumer, not
+NSO parsing, relocation, executable code generation, a guest memory SVC layer or
+integration into pinned loader.c. No source content or layout is invented.
+
+These additions do not close requested steps 1–3. The true loader needs generated
+layout identities; the real guest memory layer's 4 KiB permissions and 64 GiB
+alias reservation cannot safely be replaced by this strict native-page API.
+Changing those semantics requires an explicit consumer fork/design and validated
+layout/hardware constraints, not simply linking additional experimental objects.
+
+Local follow-up audit compiled every production adapter with Clang 18, checked
+the required baseline, compiled the five selected real runtime units and passed
+both relocatable partial links plus the conservative ISA check. Result: **79 of
+165 active-header external APIs defined, 86 missing** (symbol coverage only).
+Sixteen platform imports remain in the selected partial link: CPU availability,
+executable base, five fiber functions, four interruption functions, memory commit,
+readability, module discovery, self-process probing and temp directory. This
+confirms that the newly added process ID and file services resolve real imports,
+but also demonstrates why a complete runtime executable cannot yet be claimed.
+Output: `/root/totk-ps4-lab-build/process-image-runtime-audit` and
+`/root/totk-ps4-lab-build/process-image-adapters/coverage.json`. The selected audit
+records its conservative x86-64-v2 flags; SDK/contract builds keep Jaguar flags.

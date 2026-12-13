@@ -6,6 +6,7 @@ from pathlib import Path
 from hosted_evidence import artifact, build_configuration, command, junit_summary
 
 BINARIES = {
+    "experimental_native_image16_contract": "native_image16_contract",
     "experimental_native_dispatch16_contract": "native_dispatch16_contract",
     "experimental_native_dispatch16_failure_contract": "native_dispatch16_failure_contract",
     "experimental_native_vm16_dispatch_contract": "native_vm16_dispatch_contract",
@@ -39,7 +40,7 @@ def main():
     if command("git", "status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Tracked input changed")
     inputs = set((root / "src/experimental").glob("*"))
-    for pattern in ("native_dispatch16*", "native_dirty16*", "native_layout16*", "native_vm16*", "fiber*", "intr*", "signal_context*", "thread_identity*"):
+    for pattern in ("native_image16*", "native_dispatch16*", "native_dirty16*", "native_layout16*", "native_vm16*", "fiber*", "intr*", "signal_context*", "thread_identity*"):
         inputs.update((root / "tests").glob(pattern))
     inputs.update(root / path for path in (
         "src/platform/thread_identity_posix.c", "src/platform/time_posix.c", "CMakeLists.txt",

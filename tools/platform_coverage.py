@@ -23,8 +23,9 @@ def main():
     parser.add_argument("--objects", type=Path, nargs="+", required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--baseline", type=Path)
+    parser.add_argument("--compiler", default="clang")
     args = parser.parse_args()
-    header = subprocess.check_output(["clang", "-E", "-P", "-x", "c", str(args.header)], text=True)
+    header = subprocess.check_output([args.compiler, "-E", "-P", "-x", "c", str(args.header)], text=True)
     # Extract actual external declarations separately from static inline helpers.
     externals = set(re.findall(r"(?m)^\s*(?!static\b)[^;{}\n]*?\b(plat_\w+)\s*\([^;{}]*?\)\s*;", header))
     symbols = subprocess.check_output(["nm", "--defined-only", *map(str, args.objects)], text=True)
