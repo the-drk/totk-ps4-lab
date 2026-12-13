@@ -48,3 +48,28 @@ EBOOT/segment and full adapter archive builds passed; none ran on a console.
    honest complete link. No fabricated generated files or success stubs are used.
 
 Hardware correctness remains a separate step; successful SDK builds do not prove it.
+
+## Verification checkpoint
+
+At `3da64e2`, all nine triggered workflows passed, including the new four-service
+contract suite at O0/O2/O3 with ASan/UBSan and twenty repetitions (240 executions):
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49150020453 .
+Broader bring-up, including production symbol inventory and selected runtime
+partial links, also passed:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49150020654 .
+
+## Reusable native dispatch consumer
+
+`native_dispatch16` now owns an offset table backed by native VM and reader epochs.
+Unlike the earlier test-local transaction, this is a reusable API: validated
+expected-value batches, duplicate/out-of-range rejection, cross-page patching,
+all-pages-open-before-write and reseal-before-publication. Failed opens roll back
+already-opened permissions with slot values unchanged. Failed reseals abort while
+admission remains closed; returning to readers with writable dispatch data is not
+allowed. Fault injection checks this policy. Allocation/validation is task-cold;
+the simple duplicate check is quadratic in batch count and is not a hot-path API.
+
+The API stores uint32 offsets, but the caller still owns guest-address validation,
+anchor/executable lifetime and complete-call lease boundaries. It is not silently
+injected into pinned `rt_dispatch_reroute`: existing runtime tasks must first adopt
+the lifetime contract. SDK EBOOT/segment builds passed for this reusable consumer.
