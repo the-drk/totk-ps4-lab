@@ -108,6 +108,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           cmake --build build/contracts --parallel 2
           ctest --test-dir build/contracts --output-on-failure
+          ctest --test-dir build/contracts -R 'upstream_runtime_dispatch_(mode|native_page)_' --repeat until-fail:10 --output-on-failure
           ctest --test-dir build/contracts -R 'upstream_(thread|once|thread_failure|lifecycle|guest_memory|memory_tracking|sync|rmutex|rmutex_failure|event|file|file_metadata|file_failure|stream|scatter|io_queue|io_queue_failure|vector_atomic|fs_query|fs_query_failure|fs_directory|cpu_platform|vm|vm_failure|diagnostic)_contract' --repeat until-fail:10 --output-on-failure
           python3 tools/check_diagnostic.py --executable build/contracts/totk_lab_diagnostic
       - name: Inventory adapter blockers

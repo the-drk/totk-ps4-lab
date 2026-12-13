@@ -34,7 +34,9 @@ working audio/input, no kernel/driver errors and correct relaunch.
 3. Specify Orbis memory/write-tracking and guest-scheduler contracts. Use isolated
    tests for protection, aliasing, atomics and priority handoff.
 4. Build an asset-free runtime selftest linked to the kit without duplicate wrappers.
-5. Keep the old PS4 port as reference; reopen its build only if its licensed base is recovered.
+5. Keep the old PS4 port as reference. Its exact licensed base is now recovered;
+   all 14 selected PS4 units compile with matching Vulkan headers. Full linking,
+   dependency provenance and console correctness remain open.
 
 Current partial evidence: hosted Actions compile five real pinned runtime objects
 and relocatably link them together and with the original adapters. Three more

@@ -99,10 +99,21 @@ int main(int argc, char **argv) {
     REQUIRE(!rt_dispatch_reroute(starts_a[0], NULL));
     // A registered function is guaranteed to fit the runtime's anchor window;
     // an unregistered fixture can be linked below that window on ELF hosts.
+#ifdef LAB_NATIVE_PAGE_16K
+    // The pinned rerouter requests 4 KiB even on a 16 KiB host. Reject that
+    // request without changing any slot; never widen neighboring permissions.
+    REQUIRE(!rt_dispatch_reroute(starts_a[0], second));
+    for (uint64_t address = 0xffff0; address < 0x121010; ++address)
+        REQUIRE(rt_dispatch_lookup(address) == oracle(address));
+    cpu.pc = starts_a[0]; cpu.x[0] = 0;
+    rt_dispatch(&cpu); REQUIRE(cpu.x[0] == 3);
+    puts("PASS real pinned dispatcher on hosted 16 KiB model: lookup, concurrent calls, tail chain, reroute rejected without slot mutation");
+#else
     REQUIRE(rt_dispatch_reroute(starts_a[0], second));
     REQUIRE(rt_dispatch_lookup(starts_a[0]) == second);
     cpu.pc = starts_a[0]; cpu.x[0] = 0;
     rt_dispatch(&cpu); REQUIRE(cpu.x[0] == UINT64_C(0x615718));
     puts("PASS real pinned dispatcher: exhaustive address oracle, host modes, 80000 concurrent calls, checkpoint branch, million-call tail chain, protected reroute");
+#endif
     return 0;
 }

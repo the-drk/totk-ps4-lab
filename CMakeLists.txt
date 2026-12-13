@@ -206,6 +206,20 @@ if(TOTK_PC_SOURCE)
                 add_test(NAME upstream_runtime_dispatch_mode_${mode} COMMAND runtime_dispatch_contract ${mode})
                 set_tests_properties(upstream_runtime_dispatch_mode_${mode} PROPERTIES TIMEOUT 60)
             endforeach()
+            add_executable(runtime_dispatch_native_page tests/runtime_dispatch_contract.c
+                tests/runtime_dispatch_support.c tests/runtime_native_page_support.c
+                src/platform/memory_alloc_posix.c "${TOTK_PC_SOURCE}/runtime/dispatch.c")
+            target_include_directories(runtime_dispatch_native_page SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+            target_include_directories(runtime_dispatch_native_page PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+            target_compile_definitions(runtime_dispatch_native_page PRIVATE LAB_NATIVE_PAGE_16K=1)
+            target_compile_options(runtime_dispatch_native_page PRIVATE -Wall -Wextra -Werror
+                -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+            target_link_libraries(runtime_dispatch_native_page PRIVATE Threads::Threads)
+            target_link_options(runtime_dispatch_native_page PRIVATE -Wl,--wrap=sysconf -Wl,--wrap=mmap)
+            foreach(mode 0 1 2)
+                add_test(NAME upstream_runtime_dispatch_native_page_${mode} COMMAND runtime_dispatch_native_page ${mode})
+                set_tests_properties(upstream_runtime_dispatch_native_page_${mode} PROPERTIES TIMEOUT 60)
+            endforeach()
             add_test(NAME upstream_runtime_dispatch_reject COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_dispatch.py"
                 --executable $<TARGET_FILE:runtime_dispatch_reject>

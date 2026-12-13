@@ -47,6 +47,30 @@ to commit `e3b1eec08173d6b825cd3ac88c885a63b621504a`. The installed SDK remains
 unchanged. The audit supports this exact clean header checkout and records its
 core-header hash. It refuses existing output directories to avoid stale objects.
 
+The matching-header audit subsequently passed **all 14 units**, including replay,
+draw and descriptors. A fresh rerun using the committed identity/output checks
+also passed all 14. Evidence is retained in
+`/root/totk-ps4-lab-build/legacy-platform-audit-v357-hardened/`; report SHA-256:
+`b71cc3dddb48383bbe79327998583e0c06d7c60278aa3c6104f83a30d26572ff`.
+This resolves the observed header compilation mismatch only, not driver ABI,
+link completeness or synchronization correctness.
+
+## Pinned dispatcher on 16 KiB pages
+
+`tests/runtime_native_page_support.c` provides a hosted allocation/protection
+model for the real unmodified PC dispatcher: anonymous allocations are aligned
+to 16 KiB and the adapter sees a 16 KiB native page. The same dispatch contract
+runs in all three runtime modes, including concurrent readers and the million-call
+tail chain. Its reroute call must fail without changing the table because the
+pinned `rt_dispatch_reroute` requests a 4 KiB protection change. No neighboring
+permissions are widened. This is an explicit compatibility regression test,
+**not a fix** or an implementation of PS4 guest VM/write tracking.
+
+The synthetic dispatcher path can execute without rerouting; plugin tracing and
+rerouting remain unsupported on the strict 16 KiB backend. A future adaptation
+needs a reviewed native-granule contract and checked resealing failure handling;
+the pinned rerouter currently ignores the reseal result.
+
 ## Performance acceptance
 
 Improvement must preserve the same scene, resolution/settings and correctness

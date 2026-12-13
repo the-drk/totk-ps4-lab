@@ -6,6 +6,30 @@ Date: 2026-12-06. No console tests performed.
 
 ### Exact legacy reference recovery
 
+Follow-up: the matching Vulkan-Headers 1.4.357 audit and a fresh hardened-tool
+rerun both compiled all 14 selected real PS4 units. See `PLATFORM-REUSE.md` for
+the retained report identity and limits. Repository checks and all six bring-up
+jobs passed at `ab150bb`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49112464781 and
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49112464811 .
+
+The subsequent hosted 16 KiB dispatcher model passed all three runtime modes
+under Clang 21 ASan/UBSan, alongside the three existing normal-page modes,
+10 repetitions each (60 invocations). Every invocation includes 80,000 concurrent
+dispatches and a million-call tail chain. The 16 KiB cases explicitly verify that
+the incompatible 4 KiB reroute is rejected without slot mutation. This does not
+establish console VM correctness or resolve production rerouting. Logs remain in
+`/root/totk-ps4-lab-build/native-page-contract/Testing/Temporary/LastTest.log`.
+
+Broader local Clang 21 ASan/UBSan follow-up: all targets built, but only **34/43**
+CTest cases passed. Nine cases failed with SIGILL or missing expected diagnostics
+because of SIGILL (allocation, dispatcher negative controls, three hostfn modes,
+hostfn negative controls, diagnostic, CPU platform and time platform). The six
+normal/native-page dispatcher cases passed again. This resembles earlier local
+illegal-instruction failures but the cause is not established; GDB is absent and
+no debugger was installed. Do not treat the latest whole local suite as green.
+Hosted results at `ab150bb` precede these new changes and are not their validation.
+
 The previously unavailable base commit was recovered from a public backup;
 `tools/recover_legacy.py` verified exact-base patch application in fresh hosted
 checkouts. Both optimization/sanitizer lanes passed at `71f5d95`:
