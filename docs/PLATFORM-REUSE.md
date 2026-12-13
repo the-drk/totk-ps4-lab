@@ -37,6 +37,16 @@ policies. Smaller adapters with explicit ownership are needed instead.
 - Neither proves console display, input/audio device behavior, guest boot or FPS.
 - The original PC-runtime and diagnostic tests remain independent and unchanged.
 
+The first local existing-SDK audit compiled platform startup, WSI, boot control,
+boot drawing, menu, loader, memory, kernel, write-watch, HID and audio (11 units).
+The three replay/draw/descriptor units failed against the installed Vulkan headers
+on undefined newer Vulkan function-pointer types. No declarations were fabricated:
+the port explicitly specifies Vulkan-Headers 1.4.357, now separately fetched into
+an ignored private directory for a matching-header audit. Tag `v1.4.357` resolves
+to commit `e3b1eec08173d6b825cd3ac88c885a63b621504a`. The installed SDK remains
+unchanged. The audit supports this exact clean header checkout and records its
+core-header hash. It refuses existing output directories to avoid stale objects.
+
 ## Performance acceptance
 
 Improvement must preserve the same scene, resolution/settings and correctness
