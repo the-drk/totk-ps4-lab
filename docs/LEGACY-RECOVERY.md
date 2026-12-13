@@ -28,6 +28,9 @@ is not a Jaguar performance estimate. GPU-choice tests also passed in each lane.
 
 ## Goal and reuse policy
 
+See [platform compatibility and reuse boundaries](PLATFORM-REUSE.md) for concrete
+ABI differences and the legacy WSI semaphore assumption that prevents blind reuse.
+
 The goal is a better playable port, not reproducing the reported 2–10 FPS result.
 The recovered port reports 80–190 ms draw replay, 35–70 ms guest logic and only
 about 10 ms GPU activity per frame; these are author-reported, not independently
