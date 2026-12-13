@@ -168,7 +168,20 @@ if(TOTK_PC_SOURCE)
         target_link_libraries(memory_alloc_contract PRIVATE Threads::Threads)
         add_test(NAME upstream_memory_alloc_contract COMMAND memory_alloc_contract)
         set_tests_properties(upstream_memory_alloc_contract PROPERTIES TIMEOUT 45)
+        add_executable(memory_alloc_failure_contract tests/memory_alloc_failure_contract.c src/platform/memory_alloc_posix.c)
+        target_include_directories(memory_alloc_failure_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(memory_alloc_failure_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        target_link_libraries(memory_alloc_failure_contract PRIVATE Threads::Threads)
+        foreach(symbol malloc free mmap mprotect sysconf)
+            target_link_options(memory_alloc_failure_contract PRIVATE -Wl,--wrap=${symbol})
+        endforeach()
+        add_test(NAME upstream_memory_alloc_failure_contract COMMAND memory_alloc_failure_contract)
+        set_tests_properties(upstream_memory_alloc_failure_contract PROPERTIES TIMEOUT 30)
         if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            # Quoted includes inside the pinned source bypass -isystem. Match
+            # its intentional boolean SIMD bitwise operations without editing it.
+            set_source_files_properties("${TOTK_PC_SOURCE}/runtime/dispatch.c" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical")
             find_package(Python3 REQUIRED COMPONENTS Interpreter)
             foreach(target runtime_dispatch_contract runtime_dispatch_reject)
                 add_executable(${target} tests/${target}.c tests/runtime_dispatch_support.c

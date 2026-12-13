@@ -30,7 +30,7 @@ jobs:
           if [ "$SAN" != none ]; then FLAGS="$FLAGS -fsanitize=address,undefined"; fi
           cmake -S . -B build/dispatch -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS=-no-pie
-          cmake --build build/dispatch --target runtime_dispatch_contract runtime_dispatch_reject memory_alloc_contract --parallel 2
+          cmake --build build/dispatch --target runtime_dispatch_contract runtime_dispatch_reject memory_alloc_contract memory_alloc_failure_contract --parallel 2
       - name: Repeat executable contracts and isolated native faults
         run: |
           ctest --test-dir build/dispatch -R 'upstream_(runtime_dispatch|memory_alloc)' \
@@ -64,3 +64,24 @@ jobs:
       - run: |
           clang --analyze -Wall -Wextra -Werror -Xanalyzer -analyzer-werror \
             -I refs/pc-recomp/runtime/platform src/platform/memory_alloc_posix.c -o memory.plist
+  races:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch pc-recomp
+      - name: Dispatcher concurrent readers under ThreadSanitizer (no intentional faults)
+        run: |
+          cmake -S . -B build/dispatch-tsan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS='-O2 -g -fsanitize=thread -fno-omit-frame-pointer'
+          cmake --build build/dispatch-tsan --target runtime_dispatch_contract --parallel 2
+          ctest --test-dir build/dispatch-tsan -R '^upstream_runtime_dispatch_mode_' \
+            --repeat until-fail:10 --output-on-failure --output-junit races.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-dispatch-races
+          path: |
+            build/dispatch-tsan/races.xml
+            build/dispatch-tsan/Testing/Temporary/LastTest.log
+          retention-days: 14
