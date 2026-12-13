@@ -55,11 +55,18 @@ static void *reader(void *unused) {
 int main(int argc, char **argv) {
     lab_dispatch_mode = argc > 1 ? atoi(argv[1]) : 0;
     REQUIRE(lab_dispatch_mode >= 0 && lab_dispatch_mode <= 2);
-    REQUIRE(hostfn_table_size(0) == 2 && hostfn_table_size(1) == 1);
+    REQUIRE(hostfn_table_size(0) == 3 && hostfn_table_size(1) == 2);
     REQUIRE(hostfn_override("lab.sum") == sum && hostfn_override("lab.increment") == increment);
     REQUIRE(hostfn_observer("lab.observer") == observe && !hostfn_override("missing"));
-    REQUIRE(!hostfn_table_name(0, 2) && !hostfn_table_name(1, 1));
-    for (int i = 0; i < 2; ++i) REQUIRE(hostfn_override(hostfn_table_name(0, i)));
+    REQUIRE(!hostfn_table_name(0, 3) && !hostfn_table_name(1, 2));
+    for (int i = 0; i < 3; ++i) REQUIRE(hostfn_override(hostfn_table_name(0, i)));
+    for (int i = 0; i < 2; ++i) REQUIRE(hostfn_observer(hostfn_table_name(1, i)));
+    Cpu linked = {0};
+    GuestFn foreign = hostfn_override("lab.foreign");
+    REQUIRE(foreign);
+    foreign(&linked); REQUIRE(linked.x[0] == 313);
+    foreign = hostfn_observer("lab.foreign-observer"); REQUIRE(foreign);
+    foreign(&linked); REQUIRE(linked.x[0] == 1032);
     hostfn_add_override("lab.sum", increment);
     REQUIRE(hostfn_override("lab.sum") == increment); // dynamic override precedes linked entries
     normal_address = hostfn_register("lab.increment", increment);
@@ -77,6 +84,8 @@ int main(int argc, char **argv) {
     REQUIRE(rt_call(&cpu, starts[0], 8, UINT64_C(1), UINT64_C(2), UINT64_C(3), UINT64_C(4),
         UINT64_C(5), UINT64_C(6), UINT64_C(7), UINT64_C(8)) == 204);
     REQUIRE(cpu.pc == 0xabc && cpu.x[30] == 0xdef && cpu.sp == 0x123456);
+    cpu.x[0] = 20;
+    REQUIRE(rt_call(&cpu, starts[1], 0) == 37); // no argument writes; preserve incoming x0
     hostfn_seal(); // idempotent; first rt_call already sealed
     REQUIRE(rt_dispatch_stats().host_fns == 6 && rt_dispatch_stats().functions == 2);
     REQUIRE(rt_call(&cpu, nested_address, 1, UINT64_C(9)) == 226);

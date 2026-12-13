@@ -86,6 +86,8 @@ The [executable pinned dispatcher slice](docs/RUNTIME-DISPATCH.md) exercises
 real indirect dispatch with original native allocation/protection adapters and
 synthetic functions. The baseline is 52 definitions; scheduler fixtures remain
 test-only, and this is not a full runtime or game boot.
+The [real host-call integration](docs/RUNTIME-HOST-CALLS.md) extends that slice
+to the unmodified host registry, nested calls and observer/original routing.
 
 Optional reference checkouts, ignored by Git:
 

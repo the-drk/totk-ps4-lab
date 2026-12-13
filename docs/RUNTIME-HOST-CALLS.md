@@ -8,6 +8,8 @@ all guest targets; no game code, generated layout or RomFS headers are used.
 
 - Real ELF linker sections populated by `HOST_OVERRIDE` and `HOST_OBSERVER`,
   table enumeration, missing-symbol lookup and dynamic override precedence.
+  A separate translation unit contributes additional entries, checking section
+  traversal across object boundaries rather than just one source's entries.
 - Host-slot registration and same-name/function deduplication; distinct names
   sharing one function still get distinct slots. Names have static lifetime.
 - Implicit sealing on the first `rt_call`, idempotent explicit sealing, and real

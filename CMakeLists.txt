@@ -217,6 +217,7 @@ if(TOTK_PC_SOURCE)
                 add_test(NAME upstream_runtime_hostfn_mode_${mode} COMMAND runtime_hostfn_contract ${mode})
                 set_tests_properties(upstream_runtime_hostfn_mode_${mode} PROPERTIES TIMEOUT 60)
             endforeach()
+            target_sources(runtime_hostfn_contract PRIVATE tests/runtime_hostfn_linked_fixture.c)
             add_test(NAME upstream_runtime_hostfn_reject COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_hostfn.py"
                 --executable $<TARGET_FILE:runtime_hostfn_reject>
