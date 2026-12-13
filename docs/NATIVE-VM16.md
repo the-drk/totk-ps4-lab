@@ -113,7 +113,14 @@ resets did not improve and slightly regressed; first-write trapping remains the
 dominant cost for many workloads. It does not establish total-frame improvement
 or PS4 performance. Raw JSONL, binary hashes and machine details remain artifacts.
 
-Still required: hosted validation of expanded controls, measured dirty-scan/reset overhead, native
-address reservation/backing verification, signal router integration and explicit
+The contract now includes a deterministic 3,000-operation reference model over
+130 pages. It mixes commit/decommit/protection/direct writes and capacity-limited
+query/reset, checking independent permission runs and readable bytes after every
+operation. Failure controls additionally require abort on ambiguous protect/reset/
+decommit failures and preserve the VM object when unmap fails so release can be
+retried. Expanded hosted validation is pending.
+
+Still required: native address reservation/backing verification, production
+signal router integration and explicit
 16 KiB-aware loader/memory/patch/plugin consumers. No game-generated layout is
 available here. No playable build or measured FPS improvement is claimed.

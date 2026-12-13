@@ -11,6 +11,73 @@
 #define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); abort(); } } while (0)
 static LabNativeVm16 *watched;
 static unsigned faults;
+static uint32_t random_state = UINT32_C(0x4e564d31);
+static unsigned next_random(void) {
+    random_state ^= random_state << 13;
+    random_state ^= random_state >> 17;
+    random_state ^= random_state << 5;
+    return random_state;
+}
+static void model_contract(void) {
+    enum { COUNT = 130, STEPS = 3000 };
+    int permission[COUNT];
+    unsigned dirty[COUNT] = {0};
+    unsigned char value[COUNT] = {0};
+    watched = lab_vm16_reserve(0, COUNT * LAB_VM16_PAGE, 1);
+    REQUIRE(watched);
+    unsigned char *base = lab_vm16_base(watched);
+    for (size_t i = 0; i < COUNT; ++i) permission[i] = LAB_VM16_RESERVED;
+    for (unsigned step = 0; step < STEPS; ++step) {
+        size_t first = next_random() % COUNT;
+        size_t length = 1 + next_random() % (COUNT - first);
+        unsigned operation = next_random() % 5;
+        if (operation == 0) {
+            int valid = 1;
+            for (size_t i = first; i < first + length; ++i)
+                if (permission[i] != LAB_VM16_RESERVED) valid = 0;
+            REQUIRE(lab_vm16_commit(watched, first * LAB_VM16_PAGE, length * LAB_VM16_PAGE) == valid);
+            if (valid) for (size_t i = first; i < first + length; ++i) permission[i] = LAB_VM16_RW;
+        } else if (operation == 1) {
+            REQUIRE(lab_vm16_decommit(watched, first * LAB_VM16_PAGE, length * LAB_VM16_PAGE));
+            for (size_t i = first; i < first + length; ++i) {
+                permission[i] = LAB_VM16_RESERVED; dirty[i] = 0; value[i] = 0;
+            }
+        } else if (operation == 2) {
+            int target = (int)(next_random() % 3), valid = 1;
+            for (size_t i = first; i < first + length; ++i)
+                if (permission[i] == LAB_VM16_RESERVED) valid = 0;
+            REQUIRE(lab_vm16_protect(watched, first * LAB_VM16_PAGE, length * LAB_VM16_PAGE, target) == valid);
+            if (valid) for (size_t i = first; i < first + length; ++i) permission[i] = target;
+        } else if (operation == 3) {
+            for (size_t i = first; i < first + length; ++i) if (permission[i] == LAB_VM16_RW) {
+                value[i] = (unsigned char)next_random();
+                *(volatile unsigned char *)(base + i * LAB_VM16_PAGE) = value[i]; dirty[i] = 1;
+            }
+        } else {
+            uintptr_t pages[COUNT];
+            size_t capacity = next_random() % (COUNT + 1), expected = 0;
+            int reset = next_random() & 1;
+            uint64_t found = lab_vm16_written(watched, first * LAB_VM16_PAGE,
+                length * LAB_VM16_PAGE, pages, capacity, reset);
+            for (size_t i = first; i < first + length && expected < capacity; ++i) if (dirty[i]) {
+                REQUIRE(pages[expected++] == (uintptr_t)base + i * LAB_VM16_PAGE);
+                if (reset) dirty[i] = 0;
+            }
+            REQUIRE(found == expected);
+        }
+        // Independent run oracle after every operation, including rejected
+        // mixed-range mutations; inspect ordinary bytes only when accessible.
+        for (size_t i = 0; i < COUNT; ++i) {
+            size_t expected_end = i + 1, actual_end;
+            while (expected_end < COUNT && permission[expected_end] == permission[i]) ++expected_end;
+            REQUIRE(lab_vm16_state(watched, i * LAB_VM16_PAGE + 7, &actual_end) == permission[i]);
+            REQUIRE(actual_end == expected_end * LAB_VM16_PAGE);
+            if (permission[i] == LAB_VM16_READ || permission[i] == LAB_VM16_RW)
+                REQUIRE(*(volatile unsigned char *)(base + i * LAB_VM16_PAGE) == value[i]);
+        }
+    }
+    REQUIRE(lab_vm16_free(watched)); watched = NULL;
+}
 static void fault(int signal, siginfo_t *info, void *raw) {
     ucontext_t *context = raw;
 #if defined(__ORBIS__)
@@ -127,8 +194,10 @@ int main(void) {
     REQUIRE(pages[0] == (uintptr_t)base + 64 * LAB_VM16_PAGE
         && pages[3] == (uintptr_t)base + 129 * LAB_VM16_PAGE);
     REQUIRE(lab_vm16_written(watched, 0, 130 * LAB_VM16_PAGE, pages, 8, 0) == 0);
-    REQUIRE(!sigaction(SIGSEGV, &old, NULL) && lab_vm16_free(watched));
+    REQUIRE(lab_vm16_free(watched));
     watched = NULL;
+    model_contract();
+    REQUIRE(!sigaction(SIGSEGV, &old, NULL));
     puts("PASS explicit VM16: native pointers, commit/protect/decommit, zero recommit, reservation collision, sorted bounded reset, ordinary/atomic stores, concurrent first writers; reset requires quiescence");
     return 0;
 }

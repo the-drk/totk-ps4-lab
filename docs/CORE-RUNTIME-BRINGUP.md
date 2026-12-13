@@ -147,3 +147,11 @@ and exactly two first-write faults are checked. It does not perform reset during
 live migration or redirect a suspended assembly switch. SDK EBOOT build passes;
 hosted combined validation pending. Accounting additionally churns 64 exiting
 targets against two observers to stress lifetime-gated clock retirement.
+
+Combined VM16/fiber growth/migration/interruption and 64-target retirement passed
+at `aab9fc3`, O0/O2/O3 ASan/UBSan, 20 repetitions per contract:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49128848713 .
+Synchronization-only epochs (four writers/two coordinators, 1,000 checkpoints)
+and retirement passed O2 ThreadSanitizer, 20 repetitions, at `3bc3ef9`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49129097176 .
+TSan does not cover signal handlers, fiber switches or the VM fault path.
