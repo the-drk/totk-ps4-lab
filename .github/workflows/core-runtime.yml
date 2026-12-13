@@ -1,0 +1,33 @@
+name: Core runtime candidates
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/experimental/**', 'src/platform/thread_identity_posix.c', 'tests/fiber_contract.c', 'tests/thread_identity_contract.c', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
+permissions:
+  contents: read
+jobs:
+  fibers-and-accounting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        optimization: [0, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch pc-recomp
+      - run: python3 tools/check_host_cpu.py
+      - name: Build and repeat isolated candidates with ASan/UBSan
+        run: |
+          cmake -S . -B build/core -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+            -DCMAKE_C_FLAGS='-O${{ matrix.optimization }} -g -fsanitize=address,undefined -fno-omit-frame-pointer'
+          cmake --build build/core --target fiber_contract thread_identity_contract --parallel 2
+          ctest --test-dir build/core -R '(experimental_fiber_contract|upstream_thread_identity_contract)' --repeat until-fail:20 --output-on-failure
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: core-candidates-O${{ matrix.optimization }}
+          path: build/core/Testing/Temporary/LastTest.log
+          retention-days: 14

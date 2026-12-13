@@ -1,0 +1,126 @@
+// Original SysV migratable contexts. Stacks are bounded owned mappings, not
+// guest VM and not the upstream grow-on-fault stack implementation.
+#include "platform.h"
+#include <stddef.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+struct PlatFiber {
+    uint64_t registers[7];
+    uint32_t mxcsr;
+    uint16_t fpcw, padding;
+    void *mapping;
+    size_t mapped_bytes;
+    void (*fn)(void *);
+    void *arg;
+    void *fake_stack;
+    const void *bottom;
+    size_t stack_bytes;
+    int root;
+};
+_Static_assert(offsetof(PlatFiber, mxcsr) == 56, "assembly layout");
+_Static_assert(offsetof(PlatFiber, fpcw) == 60, "assembly layout");
+extern void lab_fiber_swap(PlatFiber *, PlatFiber *);
+static _Thread_local PlatFiber *current, *root, *previous;
+// A resumed fiber may be on a different thread. Never retain a TLS address
+// across lab_fiber_swap; access these only through out-of-line calls.
+__attribute__((noinline)) static PlatFiber *get_current(void) { return current; }
+__attribute__((noinline)) static void set_current(PlatFiber *value) { current = value; }
+__attribute__((noinline)) static PlatFiber *get_previous(void) { return previous; }
+__attribute__((noinline)) static void set_previous(PlatFiber *value) { previous = value; }
+
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define LAB_ASAN_FIBERS 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__)
+#define LAB_ASAN_FIBERS 1
+#endif
+#if defined(LAB_ASAN_FIBERS)
+#include <sanitizer/common_interface_defs.h>
+static void finish_switch(PlatFiber *self) {
+    const void *old_bottom;
+    size_t old_size;
+    __sanitizer_finish_switch_fiber(self->fake_stack, &old_bottom, &old_size);
+    PlatFiber *old = get_previous();
+    if (old && old->root) { old->bottom = old_bottom; old->stack_bytes = old_size; }
+}
+#else
+static void finish_switch(PlatFiber *self) { (void)self; (void)get_previous(); }
+#endif
+
+static _Noreturn void fiber_entry(void) {
+    PlatFiber *self = get_current();
+    finish_switch(self);
+    self->fn(self->arg);
+    abort(); // The public contract requires fn never to return.
+}
+
+PlatFiber *plat_fiber_self(void) {
+    if (get_current()) return NULL;
+    PlatFiber *self = calloc(1, sizeof(*self));
+    if (!self) return NULL;
+    self->root = 1;
+    root = self;
+    set_current(self);
+    return self;
+}
+void plat_fiber_unself(void) {
+    PlatFiber *self = get_current();
+    if (!self || self != root || !self->root) abort();
+    set_current(NULL);
+    root = NULL;
+    free(self);
+}
+PlatFiber *plat_fiber_new(size_t bytes, void (*fn)(void *), void *arg) {
+    long native = sysconf(_SC_PAGESIZE);
+    if (!fn || native <= 0) return NULL;
+    size_t page = (size_t)native;
+    if (page < 16384) page = 16384;
+    if ((page & (page - 1)) || bytes < 65536 || bytes > 64u * 1024 * 1024
+        || bytes > SIZE_MAX - (page - 1)) return NULL;
+    bytes = (bytes + page - 1) & ~(page - 1);
+    if (bytes > SIZE_MAX - 2 * page) return NULL;
+    PlatFiber *self = calloc(1, sizeof(*self));
+    if (!self) return NULL;
+    self->mapped_bytes = bytes + 2 * page;
+    self->mapping = mmap(NULL, self->mapped_bytes, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (self->mapping == MAP_FAILED) { free(self); return NULL; }
+    self->bottom = (unsigned char *)self->mapping + page;
+    self->stack_bytes = bytes;
+    if (mprotect((void *)self->bottom, bytes, PROT_READ | PROT_WRITE)) {
+        if (munmap(self->mapping, self->mapped_bytes)) abort();
+        free(self); return NULL;
+    }
+    // On entry after ret: RSP % 16 == 8, as required by the SysV ABI.
+    uintptr_t top = ((uintptr_t)self->bottom + bytes) & ~(uintptr_t)15;
+    uintptr_t *stack = (uintptr_t *)(top - 16);
+    stack[0] = (uintptr_t)fiber_entry;
+    stack[1] = 0;
+    self->registers[0] = (uintptr_t)stack;
+    __asm__ volatile("stmxcsr %0" : "=m"(self->mxcsr));
+    __asm__ volatile("fnstcw %0" : "=m"(self->fpcw));
+    self->fn = fn; self->arg = arg;
+    return self;
+}
+void plat_fiber_switch(PlatFiber *to) {
+    PlatFiber *from = get_current();
+    if (!from || !to || from == to) abort();
+#if defined(LAB_ASAN_FIBERS)
+    // Root native-stack bounds are discovered on the first fiber arrival below.
+    __sanitizer_start_switch_fiber(&from->fake_stack, to->bottom, to->stack_bytes);
+#endif
+    set_current(to);
+    set_previous(from);
+    lab_fiber_swap(from, to);
+    finish_switch(from);
+}
+void plat_fiber_free(PlatFiber *self) {
+    if (!self) return;
+    // Caller must exclude all runners and retain roots on their owning threads.
+    if (self == get_current() || self->root) abort();
+    if (munmap(self->mapping, self->mapped_bytes)) abort();
+    free(self);
+}

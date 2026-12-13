@@ -126,7 +126,22 @@ if(TOTK_PC_SOURCE)
     target_include_directories(platform_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_options(platform_contract PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)
+    add_executable(thread_identity_contract tests/thread_identity_contract.c src/platform/thread_identity_posix.c)
+    target_include_directories(thread_identity_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+    target_compile_options(thread_identity_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+    # Experimental fibers stay out of the production adapter archive until
+    # stack-growth, migration and interruption interactions are validated.
+    add_executable(fiber_contract tests/fiber_contract.c src/experimental/fiber_posix.c
+        src/experimental/fiber_switch_x86_64.S src/platform/thread_identity_posix.c)
+    target_include_directories(fiber_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+    target_compile_options(fiber_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     if(TOTK_LAB_PS4)
+        ps4_kit_app(thread_identity_contract)
+        ps4_kit_app(fiber_contract)
+        target_link_options(fiber_contract PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+        target_link_options(thread_identity_contract PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
         # Compile every current adapter against the real SDK, including the
         # read-only file subset whose synthetic fixtures are host-only.
         # An archive is not a runtime link or an executable correctness test.
@@ -171,10 +186,10 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
-        add_executable(thread_identity_contract tests/thread_identity_contract.c src/platform/thread_identity_posix.c)
-        target_include_directories(thread_identity_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
-        target_compile_options(thread_identity_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
         target_link_libraries(thread_identity_contract PRIVATE Threads::Threads)
+        target_link_libraries(fiber_contract PRIVATE Threads::Threads)
+        add_test(NAME experimental_fiber_contract COMMAND fiber_contract)
+        set_tests_properties(experimental_fiber_contract PROPERTIES TIMEOUT 45)
         add_test(NAME upstream_thread_identity_contract COMMAND thread_identity_contract)
         set_tests_properties(upstream_thread_identity_contract PROPERTIES TIMEOUT 30)
         add_executable(memory_alloc_contract tests/memory_alloc_contract.c src/platform/memory_alloc_posix.c)
