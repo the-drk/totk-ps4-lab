@@ -1,0 +1,65 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include "native_vm16.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "FAIL failure control line %d: %s\n", __LINE__, #x); abort(); } } while (0)
+static unsigned fail_allocation, fail_mapping, fail_protection;
+static unsigned maps, unmaps;
+void *__real_calloc(size_t, size_t);
+void *__real_mmap(void *, size_t, int, int, int, off_t);
+int __real_munmap(void *, size_t);
+int __real_mprotect(void *, size_t, int);
+void *__wrap_calloc(size_t count, size_t size) {
+    if (fail_allocation && !--fail_allocation) return NULL;
+    return __real_calloc(count, size);
+}
+void *__wrap_mmap(void *at, size_t bytes, int prot, int flags, int fd, off_t offset) {
+    if (fail_mapping) { errno = ENOMEM; return MAP_FAILED; }
+    void *result = __real_mmap(at, bytes, prot, flags, fd, offset);
+    if (result != MAP_FAILED) ++maps;
+    return result;
+}
+int __wrap_munmap(void *at, size_t bytes) {
+    int result = __real_munmap(at, bytes);
+    if (!result) ++unmaps;
+    return result;
+}
+int __wrap_mprotect(void *at, size_t bytes, int prot) {
+    if (fail_protection) { errno = ENOMEM; return -1; }
+    return __real_mprotect(at, bytes, prot);
+}
+int main(void) {
+    fail_allocation = 1;
+    REQUIRE(!lab_vm16_reserve(0, LAB_VM16_PAGE, 0));
+    fail_allocation = 2;
+    REQUIRE(!lab_vm16_reserve(0, LAB_VM16_PAGE, 0));
+    fail_allocation = 0; fail_mapping = 1;
+    REQUIRE(!lab_vm16_reserve(0, LAB_VM16_PAGE, 0));
+    fail_mapping = 0;
+    LabNativeVm16 *vm = lab_vm16_reserve(0, 2 * LAB_VM16_PAGE, 1);
+    REQUIRE(vm);
+    size_t end;
+    fail_protection = 1;
+    REQUIRE(!lab_vm16_commit(vm, 0, LAB_VM16_PAGE));
+    REQUIRE(lab_vm16_state(vm, 0, &end) == LAB_VM16_RESERVED && end == 2 * LAB_VM16_PAGE);
+    fail_protection = 0;
+    REQUIRE(lab_vm16_commit(vm, 0, LAB_VM16_PAGE));
+    // A failed write-unprotect does not consume the fault: router must fail
+    // closed. Dirty is conservatively retained as an attempted write.
+    fail_protection = 1;
+    REQUIRE(!lab_vm16_write_fault(vm, (uintptr_t)lab_vm16_base(vm), 1));
+    uintptr_t page;
+    REQUIRE(lab_vm16_written(vm, 0, LAB_VM16_PAGE, &page, 1, 0) == 1);
+    fail_protection = 0;
+    REQUIRE(lab_vm16_write_fault(vm, (uintptr_t)lab_vm16_base(vm), 1));
+    REQUIRE(lab_vm16_written(vm, 0, LAB_VM16_PAGE, &page, 1, 1) == 1);
+    REQUIRE(lab_vm16_free(vm));
+    REQUIRE(maps && unmaps >= maps);
+    puts("PASS VM16 failure controls: both metadata allocations, mapping, first commit and write-unprotect errors, retained state and conservative dirty mark");
+    return 0;
+}

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/**', 'src/platform/thread_identity_posix.c', 'tests/fiber_contract.c', 'tests/fiber_abi_x86_64.S', 'tests/intr_contract.c', 'tests/intr_redirect_x86_64.S', 'tests/signal_context_contract.c', 'tests/thread_identity_contract.c', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
+    paths: ['src/experimental/**', 'src/platform/thread_identity_posix.c', 'tests/native_vm16*', 'tests/fiber_contract.c', 'tests/fiber_abi_x86_64.S', 'tests/intr_contract.c', 'tests/intr_redirect_x86_64.S', 'tests/signal_context_contract.c', 'tests/thread_identity_contract.c', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
 permissions:
   contents: read
 jobs:
@@ -23,8 +23,8 @@ jobs:
           cmake -S . -B build/core -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DCMAKE_C_FLAGS='-O${{ matrix.optimization }} -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-          cmake --build build/core --target native_vm16_contract fiber_contract intr_contract signal_context_contract thread_identity_contract --parallel 2
-          ctest --test-dir build/core -R '(experimental_(native_vm16|fiber|intr|signal_context)_contract|upstream_thread_identity_contract)' --repeat until-fail:20 --output-on-failure
+          cmake --build build/core --target native_vm16_contract native_vm16_fault_control native_vm16_failure_contract fiber_contract intr_contract signal_context_contract thread_identity_contract --parallel 2
+          ctest --test-dir build/core -R '(experimental_native_vm16_|experimental_(fiber|intr|signal_context)_contract|upstream_thread_identity_contract)' --repeat until-fail:20 --output-on-failure
       - uses: actions/upload-artifact@v4
         if: always()
         with:

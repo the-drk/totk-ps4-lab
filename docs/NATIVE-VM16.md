@@ -54,8 +54,14 @@ READ rejection, collision byte preservation and zero-on-recommit with live
 neighbors. It cross-builds to an SDK executable/EBOOT with segment checks.
 Hosted sanitizer matrix results are recorded in the core bring-up ledger.
 
-Still required: failure injection, actual fault rejection subprocess controls,
-unaligned cross-page/vector stores, measured dirty-scan/reset overhead, native
+Initial five-contract matrix passed at `d163fc1`, ASan/UBSan optimization 0/2/3,
+20 repetitions each: https://github.com/the-drk/totk-ps4-lab/actions/runs/49126035419 .
+Further tests now add actual SIGSEGV rejection controls in hosted subprocesses,
+metadata/mmap/mprotect failure injection and a single unaligned SSE store across
+two native units. Expected-fatal child controls restore SIGSEGV default only in
+the child; parent sanitizer instrumentation remains enabled.
+
+Still required: hosted validation of expanded controls, measured dirty-scan/reset overhead, native
 address reservation/backing verification, signal router integration and explicit
 16 KiB-aware loader/memory/patch/plugin consumers. No game-generated layout is
 available here. No playable build or measured FPS improvement is claimed.

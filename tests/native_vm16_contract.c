@@ -80,6 +80,16 @@ int main(void) {
         REQUIRE(*(uint64_t *)(base + i * LAB_VM16_PAGE) == initial + 40000);
     }
     REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 1) == 4);
+    // An unaligned store spanning native units must fault/retry each unit and
+    // report both. Inline assembly prevents memcpy lowering into scalar pieces.
+    unsigned char vector[16];
+    memset(vector, 0x5a, sizeof(vector));
+    __asm__ volatile("movdqu (%0), %%xmm0\n\tmovdqu %%xmm0, (%1)"
+        : : "r"(vector), "r"(base + 5 * LAB_VM16_PAGE - 8) : "xmm0", "memory");
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 1) == 2);
+    REQUIRE(pages[0] == (uintptr_t)base + 4 * LAB_VM16_PAGE
+        && pages[1] == (uintptr_t)base + 5 * LAB_VM16_PAGE);
+    for (size_t i = 0; i < sizeof(vector); ++i) REQUIRE(base[5 * LAB_VM16_PAGE - 8 + i] == 0x5a);
     REQUIRE(lab_vm16_decommit(watched, LAB_VM16_PAGE, 2 * LAB_VM16_PAGE));
     REQUIRE(lab_vm16_state(watched, LAB_VM16_PAGE, &end) == LAB_VM16_RESERVED && end == 3 * LAB_VM16_PAGE);
     REQUIRE(!lab_vm16_protect(watched, 0, bytes, LAB_VM16_READ));
