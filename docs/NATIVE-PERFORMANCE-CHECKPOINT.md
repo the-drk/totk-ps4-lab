@@ -54,6 +54,16 @@ https://github.com/the-drk/totk-ps4-lab/actions/runs/49131052065 .
 Latest exact race/lifecycle evidence:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49130505204 .
 
+## Branch review follow-up
+
+Reviewed `fix/tsan-native-page-races` (`33a70c3`) and `feature/fiber-contract`
+(`80bef7d`), preserving their histories. `BRANCH-REVIEW.md` records component-level
+decisions. Adopted ordinary-page-only dispatcher TSan execution with explicit
+unresolved native-page segfault coverage, retaining native-page ASan/UBSan lanes.
+Added a hardened informational whole-runtime Jaguar compile census; did not
+import permissive memory widening, older fiber stacks, or console stubs.
+Local tooling coverage is now 57 tests; this is not new console evidence.
+
 ## Remaining gates
 
 1. Integrate an explicit native-aware consumer fork: loader/layout, guest memory,

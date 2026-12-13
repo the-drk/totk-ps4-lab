@@ -57,6 +57,10 @@ jobs:
         run: |
           python3 tools/check_runtime_audit_controls.py --reference refs/pc-recomp \
             --adapter-objects build/adapter-audit/*.o --output build/runtime-audit-controls
+      - name: Informational whole-runtime Jaguar compile census (no stubs)
+        run: |
+          python3 tools/runtime_census.py --reference refs/pc-recomp \
+            --adapter-objects build/adapter-audit/*.o --output build/runtime-census
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -69,6 +73,9 @@ jobs:
             build/runtime-audit/*.log
             build/runtime-audit/*.txt
             build/runtime-audit-controls/*.log
+            build/runtime-census/*.json
+            build/runtime-census/*.log
+            build/runtime-census/*.txt
           retention-days: 14
   thread-races:
     runs-on: ubuntu-24.04
