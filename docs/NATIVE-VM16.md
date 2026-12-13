@@ -86,6 +86,17 @@ workflow uses optimized unsanitized Jaguar-targeted binaries, bounded repetition
 and captures CPU/kernel/compiler/commit/binary hash alongside raw JSONL. Numbers
 are diagnostic observations, not cross-host comparisons or PS4/FPS predictions.
 
+Initial synthetic cost run at `864910b`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49127776358 .
+On that hosted runner, a fully dirty 64 MiB reset took roughly 5.2-5.6 ms across
+five samples; clean 64 MiB bitmap scans were usually about 113 ns per call.
+These are Linux measurements only. The reset cost motivated contiguous-run
+rearming: reported adjacent pages with the same effective permission now share
+one mprotect call. Truncated report/reset still excludes every unreported page.
+A wrapped-call control checks 63-page and 65-page runs each use one syscall.
+Post-change validation and costs are tracked separately; no cross-run speedup
+claim is made without accounting for runner differences.
+
 Still required: hosted validation of expanded controls, measured dirty-scan/reset overhead, native
 address reservation/backing verification, signal router integration and explicit
 16 KiB-aware loader/memory/patch/plugin consumers. No game-generated layout is

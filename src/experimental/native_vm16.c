@@ -145,13 +145,28 @@ uint64_t lab_vm16_written(LabNativeVm16 *vm, size_t offset, size_t bytes,
         if (!bits) { i = (word + 1) * 64; continue; }
         i = word * 64 + (size_t)__builtin_ctzll(bits);
         pages[count++] = (uintptr_t)vm->base + i * LAB_VM16_PAGE;
-        if (reset) {
-            if (mprotect(vm->base + i * LAB_VM16_PAGE, LAB_VM16_PAGE,
-                         vm->pages[i].permission == LAB_VM16_RW ? PROT_READ
-                         : native_permission(vm->pages[i].permission))) abort();
-            __atomic_fetch_and(&vm->dirty[word], ~(UINT64_C(1) << (i % 64)), __ATOMIC_RELEASE);
-        }
         ++i;
+    }
+    if (reset) {
+        // Quiescence lets us collect first, then rearm contiguous reported
+        // pages with one syscall. Never include unreported capacity overflow.
+        for (size_t n = 0; n < count;) {
+            size_t index = (pages[n] - (uintptr_t)vm->base) / LAB_VM16_PAGE;
+            int permission = vm->pages[index].permission;
+            int prot = permission == LAB_VM16_RW ? PROT_READ : native_permission(permission);
+            size_t next = n + 1;
+            while (next < count && pages[next] == pages[next - 1] + LAB_VM16_PAGE) {
+                size_t other = (pages[next] - (uintptr_t)vm->base) / LAB_VM16_PAGE;
+                int p = vm->pages[other].permission;
+                if ((p == LAB_VM16_RW ? PROT_READ : native_permission(p)) != prot) break;
+                ++next;
+            }
+            if (mprotect((void *)pages[n], (next - n) * LAB_VM16_PAGE, prot)) abort();
+            for (; n < next; ++n) {
+                index = (pages[n] - (uintptr_t)vm->base) / LAB_VM16_PAGE;
+                __atomic_fetch_and(&vm->dirty[index / 64], ~(UINT64_C(1) << (index % 64)), __ATOMIC_RELEASE);
+            }
+        }
     }
     return count;
 }

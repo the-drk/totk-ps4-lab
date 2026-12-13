@@ -81,6 +81,9 @@ probe plus recursive frame checks exercise growth without depending on ASan
 fake-stack placement. SDK EBOOT build passes; hosted growth ASan/UBSan matrix
 passed at `6b9b03f`, optimization 0/2/3, 20 repetitions each:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49126840577 .
+Hosted guard/lifecycle child controls additionally passed at `864910b`,
+ASan/UBSan optimization 0/2/3, 20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49127776268 .
 Concurrent execution/free of one fiber is forbidden and excluded by the caller.
 TSan fiber annotation support and asynchronous interruption interactions remain
 open; do not enable the guest scheduler on this candidate.

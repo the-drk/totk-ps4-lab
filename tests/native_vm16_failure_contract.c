@@ -10,6 +10,7 @@
 #define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "FAIL failure control line %d: %s\n", __LINE__, #x); abort(); } } while (0)
 static unsigned fail_allocation, fail_mapping, fail_protection;
 static unsigned maps, unmaps;
+static unsigned protections;
 void *__real_calloc(size_t, size_t);
 void *__real_mmap(void *, size_t, int, int, int, off_t);
 int __real_munmap(void *, size_t);
@@ -30,6 +31,7 @@ int __wrap_munmap(void *at, size_t bytes) {
     return result;
 }
 int __wrap_mprotect(void *at, size_t bytes, int prot) {
+    ++protections;
     if (fail_protection) { errno = ENOMEM; return -1; }
     return __real_mprotect(at, bytes, prot);
 }
@@ -60,6 +62,18 @@ int main(void) {
     fail_protection = 0;
     REQUIRE(lab_vm16_write_fault(vm, (uintptr_t)lab_vm16_base(vm), 1));
     REQUIRE(lab_vm16_written(vm, 0, LAB_VM16_PAGE, &page, 1, 1) == 1);
+    REQUIRE(lab_vm16_free(vm));
+    vm = lab_vm16_reserve(0, 128 * LAB_VM16_PAGE, 1);
+    REQUIRE(vm && lab_vm16_commit(vm, 0, 128 * LAB_VM16_PAGE));
+    for (size_t i = 0; i < 128; ++i)
+        REQUIRE(lab_vm16_write_fault(vm, (uintptr_t)lab_vm16_base(vm) + i * LAB_VM16_PAGE, 1));
+    uintptr_t pages[128];
+    unsigned before = protections;
+    REQUIRE(lab_vm16_written(vm, 0, 128 * LAB_VM16_PAGE, pages, 63, 1) == 63);
+    REQUIRE(protections == before + 1); // One contiguous run, not 63 syscalls.
+    before = protections;
+    REQUIRE(lab_vm16_written(vm, 0, 128 * LAB_VM16_PAGE, pages, 128, 1) == 65);
+    REQUIRE(protections == before + 1 && pages[0] == (uintptr_t)lab_vm16_base(vm) + 63 * LAB_VM16_PAGE);
     REQUIRE(lab_vm16_free(vm));
     REQUIRE(maps && unmaps >= maps);
     puts("PASS VM16 failure controls: both metadata allocations, mapping, first commit and write-unprotect errors, retained state and conservative dirty mark");
