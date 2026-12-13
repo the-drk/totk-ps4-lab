@@ -68,7 +68,10 @@ The fiber contract additionally registers interruption handles on both migrating
 owners and stops/resumes each owner 100 times before allowing teardown. This is
 a native-owner coexistence test, not proof that every capture occurs inside a
 fiber or inside the assembly switch, and does not test redirection during a
-switch. Its hosted validation is pending.
+switch. Hosted ASan/UBSan optimization 0/2/3 matrix passed at `2b52b19`,
+20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49124837153 .
+That matrix includes 120,000 migrations and 12,000 native-owner stop/resumes.
 
 The fiber candidate stays in `src/experimental/`, out of the production adapter
 archive/API coverage count. Stacks currently become RW at allocation, not as they
@@ -85,6 +88,8 @@ open; do not enable the guest scheduler on this candidate.
    mappings, commit/decommit with zero-on-recommit, query state and retain direct
    pointer semantics. Resolve the 4 KiB guest/16 KiB native permission mismatch
    explicitly. Checked-copy laboratory memory is not this implementation.
+   `NATIVE-VM-DESIGN-GATE.md` explains the incompatible two-page case and the
+   material architecture decision required before native implementation.
 3. Write tracking must observe arbitrary native stores and define reset/race and
    overflow semantics. No memcpy-only or checksum approximation is substituted.
 4. Interruption needs verified PS4 signal-context register layout, ownership of
