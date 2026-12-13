@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
+#include "diagnostic_journal.h"
 #ifdef TOTK_LAB_PS4
 #include "ps4_kit.h"
 extern "C" int sceKernelDebugOutText(int channel, const char *text);
@@ -30,10 +31,8 @@ int lab_rmutex_test(void);
 
 namespace {
 std::atomic<bool> finished{false};
-int journal = -1;
+LabJournal journal = LAB_JOURNAL_INIT;
 bool journal_failed = false;
-std::size_t journal_bytes = 0;
-constexpr std::size_t journal_limit = 1024 * 1024;
 
 [[noreturn]] void stop(int status) {
 #ifdef TOTK_LAB_PS4
@@ -49,35 +48,11 @@ void emit(const char *line) {
 #ifdef TOTK_LAB_PS4
     sceKernelDebugOutText(0, line);
 #endif
-    if (journal < 0) return;
-    const std::size_t size = std::strlen(line);
-    if (journal_bytes + size + 1 > journal_limit) { journal_failed = true; return; }
-    char buffer[512];
-    if (size + 1 > sizeof(buffer)) { journal_failed = true; return; }
-    std::memcpy(buffer, line, size);
-    buffer[size] = '\n';
-    std::size_t written = 0;
-    while (written < size + 1) {
-        const ssize_t count = write(journal, buffer + written, size + 1 - written);
-        if (count < 0 && errno == EINTR) continue;
-        if (count <= 0) { journal_failed = true; return; }
-        written += static_cast<std::size_t>(count);
-    }
-    journal_bytes += written;
+    if (journal.fd >= 0 && !lab_journal_append(&journal, line)) journal_failed = true;
 }
 
-bool open_journal(const char *path) {
-    journal = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600);
-    if (journal < 0) return false;
-    struct stat info{};
-    if (fstat(journal, &info) || !S_ISREG(info.st_mode) || info.st_size < 0
-        || static_cast<uint64_t>(info.st_size) > journal_limit) {
-        close(journal);
-        journal = -1;
-        return false;
-    }
-    journal_bytes = static_cast<std::size_t>(info.st_size);
-    return true;
+void checkpoint() {
+    if (journal.fd >= 0 && !lab_journal_flush(&journal)) journal_failed = true;
 }
 
 void *watchdog(void *) {
@@ -117,12 +92,13 @@ int main(int argc, char **argv) {
         else return 2;
     }
 #endif
-    if (path && !open_journal(path)) journal_failed = true;
+    if (path && !lab_journal_open(&journal, path)) journal_failed = true;
     emit("{\"schema\":4,\"event\":\"begin\",\"app\":\"totk-ps4-lab\",\"game_runtime\":false}");
+    checkpoint();
     pthread_t guard;
     if (pthread_create(&guard, nullptr, watchdog, nullptr)) {
         emit("{\"event\":\"error\",\"reason\":\"watchdog_start\"}");
-        if (journal >= 0) close(journal);
+        (void)lab_journal_close(&journal);
         return 1;
     }
     struct Suite { const char *name; int (*run)(); };
@@ -139,20 +115,27 @@ int main(int argc, char **argv) {
     for (const Suite &suite : suites) {
         std::snprintf(line, sizeof(line), "{\"event\":\"suite_begin\",\"name\":\"%s\"}", suite.name);
         emit(line);
+        checkpoint(); // Persist which suite was entered before calling it.
         const int result = suite.run();
         failures += result != 0;
         std::snprintf(line, sizeof(line),
             "{\"event\":\"suite_end\",\"name\":\"%s\",\"result\":%d}", suite.name, result);
         emit(line);
+        checkpoint();
     }
     if (negative) ++failures;
     std::snprintf(line, sizeof(line),
         "{\"event\":\"summary\",\"suites\":11,\"failures\":%u,\"negative_control\":%s,\"journal_error\":%s}",
         failures, negative ? "true" : "false", journal_failed ? "true" : "false");
     emit(line);
+    checkpoint();
     finished.store(true, std::memory_order_release);
     if (pthread_join(guard, nullptr)) ++failures;
-    if (journal >= 0 && close(journal)) journal_failed = true;
+    if (!lab_journal_close(&journal)) journal_failed = true;
+    if (journal_failed) {
+        // A flush/close failure after the summary must still be externally visible.
+        emit("{\"event\":\"error\",\"reason\":\"journal_persistence\"}");
+    }
     const int status = failures || journal_failed ? 1 : 0;
 #ifdef TOTK_LAB_PS4
     ps4_kit_exit(status);

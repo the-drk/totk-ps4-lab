@@ -32,6 +32,14 @@ else()
     target_compile_features(page_model_test PRIVATE cxx_std_17)
     target_compile_options(page_model_test PRIVATE -Wall -Wextra -Werror)
     add_test(NAME guest_host_page_model COMMAND page_model_test)
+    add_executable(diagnostic_journal_contract tests/diagnostic_journal_contract.c src/diagnostic_journal.c)
+    target_include_directories(diagnostic_journal_contract PRIVATE src)
+    target_compile_options(diagnostic_journal_contract PRIVATE -Wall -Wextra -Werror)
+    foreach(symbol write fsync close)
+        target_link_options(diagnostic_journal_contract PRIVATE -Wl,--wrap=${symbol})
+    endforeach()
+    add_test(NAME diagnostic_journal_contract COMMAND diagnostic_journal_contract)
+    set_tests_properties(diagnostic_journal_contract PROPERTIES TIMEOUT 30)
 endif()
 
 if(TOTK_PC_SOURCE)
@@ -83,7 +91,7 @@ if(TOTK_PC_SOURCE)
 
     # One console-oriented runner reuses the original suites without duplicating
     # test bodies. Renaming is private to each object target, not global macros.
-    add_executable(totk_lab_diagnostic src/diagnostic.cpp
+    add_executable(totk_lab_diagnostic src/diagnostic.cpp src/diagnostic_journal.c
         src/platform/alloc_posix.c src/platform/event.c src/platform/sync_posix.c
         src/platform/thread_posix.c src/platform/time_posix.c src/platform/lab_vm.c
         src/platform/lab_guest_memory.c src/platform/rmutex_posix.c)

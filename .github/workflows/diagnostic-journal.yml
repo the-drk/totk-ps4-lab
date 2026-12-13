@@ -1,0 +1,34 @@
+name: Diagnostic journal durability
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/diagnostic*', 'tests/diagnostic_journal*', 'tools/check_diagnostic.py', 'CMakeLists.txt', '.github/workflows/diagnostic-journal.yml']
+permissions:
+  contents: read
+jobs:
+  persistence:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler: [clang, gcc]
+        optimization: [0, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build standalone journal with sanitizers (no SDK/reference needed)
+        run: |
+          cmake -S . -B build/journal -G Ninja -DCMAKE_C_COMPILER=${{ matrix.compiler }} \
+            -DCMAKE_C_FLAGS='-O${{ matrix.optimization }} -g -fsanitize=address,undefined -fno-pie' \
+            -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+          cmake --build build/journal --target diagnostic_journal_contract
+          ctest --test-dir build/journal -R '^diagnostic_journal_contract$' \
+            --repeat until-fail:25 --output-on-failure --output-junit journal.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: journal-${{ matrix.compiler }}-O${{ matrix.optimization }}
+          path: |
+            build/journal/journal.xml
+            build/journal/Testing/Temporary/LastTest.log
+          retention-days: 14
