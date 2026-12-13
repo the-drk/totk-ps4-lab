@@ -45,6 +45,33 @@ Symbol presence in adapters does not prove behavioral compatibility or a full
 link. This census is not an ISA audit or SDK build and does not replace the
 existing selected-object compilation/partial-link regression gates.
 
-The branch's reported source counts and SHA-NI compiler diagnostic are historical
-claims until reproduced with the hardened tool. Do not copy its x86-64-v2 counts
-as Jaguar evidence. No pinned reference or external kit changes are required.
+## Verified adaptation evidence at `aa466a6`
+
+- Dispatcher workflow passed all six O0/O2/O3 × unsanitized/ASan-UBSan lanes,
+  exact 16-contract reports, fatal controls and ordinary-page TSan:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49134989886 .
+  All six downloaded evidence reports identify the exact implementation revision.
+- Broader bring-up passed platform sanitizers, thread TSan, CPU flags/atomic/SIMD,
+  selected-object partial links, reference-negative controls and the census:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49134989779 .
+- Hardened census: **120 sources, 55 compiled, 9 generated-header blockers,
+  49 third-party-header blockers, 6 Windows-header blockers, 1 other compile
+  error**. Reference pin was clean; tool/report records compiler and Jaguar flags.
+  These are environment-specific first blockers, not additive dependency counts.
+- The remaining compile error reproduced the branch's finding in `sha256.c`:
+  Clang 18 rejects `__builtin_cpu_supports("sha")` at `sha256` selection.
+  Its diagnostic log SHA-256 is
+  `c840a69a5d5374db332e890ef0d4388be9ec4ede848b2ea1570c36a83a117687`.
+  A portable-only Jaguar selection is a follow-up; no pinned source was changed.
+- 57 local Python tooling tests, tracked-path guard and staged diff checks passed.
+- Independent local Clang 18 census completed without executing Jaguar objects:
+  52 compiled, 9 generated-header, 11 third-party-header, 41 other missing-header,
+  6 Windows-header and 1 other compile error. Different installed include trees
+  explain why these categories/counts must not be treated as universal. Local
+  output is `/root/totk-ps4-lab-build/runtime-census-v2`; the interrupted v1 output
+  was preserved rather than overwritten. Hosted results above are authoritative
+  for that runner only.
+
+Artifacts are retained locally under the approved temporary directory in
+`branch-dispatch-49134989886` and `branch-census-49134989779`. No pinned reference
+or external kit changes, SDK provisioning, console execution or deployment occurred.
