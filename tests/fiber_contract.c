@@ -8,6 +8,8 @@ static _Thread_local PlatFiber *home;
 __attribute__((noinline)) static PlatFiber *get_home(void) { return home; }
 static unsigned turns, completed;
 static uint32_t seen[2];
+static PlatIntr *interrupts[2];
+static unsigned ready, finish;
 extern int lab_fiber_check_registers(PlatFiber *to);
 static uint16_t x87_get(void) {
     uint16_t value;
@@ -32,6 +34,9 @@ static void body(void *arg) {
 }
 static void *worker(void *raw) {
     unsigned id = (unsigned)(uintptr_t)raw;
+    interrupts[id] = plat_intr_self();
+    if (!interrupts[id]) abort();
+    __atomic_add_fetch(&ready, 1, __ATOMIC_RELEASE);
     home = plat_fiber_self();
     if (!home || plat_fiber_self()) abort();
     uint32_t saved = plat_fp_get();
@@ -50,6 +55,9 @@ static void *worker(void *raw) {
     }
     plat_fp_set(saved);
     x87_set(saved_x87);
+    // Keep both native owners alive until the controller is done. Teardown and
+    // stop/resume must never race; a completed fiber can still be suspended.
+    while (!__atomic_load_n(&finish, __ATOMIC_ACQUIRE)) plat_yield();
     plat_fiber_unself();
     return NULL;
 }
@@ -59,9 +67,19 @@ int main(void) {
     if (!fiber) abort();
     pthread_t threads[2];
     for (uintptr_t i = 0; i < 2; ++i) if (pthread_create(&threads[i], NULL, worker, (void *)i)) abort();
+    while (__atomic_load_n(&ready, __ATOMIC_ACQUIRE) != 2) plat_yield();
+    for (unsigned i = 0; i < 100; ++i) {
+        for (unsigned id = 0; id < 2; ++id) {
+            uint64_t rip, rsp;
+            if (!plat_intr_stop(interrupts[id], &rip, &rsp) || !rip || !rsp
+                || !plat_intr_resume(interrupts[id], 0)) abort();
+        }
+    }
+    __atomic_store_n(&finish, 1, __ATOMIC_RELEASE);
     for (unsigned i = 0; i < 2; ++i) if (pthread_join(threads[i], NULL)) abort();
+    for (unsigned i = 0; i < 2; ++i) plat_intr_free(interrupts[i]);
     if (turns != 2000 || !seen[0] || !seen[1] || seen[0] == seen[1]) abort();
     plat_fiber_free(fiber);
-    puts("PASS experimental SysV fibers: 2000 cross-thread resumptions, all six callee-saved GPRs, preserved stack/MXCSR/x87 control, native TLS identity");
+    puts("PASS experimental SysV fibers: 2000 cross-thread resumptions, all six callee-saved GPRs, preserved stack/MXCSR/x87 control, native TLS identity, 200 native-owner interruptions (not guaranteed in-fiber captures)");
     return 0;
 }

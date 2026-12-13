@@ -57,10 +57,18 @@ saves the previous stack and restores it on owning-thread release or thread exit
 using a pthread-key destructor. External free refuses a still-attached target;
 callers must join before external release and exclude stop/resume during teardown.
 Self-release/re-registration and restoration of an existing stack are tested.
-SDK EBOOT build passes; hosted validation of this lifecycle addition is pending.
+SDK EBOOT build passes; hosted ASan/UBSan optimization 0/2/3 matrix passed at
+`c345295`, 20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49124627863 .
 It still retains its process-wide handler, does not support multiple controllers,
 and requires caller-coordinated target lifetime. These are explicit integration
 gaps, not a complete asynchronous interruption implementation.
+
+The fiber contract additionally registers interruption handles on both migrating
+owners and stops/resumes each owner 100 times before allowing teardown. This is
+a native-owner coexistence test, not proof that every capture occurs inside a
+fiber or inside the assembly switch, and does not test redirection during a
+switch. Its hosted validation is pending.
 
 The fiber candidate stays in `src/experimental/`, out of the production adapter
 archive/API coverage count. Stacks currently become RW at allocation, not as they
