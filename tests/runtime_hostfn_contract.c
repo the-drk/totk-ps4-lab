@@ -6,6 +6,8 @@
 #include <stdlib.h>
 #include <string.h>
 extern int lab_dispatch_mode, lab_dispatch_ab;
+// Loader-private interface, declared locally in the pinned loader.c as well.
+uint64_t hostfn_register_observer(const char *name, GuestFn fn, uint64_t original);
 extern _Thread_local int lab_away, lab_back, lab_left;
 static uint64_t normal_address, blocking_address, observer_address;
 static void sum(Cpu *c) {

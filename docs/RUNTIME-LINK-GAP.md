@@ -51,8 +51,14 @@ remain undefined. Nothing from this audit is run or packaged.
   [filesystem queries](FILESYSTEM-QUERIES.md) for deliberate strict semantics.
 - Dispatch needs allocation, protection and commit statistics. Checked-copy guest
   memory does not supply the runtime's direct-address allocation contract.
+  The later native allocation/protection subset now resolves all three imports
+  and executes the real dispatcher in hosted contracts; commit statistics report
+  documented unknown values. See [dispatcher slice](RUNTIME-DISPATCH.md).
 - Host-function registration still depends on loader and kernel services even
   though it has no direct external platform imports in the selected object.
+  A [two-unit executable contract](RUNTIME-HOST-CALLS.md) now runs the real
+  registry and dispatcher together using explicitly test-only loader/scheduler
+  callbacks. Those dependencies remain missing from production integration.
 
 `other_unresolved` includes both legitimate libc imports and runtime cross-unit
 dependencies; it is not a list of APIs to stub. Weak linker-section references are
