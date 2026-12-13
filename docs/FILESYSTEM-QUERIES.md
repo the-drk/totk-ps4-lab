@@ -63,7 +63,9 @@ A separate
 callback; all remaining metadata must still describe the original tree.
 
 Artifacts contain validated exact JUnit coverage, source/reference/compiler
-identities and executable SHA-256 hashes. Repetition counts come from the workflow
+identities, selected effective CMake compiler/linker flags and executable SHA-256
+hashes. Only a small allowlist of CMake keys is retained, not unrelated cache
+values. Repetition counts come from the workflow
 and logs, not from final-outcome JUnit alone. Existing bring-up and optimization
 workflows remain additional regression gates.
 

@@ -49,6 +49,23 @@ def command(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
+def build_configuration(path):
+    # Record effective CMake inputs, not guessed sanitizer flags from a profile.
+    # Deliberately select keys; a full cache may contain unrelated private paths.
+    wanted = {"CMAKE_C_COMPILER", "CMAKE_C_FLAGS", "CMAKE_EXE_LINKER_FLAGS", "CMAKE_BUILD_TYPE"}
+    values = {}
+    for line in path.read_text().splitlines():
+        if line.startswith(("//", "#")) or "=" not in line or ":" not in line.split("=", 1)[0]:
+            continue
+        declaration, value = line.split("=", 1)
+        key = declaration.split(":", 1)[0]
+        if key in wanted:
+            values[key] = value
+    if set(values) != wanted:
+        raise ValueError("Incomplete CMake configuration evidence")
+    return values
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
@@ -71,6 +88,7 @@ def main():
         "reference_commit": lock["sources"]["pc-recomp"]["commit"],
         "compiler": command(args.compiler, "--version").splitlines()[0],
         "optimization": f"-O{args.optimization}", "isa": "btver2, no AVX2/FMA",
+        "build_configuration": build_configuration(args.build / "CMakeCache.txt"),
         "repetitions_requested": args.repetitions, "tests": tests, "artifacts": binaries,
         "limitations": "Hosted synthetic I/O only; repetition count is a workflow assertion, "
                         "JUnit records final outcomes, not every repetition. No SDK or console validation."
