@@ -23,8 +23,8 @@ jobs:
           cmake -S . -B build/core -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DCMAKE_C_FLAGS='-O${{ matrix.optimization }} -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-          cmake --build build/core --target native_vm16_contract native_vm16_epoch_contract native_vm16_io_contract native_vm16_fault_control native_vm16_failure_contract fiber_contract fiber_guard_contract intr_contract signal_context_contract thread_identity_contract --parallel 2
-          ctest --test-dir build/core -R '(experimental_native_vm16_|experimental_fiber_|experimental_(intr|signal_context)_contract|upstream_thread_identity_contract)' --repeat until-fail:20 --output-junit core.xml --output-on-failure
+          cmake --build build/core --target native_layout16_contract native_vm16_contract native_vm16_epoch_contract native_vm16_io_contract native_vm16_fault_control native_vm16_failure_contract fiber_contract fiber_guard_contract intr_contract signal_context_contract thread_identity_contract --parallel 2
+          ctest --test-dir build/core -R '(experimental_native_layout16_contract|experimental_native_vm16_|experimental_fiber_|experimental_(intr|signal_context)_contract|upstream_thread_identity_contract)' --repeat until-fail:20 --output-junit core.xml --output-on-failure
           python3 tools/core_evidence.py --build build/core
       - uses: actions/upload-artifact@v4
         if: always()

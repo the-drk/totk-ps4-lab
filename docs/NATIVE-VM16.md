@@ -134,7 +134,17 @@ without mutation; native protection failure after publication aborts. A pipe-rea
 contract covers cross-page destination bytes, short reads, permission refusal
 and a worker lease that extends through blocking IO. The core evidence set now
 requires exactly ten contracts. Hosted validation of this extension is pending;
-SDK compilation alone does not establish PS4 IO semantics.
+SDK compilation alone does not establish PS4 IO semantics. The ten-contract
+extension passed O0/O2/O3 ASan/UBSan, 20 repetitions, at `6e4bc59`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49129916255 .
+
+`native_layout16` is an asset-free pre-mapping planner, not a loader: it accepts
+unordered byte spans only if they do not overlap, share compatible permissions
+within each native page and completely cover every touched native page. It
+rejects holes rather than silently making them accessible. Tests exhaust all 81
+permission assignments to four adjacent 4 KiB spans, plus range/overflow cases.
+It changes no mappings, guest addresses or generated layouts. SDK EBOOT/segment
+checks pass; hosted validation pending. The core set now has eleven contracts.
 
 Still required: native address reservation/backing verification, production
 signal router integration and explicit
