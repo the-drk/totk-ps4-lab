@@ -120,7 +120,12 @@ operation. Failure controls additionally require abort on ambiguous protect/rese
 decommit failures and preserve the VM object when unmap fails so release can be
 retried. Expanded hosted validation is pending.
 
+The expanded model/failure controls passed at `06f83a2`, O0/O2/O3 ASan/UBSan,
+20 repetitions of each of the nine contracts:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49129374024 .
+
 Still required: native address reservation/backing verification, production
 signal router integration and explicit
-16 KiB-aware loader/memory/patch/plugin consumers. No game-generated layout is
+16 KiB-aware loader/memory/patch/plugin consumers; see `NATIVE-VM-CONSUMERS.md`
+for the read-only consumer audit and next isolated contracts. No game-generated layout is
 available here. No playable build or measured FPS improvement is claimed.

@@ -48,7 +48,11 @@ needed by the handler. Therefore this is not a correct drop-in implementation.
    an authorized integration fork, new semantic tests and generated-layout input.
    It is not permission widening hidden inside `plat_mem_protect`.
 
-Neither alternative is implemented or selected here. The installed SDK, sibling
+The user delegated the performance-oriented choice, and alternative 2 is now
+selected for isolated development. `native_vm16.{h,c}` implements an explicit
+16 KiB candidate with bounded-task quiescent epochs; see `NATIVE-VM16.md` for
+semantics and measured hosted costs. This is not yet a revised runtime-consumer
+fork and does not satisfy the pinned 4 KiB API. The installed SDK, sibling
 projects and `refs/` remain unchanged. A hosted Linux 4 KiB implementation would
 not resolve this native PS4 constraint.
 

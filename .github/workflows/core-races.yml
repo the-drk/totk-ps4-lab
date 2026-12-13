@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/vm_epoch.*', 'src/platform/thread_identity_posix.c', 'tests/vm_epoch_contract.c', 'tests/thread_identity_contract.c', '.github/workflows/core-races.yml']
+    paths: ['src/experimental/vm_epoch.*', 'src/platform/thread_identity_posix.c', 'tests/vm_epoch*', 'tests/thread_identity_contract.c', 'CMakeLists.txt', '.github/workflows/core-races.yml']
 permissions:
   contents: read
 jobs:
@@ -22,6 +22,14 @@ jobs:
           cmake --build build/races --target vm_epoch_contract thread_identity_contract --parallel 2
           ctest --test-dir build/races -R '(experimental_vm_epoch_contract|upstream_thread_identity_contract)' \
             --repeat until-fail:20 --output-junit races.xml --output-on-failure
+      - name: Check invalid epoch lifecycle with ASan/UBSan
+        run: |
+          cmake -S . -B build/epoch-failures -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+            -DCMAKE_C_FLAGS='-O2 -g -fsanitize=address,undefined -fno-omit-frame-pointer'
+          cmake --build build/epoch-failures --target vm_epoch_failure_contract --parallel 2
+          ctest --test-dir build/epoch-failures -R '^experimental_vm_epoch_failure_contract$' \
+            --repeat until-fail:20 --output-junit lifecycle.xml --output-on-failure
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -29,4 +37,6 @@ jobs:
           path: |
             build/races/Testing/Temporary/LastTest.log
             build/races/races.xml
+            build/epoch-failures/Testing/Temporary/LastTest.log
+            build/epoch-failures/lifecycle.xml
           retention-days: 30

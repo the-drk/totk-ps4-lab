@@ -1,0 +1,42 @@
+# Native-page consumer integration map
+
+This is a read-only audit of PC reference `a08476d1d70f9b88148bf60b630d14201d849fcb`,
+not a modified runtime fork. `native_vm16` is an isolated API candidate. No
+generated layout, game source or assets were inspected or imported.
+
+## Separate guest semantics from host protection
+
+Do not replace every `4096`, `0xfff` or shift-by-12 with 16 KiB. ARM64 ADRP
+decoding in `runtime/loader.c`, guest SVC alignment and guest-visible memory
+queries have architectural semantics independent of host pages. Descriptor and
+shader table capacities with the same numeric values are unrelated as well.
+
+| Consumer | Existing coupling | Required integration gate |
+| --- | --- | --- |
+| `runtime/memory.c`, `reserve_at`, commit/protect wrappers | `PAGE=0x1000`; guest-visible mapping changes; lazy/freeze fault hooks | Distinct guest bookkeeping and explicit native-owned spans. Reject incompatible mixed permissions; no silent widening. Keep lazy/freeze features disabled until isolated equivalents are verified. |
+| `runtime/loader.c`, module loading and layout checks | 4 KiB segment boundaries and module size rounding | Validate native permission compatibility from an asset-free segment manifest before any mapping. Keep instruction decoding masks unchanged. Generated-layout ownership remains in the layout generator, not backend rounding. |
+| `runtime/dispatch.c`, dispatch slot patching | Temporarily changes a 4 KiB slot page RW then READ | Group host slots by native page; patch only with explicit reader quiescence. Existing 16 KiB allocation tests do not establish concurrent patch safety. |
+| `runtime/cheats.c`, protected writes | Walks/protects 4 KiB spans | Defer optional patching until an explicit native-page transaction preserves neighboring permissions and excludes readers. |
+| `runtime/vk_memory.c`, `ww_query` and generation tables | `GEN_PAGE_SHIFT=12`, bounded dirty arrays, query/reset from renderer paths | Retain 4 KiB logical cache indexing if useful, but conservatively invalidate all four logical units of each reported native dirty unit. That is explicit coarse invalidation, not exact 4 KiB write observation. Drain capacity overflow under one closed epoch. |
+| `runtime/fs_host.c`, `runtime/romfs.c`, native reads | `mem_thaw` precedes kernel writes into guest buffers | A kernel write may return EFAULT rather than deliver a user write fault. Native write preparation must cover the complete buffer, validate permission, mark dirty conservatively and hold a task lease through completion. An async request must retain that lease until completion, not submission. |
+| Guest scheduler/fibers | Native pointer users migrate across workers | Lease ownership is task-scoped, not TLS-scoped. No lease may be held while waiting on its own coordinator. Audit callbacks, worker jobs and GPU/IO ownership separately. |
+
+## Required next isolated contracts
+
+1. Asset-free segment planner: reject adjacent incompatible native permissions
+   before mutation, overflow, overlap and out-of-reservation spans. Never infer
+   actual generated module compatibility from synthetic layouts.
+2. Native kernel-write preparation: a real pipe/file read into a watched mapping,
+   exact dirty coverage, permission refusal and an asynchronous completion lifetime.
+   Do not disable write tracking process-wide to make IO pass.
+3. Native dirty-to-logical-generation conversion: conservative four-unit
+   invalidation, partial query boundaries, report capacity and epoch-drained
+   overflow, with exact cache-invalidation oracle.
+4. Dispatch patch epoch: executing readers cannot observe torn slots or a writable
+   unowned neighbor. A passing allocator-only native-page fixture is insufficient.
+
+The first runtime integration must remain an explicit candidate, preserve pinned
+references and declare changed semantics at every boundary. Full runtime link,
+native exact-address availability, sparse backing, signal ABI, SDK handler-time
+protection changes and console execution remain independent gates. No playable
+port or console performance is established by this map.
