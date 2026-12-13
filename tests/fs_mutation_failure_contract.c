@@ -1,0 +1,36 @@
+#define _GNU_SOURCE
+#include "platform.h"
+#include <errno.h>
+#include <stdlib.h>
+#include <unistd.h>
+static int fault;
+int __real_fsync(int);
+int __wrap_fsync(int fd) {
+    if (fault == 1) { errno = EIO; return -1; }
+    if (fault == 2) { fault = 0; errno = EINTR; return -1; }
+    return __real_fsync(fd);
+}
+static void check(int ok) { if (!ok) abort(); }
+int main(void) {
+    char root[] = "/tmp/rpl-mutation-failure-XXXXXX";
+    check(mkdtemp(root) != NULL);
+    char from[PLAT_PATH_MAX], to[PLAT_PATH_MAX];
+    check(snprintf(from, sizeof(from), "%s/from", root) > 0);
+    check(snprintf(to, sizeof(to), "%s/to", root) > 0);
+    int error;
+    PlatFile *file = plat_fs_create(from, &error); check(file != NULL);
+    check(plat_file_pwrite(file, "safe", 4, 0) == 4);
+    fault = 1; check(!plat_file_fsync(file));
+    fault = 2; check(plat_file_fsync(file) && !fault);
+    plat_file_close(file);
+    fault = 1;
+    // Rename may have happened even when the durability barrier fails. Never retry
+    // blindly or report success; the caller must reconcile the actual namespace.
+    check(plat_fs_rename(from, to, 1) == PLAT_FS_ERROR && plat_fs_os_error() == EIO);
+    check(plat_file_size(to) == 4 && plat_file_size(from) == -1);
+    plat_fs_sync_dir(root); check(plat_fs_os_error() == EIO);
+    fault = 0;
+    check(plat_fs_unlink(to) == PLAT_FS_OK && !rmdir(root));
+    puts("PASS mutation failures: fsync rejection/retry, failed durability after rename exposes actual namespace");
+    return 0;
+}

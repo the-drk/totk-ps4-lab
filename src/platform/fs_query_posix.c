@@ -1,4 +1,4 @@
-// Original read-only runtime filesystem queries. No save mutations or sandbox.
+// Original runtime filesystem queries and directory mutations. Not a sandbox.
 #include "platform.h"
 #include <dirent.h>
 #include <errno.h>
@@ -8,6 +8,11 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include "file_internal.h"
+#if defined(__linux__) && !defined(__ORBIS__)
+#include <sys/syscall.h>
+#endif
 
 // Preserve the calling thread's last failed query across success and callbacks.
 static _Thread_local int last_error;
@@ -45,6 +50,112 @@ static int kind(const struct stat *info) {
     return PLAT_FS_MISSING;
 }
 int plat_fs_os_error(void) { return last_error; }
+static PlatFile *open_file(const char *path, int flags, int *error) {
+    char normalized[PLAT_PATH_MAX];
+    if (!path_copy(path, normalized)) { if (error) *error = failed(last_error); return NULL; }
+    int fd;
+    do { fd = open(normalized, flags | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW, 0644); }
+    while (fd < 0 && errno == EINTR);
+    if (fd < 0) { int reason = failed(errno); if (error) *error = reason; return NULL; }
+    struct stat info;
+    int rc;
+    do { rc = fstat(fd, &info); } while (rc < 0 && errno == EINTR);
+    int saved = rc < 0 ? errno : !S_ISREG(info.st_mode) ? ENOTSUP : 0;
+    PlatFile *file = saved ? NULL : malloc(sizeof(*file));
+    if (!file && !saved) saved = ENOMEM;
+    if (saved) {
+        (void)close(fd);
+        int reason = failed(saved);
+        if (error) *error = reason;
+        return NULL;
+    }
+    file->fd = fd;
+    if (error) *error = PLAT_FS_OK;
+    return file;
+}
+PlatFile *plat_fs_open(const char *path, int write, int *error) {
+    return open_file(path, write ? O_RDWR : O_RDONLY, error);
+}
+PlatFile *plat_fs_create(const char *path, int *error) {
+    return open_file(path, O_RDWR | O_CREAT | O_EXCL, error);
+}
+int plat_file_set_size(PlatFile *file, uint64_t size) {
+    if (!file || size > INT64_MAX) return failed(EINVAL);
+    int result;
+    do { result = ftruncate(file->fd, (off_t)size); } while (result < 0 && errno == EINTR);
+    return result == 0 ? PLAT_FS_OK : failed(errno);
+}
+int plat_fs_mkdir(const char *path) {
+    char normalized[PLAT_PATH_MAX];
+    if (!path_copy(path, normalized)) return failed(last_error);
+    return mkdir(normalized, 0755) == 0 ? PLAT_FS_OK : failed(errno);
+}
+int plat_fs_unlink(const char *path) {
+    char normalized[PLAT_PATH_MAX];
+    if (!path_copy(path, normalized)) return failed(last_error);
+    return unlink(normalized) == 0 ? PLAT_FS_OK : failed(errno);
+}
+int plat_fs_rmdir(const char *path) {
+    char normalized[PLAT_PATH_MAX];
+    if (!path_copy(path, normalized)) return failed(last_error);
+    struct stat info;
+    if (lstat(normalized, &info)) return failed(errno);
+    if (S_ISLNK(info.st_mode)) {
+        if (stat(normalized, &info)) return failed(errno);
+        if (!S_ISDIR(info.st_mode)) return failed(ENOTDIR);
+        return unlink(normalized) == 0 ? PLAT_FS_OK : failed(errno);
+    }
+    return rmdir(normalized) == 0 ? PLAT_FS_OK : failed(errno);
+}
+int plat_fs_link(const char *existing, const char *path) {
+    char from[PLAT_PATH_MAX], to[PLAT_PATH_MAX];
+    if (!path_copy(existing, from) || !path_copy(path, to)) return failed(last_error);
+    return link(from, to) == 0 ? PLAT_FS_OK : failed(errno);
+}
+static int sync_directory(const char *path) {
+    int fd;
+    do { fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC); } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return failed(errno);
+    int result;
+    do { result = fsync(fd); } while (result < 0 && errno == EINTR);
+    int error = result < 0 ? errno : 0;
+    if (close(fd) && !error) error = errno;
+    return error ? failed(error) : PLAT_FS_OK;
+}
+void plat_fs_sync_dir(const char *path) {
+    char normalized[PLAT_PATH_MAX];
+    if (path_copy(path, normalized)) (void)sync_directory(normalized);
+}
+#if defined(SYS_renameat2) && !defined(__ORBIS__)
+static int sync_parent(char *path) {
+    char *last = strrchr(path, '/');
+    if (!last) return sync_directory(".");
+    if (last == path) last[1] = 0;
+    else *last = 0;
+    return sync_directory(path);
+}
+#endif
+int plat_fs_rename(const char *from_path, const char *to_path, int durable) {
+    char from[PLAT_PATH_MAX], to[PLAT_PATH_MAX];
+    if (!path_copy(from_path, from) || !path_copy(to_path, to)) return failed(last_error);
+#if defined(SYS_renameat2) && !defined(__ORBIS__)
+    // No check-then-rename fallback: that would overwrite a concurrent destination.
+    if (syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, 1u)) return failed(errno);
+    if (durable) {
+        int result = sync_parent(to);
+        if (result != PLAT_FS_OK) return result;
+        return sync_parent(from);
+    }
+    return PLAT_FS_OK;
+#else
+    (void)durable;
+    return failed(ENOTSUP); // Native atomic no-replace operation must be verified.
+#endif
+}
+void plat_fs_busy_reason(const char *dir, char *out, size_t cap) {
+    (void)dir;
+    if (out && cap) out[0] = 0; // Contract specifies empty on non-Windows platforms.
+}
 int plat_fs_kind(const char *path) {
     struct stat info;
     if (!metadata(path, &info)) return PLAT_FS_MISSING;

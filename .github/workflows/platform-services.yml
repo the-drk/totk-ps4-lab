@@ -1,0 +1,36 @@
+name: Platform service completion contracts
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/platform/clock_posix.c', 'src/platform/file*', 'src/platform/fs_query_posix.c', 'tests/clock_*', 'tests/fs_mutation*', 'CMakeLists.txt', '.github/workflows/platform-services.yml']
+permissions:
+  contents: read
+jobs:
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        optimization: [0, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch pc-recomp
+      - run: python3 tools/check_host_cpu.py
+      - name: Compile Jaguar service implementations and repeat failure controls
+        run: |
+          cmake -S . -B build/services -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+            -DCMAKE_C_FLAGS='-O${{ matrix.optimization }} -g -fsanitize=address,undefined -fno-omit-frame-pointer'
+          cmake --build build/services --target clock_conversion_contract clock_failure_contract fs_mutation_contract fs_mutation_failure_contract --parallel 2
+          ctest --test-dir build/services -R '^upstream_(clock_(conversion|failure)|fs_mutation(_failure)?)_contract$' \
+            --repeat until-fail:20 --output-on-failure --output-junit services.xml
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: platform-services-O${{ matrix.optimization }}
+          path: |
+            build/services/services.xml
+            build/services/Testing/Temporary/LastTest.log
+          retention-days: 14

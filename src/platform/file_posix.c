@@ -1,4 +1,4 @@
-// Original read-only positional I/O subset. No game files or save mutations.
+// Original positional I/O subset. Handles are shared by read/write entry points.
 #include "platform.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -7,7 +7,23 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-struct PlatFile { int fd; };
+#include "file_internal.h"
+
+int64_t plat_file_pwrite(PlatFile *file, const void *buffer, uint32_t count, uint64_t offset) {
+    _Static_assert(sizeof(off_t) == 8, "64-bit file offsets required");
+    if (!file || (!buffer && count) || offset > INT64_MAX
+        || count > (uint64_t)INT64_MAX - offset) return -1;
+    if (!count) return 0;
+    ssize_t result;
+    do { result = pwrite(file->fd, buffer, count, (off_t)offset); } while (result < 0 && errno == EINTR);
+    return result; // Caller must handle short writes, just as for pread.
+}
+int plat_file_fsync(PlatFile *file) {
+    if (!file) return 0;
+    int result;
+    do { result = fsync(file->fd); } while (result < 0 && errno == EINTR);
+    return result == 0;
+}
 
 static int normalize(const char *path, char normalized[PLAT_PATH_MAX]) {
     if (!path) return 0;
