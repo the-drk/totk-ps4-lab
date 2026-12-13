@@ -1,0 +1,19 @@
+name: Native consumer static analysis
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/experimental/native_image16.*', 'src/experimental/native_dispatch16.*', '.github/workflows/native-consumer-analysis.yml']
+permissions:
+  contents: read
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Analyze native consumer ownership and cleanup without executing target code
+        run: |
+          clang --analyze -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma \
+            -Xanalyzer -analyzer-werror -Xanalyzer -analyzer-output=text \
+            -I src/experimental src/experimental/native_image16.c src/experimental/native_dispatch16.c

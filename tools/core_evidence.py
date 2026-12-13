@@ -7,6 +7,7 @@ from hosted_evidence import artifact, build_configuration, command, junit_summar
 
 BINARIES = {
     "experimental_native_image16_contract": "native_image16_contract",
+    "experimental_native_image16_failure_contract": "native_image16_failure_contract",
     "experimental_native_dispatch16_contract": "native_dispatch16_contract",
     "experimental_native_dispatch16_failure_contract": "native_dispatch16_failure_contract",
     "experimental_native_vm16_dispatch_contract": "native_vm16_dispatch_contract",

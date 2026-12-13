@@ -143,3 +143,20 @@ but also demonstrates why a complete runtime executable cannot yet be claimed.
 Output: `/root/totk-ps4-lab-build/process-image-runtime-audit` and
 `/root/totk-ps4-lab-build/process-image-adapters/coverage.json`. The selected audit
 records its conservative x86-64-v2 flags; SDK/contract builds keep Jaguar flags.
+
+## Native consumer failure-control follow-up
+
+Added VM-boundary image-construction fault injection for reservation failure,
+each of the two commits and each final permission seal. It checks exact cleanup
+counts and uses Linux mincore to verify that all pages of the discarded mapping
+are absent, including a reserved middle hole. Invalid ownership must cause zero
+reservation calls. A successful construction/free is the cleanup control.
+This contract compiles with Jaguar flags and is configured as the seventeenth
+core contract; it has **not executed** while capable hosted execution is blocked.
+It does not yet inject allocator failures or failed cleanup/unmap.
+
+Local Clang 18 static analysis of both native image and dispatch implementations
+passed with warnings/errors enforced. A dedicated workflow preserves the same
+analysis setup. Static analysis is useful independent evidence, not a substitute
+for sanitizer execution, fault behavior, complete runtime integration or console
+validation. The 57 Python tooling tests and path/diff checks also passed.
