@@ -80,7 +80,10 @@ jobs:
           cmake -S . -B build/dispatch-tsan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS='-O2 -g -fsanitize=thread -fno-omit-frame-pointer'
           cmake --build build/dispatch-tsan --target runtime_dispatch_contract runtime_dispatch_native_page runtime_hostfn_contract runtime_hostfn_native_page --parallel 2
-          ctest --test-dir build/dispatch-tsan -R '^upstream_runtime_(dispatch|hostfn)_(mode|native_page)_' \
+          # native_page fixtures wrap process-wide sysconf/mmap, which ThreadSanitizer's own
+          # memory layout also depends on; they segfault under TSan. Their ASan/UBSan lanes
+          # still run in the execute matrix. This job covers the concurrent-reader contracts.
+          ctest --test-dir build/dispatch-tsan -R '^upstream_runtime_(dispatch|hostfn)_mode_' \
             --repeat until-fail:10 --output-on-failure --output-junit races.xml
       - uses: actions/upload-artifact@v4
         if: always()
