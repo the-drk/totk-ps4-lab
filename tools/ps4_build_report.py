@@ -22,10 +22,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--nm", default="llvm-nm-21")
+    parser.add_argument("--targets", nargs="+", choices=("totk_lab_probe",) + TARGETS,
+                        default=TARGETS, help="Explicit known asset-free targets only")
     args = parser.parse_args()
     root = args.build.resolve()
     results = []
-    for target in TARGETS:
+    for target in dict.fromkeys(args.targets):
         executable = root / target
         symbols = subprocess.check_output([args.nm, "--undefined-only", str(executable)], text=True)
         symbol_file = root / f"{target}-undefined.txt"

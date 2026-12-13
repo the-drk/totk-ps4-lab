@@ -4,6 +4,44 @@ Date: 2026-12-06. No console tests performed.
 
 ## Diagnostic package journal readiness (2026-12-13)
 
+### Fresh existing-tool SDK readiness follow-up
+
+The current probe and eleven-suite diagnostic freshly linked and converted to
+EBOOT under WSL with Clang 21.1.8, the existing OpenOrbis linker and unchanged kit
+HEAD `e06a0151b4cf139b4184152061d57d43a1476cd9`. Both kit OELF segment checks passed.
+The complete `ps4_adapter_compile` archive also cross-built. A 16-bit OpenOrbis
+`nlink_t` exposed a `-Werror` tautological comparison in the filesystem backend;
+explicit widening now preserves overflow checking on both SDK and Linux targets.
+
+A private selected-input manifest fingerprints 5,924 files, including effective
+compiler/tool bytes, SDK headers/libraries, selected sysroot inputs, packaging
+executables and kit runtime/toolchain sources. Pre/post build verification passed
+with SHA-256 `6fd8f3efd58c6b60da6d137286f5e724ec90726dec432b8fd72d156dd597034c`.
+The same six existing kit modifications were preserved. This is drift detection,
+not hermetic pinning: host shared libraries, compiler resource headers, environment
+and packaging runtime dependencies are excluded. No SDK installation occurred.
+
+Selected checks passed for 57 original-source compile commands (Jaguar flags,
+no AVX2/FMA) and both linked executables (stdio wrappers, memory guards, allocator,
+thread creation and shell-managed exit). Undefined symbol inventories were saved;
+no unresolved `lab_`, `plat_`, `__wrap_` or `__real_` symbols were found. System
+imports and optional kit hooks remain; this is not full import ABI validation.
+
+Private evidence: `/root/totk-ps4-lab-build/readiness-20261213/`, including
+`ps4-build-report.json`, `readiness-checks.json`, `provenance.json` and the copied
+toolchain manifest. Probe EBOOT: 901,504 bytes, SHA-256
+`ab2fe1233c6576d04632f86e165fd38270ac2086aede1b050dbc04905894a313`.
+Diagnostic EBOOT: 951,648 bytes, SHA-256
+`55a5d2a323f6b1bd1613555931f85cde309c079599f8fca7b653c38165a258be`.
+No binaries were uploaded. All 32 Python tooling tests, tracked-path guard and
+readiness script syntax check passed locally. A fresh SDK cross-build was local
+because hosted SDK provisioning remains unconfigured; no local sanitizer/stress
+execution or console execution was performed in this follow-up.
+
+The identity and screen specification is only a proposal in
+`PACKAGE-IDENTITY-PROPOSAL.md`. No display implementation, package identity approval,
+PKG creation or console validation is claimed. These remain explicit gates.
+
 Final implementation revision `5278669` passed all six journal sanitizer jobs:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49097743572 .
 Clang and GCC each exercised `-O0`, `-O2` and `-O3` with ASan/UBSan, repeating

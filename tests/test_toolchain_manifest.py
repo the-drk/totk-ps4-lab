@@ -1,0 +1,64 @@
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location("manifest", Path(__file__).parents[1] / "tools/toolchain_manifest.py")
+manifest = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(manifest)
+
+
+class ToolchainManifestTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.roots = {name: self.root / name for name in manifest.TREES}
+        for name, root in self.roots.items():
+            for relative in manifest.FILES[name]:
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"synthetic toolchain fixture")
+            for relative in manifest.TREES[name]:
+                path = root / relative
+                path.mkdir(parents=True, exist_ok=True)
+                (path / "fixture.h").write_text("fixture")
+        self.state = patch.object(manifest, "git_identity", return_value={"head": "fixture", "status": "", "diff_sha256": "test"})
+        self.state.start()
+        self.addCleanup(self.state.stop)
+
+    def test_verify_and_content_drift(self):
+        baseline = manifest.capture(self.roots, {})
+        manifest.verify(baseline, self.roots, {})
+        (self.roots["sdk"] / "link.x").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "Toolchain drift"):
+            manifest.verify(baseline, self.roots, {})
+
+    def test_addition_and_missing_input(self):
+        baseline = manifest.capture(self.roots, {})
+        (self.roots["sdk"] / "include/new.h").write_text("new")
+        with self.assertRaisesRegex(ValueError, "Toolchain drift"):
+            manifest.verify(baseline, self.roots, {})
+        (self.roots["sdk"] / "link.x").unlink()
+        with self.assertRaisesRegex(ValueError, "Missing toolchain file"):
+            manifest.capture(self.roots, {})
+
+    def test_unrelated_paths_not_scanned(self):
+        baseline = manifest.capture(self.roots, {})
+        private = self.roots["sysroot"] / "unrelated"
+        private.mkdir()
+        (private / "do-not-read").write_text("excluded")
+        self.assertEqual(baseline, manifest.capture(self.roots, {}))
+
+    def test_host_tool_and_kit_drift(self):
+        tool = self.root / "compiler"
+        tool.write_text("fixture")
+        tools = {"compiler": str(tool)}
+        baseline = manifest.capture(self.roots, tools)
+        tool.write_text("modified")
+        with self.assertRaisesRegex(ValueError, "Toolchain drift"):
+            manifest.verify(baseline, self.roots, tools)
+        with patch.object(manifest, "git_identity", return_value={"head": "other"}):
+            with self.assertRaisesRegex(ValueError, "Toolchain drift"):
+                manifest.verify(baseline, self.roots, tools)

@@ -55,7 +55,10 @@ int plat_fs_kind(const char *path) {
 int plat_fs_links(const char *path) {
     struct stat info;
     if (!metadata(path, &info)) return 0;
-    if (info.st_nlink > INT_MAX) { failed(EOVERFLOW); return 0; }
+    // OpenOrbis nlink_t is 16-bit, Linux nlink_t is wider than int. Widen
+    // explicitly so both targets retain the overflow check without a tautology.
+    const uintmax_t links = (uintmax_t)info.st_nlink;
+    if (links > INT_MAX) { failed(EOVERFLOW); return 0; }
     return (int)info.st_nlink;
 }
 int plat_fs_mtime(const char *path, int64_t *out) {

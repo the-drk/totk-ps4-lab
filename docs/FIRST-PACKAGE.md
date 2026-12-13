@@ -6,9 +6,9 @@ evidence does not establish installability, display output or console correctnes
 
 ## Current state
 
-- Original probe and an eleven-suite diagnostic target exist; older revisions
-  linked/converted synthetic PS4 EBOOTs. Recent adapter and journal changes still
-  need a new SDK build against reviewed toolchain inputs.
+- Original probe and the current eleven-suite diagnostic now freshly link and
+  convert to EBOOT using the existing WSL SDK (2026-12-13). The complete adapter
+  archive also cross-builds. This is not console validation.
 - The diagnostic writes bounded progress to a distinct laboratory-only path,
   `/data/totk-ps4-lab/diagnostic.jsonl`, and sends records to stdout/debug output.
   Begin, suite entry/exit and summary now have checked `fsync` checkpoints.
@@ -19,9 +19,29 @@ evidence does not establish installability, display output or console correctnes
 - The journal never follows a final symlink, accepts regular files only, appends
   without truncation, and caps each file at 1 MiB. It does not rotate or overwrite
   old results; a full journal fails visibly and needs deliberate maintenance.
-- Existing kit modifications are preserved. SDK/sysroot and packaging-tool inputs
-  are not reproducibly pinned, and hosted SDK provisioning is not configured.
+- Existing kit modifications are preserved. A private selected-input manifest
+  fingerprints 5,924 toolchain files and verifies drift before/after readiness
+  builds. This is not complete SDK pinning or a hermetic build: host shared
+  libraries, compiler resources and packaging runtime dependencies remain outside
+  its coverage. Hosted SDK provisioning is not configured.
 - No package title ID, content ID, artwork or console test result is approved.
+  See [identity/screen proposal](PACKAGE-IDENTITY-PROPOSAL.md), including the
+  explicit headless-versus-visible-screen decision needed before packaging.
+
+## Existing-tool readiness build
+
+`tools/toolchain_manifest.py capture` creates a new private baseline only (never
+overwrites one). Review it before setting `TOTK_LAB_MANIFEST` and running
+`bash scripts/build-readiness.sh` in the provisioned Linux environment. The script
+verifies selected inputs before/after build, builds only the probe/diagnostic
+EBOOTs plus adapter archive, and writes hashes, provenance and selected linked
+safeguard/import checks. It does not source the kit's environment script, install
+anything, package or deploy. Keep the manifest and binary evidence private.
+
+The 2026-12-13 build is under `/root/totk-ps4-lab-build/readiness-20261213`.
+The selected-input manifest is `private/toolchain-20261213.json` (ignored), SHA-256
+`6fd8f3efd58c6b60da6d137286f5e724ec90726dec432b8fd72d156dd597034c`.
+Do not describe this local compatibility result as reproducible hosted evidence.
 
 ## Ordered gates
 
