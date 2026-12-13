@@ -1,0 +1,39 @@
+name: Isolated legacy reference recovery
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['tools/recover_legacy.py', '.github/workflows/legacy-reference.yml']
+permissions:
+  contents: read
+jobs:
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        optimization: [0, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch ps4-port
+      - run: python3 tools/recover_legacy.py --destination private/legacy-reference
+      - name: Compile only asset-free upstream reference tests
+        working-directory: private/legacy-reference
+        run: |
+          mkdir -p evidence
+          FLAGS='-std=c++20 -O${{ matrix.optimization }} -g -march=btver2 -mno-avx2 -mno-fma -fsanitize=address,undefined -fno-omit-frame-pointer -pthread'
+          clang++ $FLAGS -Iruntime/src/nvn tests/tiling_test.cpp runtime/src/nvn/nvn_tiling.cpp -o evidence/tiling
+          clang++ $FLAGS -Iruntime/src/nvn tests/astc_test.cpp runtime/src/nvn/nvn_astc.cpp -o evidence/astc
+          clang++ $FLAGS -DNX_GPU_PICK_STANDALONE -Iruntime/src/nvn tests/gpu_pick_test.cpp runtime/src/nvn/nvn_gpu_pick.cpp -o evidence/gpu-pick
+          ./evidence/tiling --selftest > evidence/tiling.log 2>&1
+          ./evidence/astc --selftest > evidence/astc.log 2>&1
+          ./evidence/gpu-pick > evidence/gpu-pick.log 2>&1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: legacy-reference-O${{ matrix.optimization }}
+          path: |
+            private/legacy-reference/recovery-evidence.json
+            private/legacy-reference/evidence/*.log
+          retention-days: 14

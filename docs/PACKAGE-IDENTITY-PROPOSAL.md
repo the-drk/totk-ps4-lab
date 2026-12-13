@@ -1,4 +1,8 @@
-# Diagnostic identity and screen proposal — NOT APPROVED
+# Diagnostic identity and screen specification
+
+The user delegated package naming on 2026-12-13. The selected laboratory name is
+**Recomp Platform Lab**, with the candidate IDs below. This does not authorize
+console deployment, assert ID uniqueness or approve unimplemented display code.
 
 This is a review proposal, not a package configuration. No title registration,
 uniqueness or console compatibility is claimed. No retail names, logos, assets,

@@ -5,7 +5,7 @@
     "ps4-port": {
       "url": "https://github.com/iHaiDeeZ/TOTK-PS4.git",
       "commit": "aa5ad9b01510f3e6cdf6f6c44408bc3a645727ac",
-      "role": "PS4 reference; blocked upstream dependency; not a complete buildable baseline"
+      "role": "PS4 reference; exact base recovered from public backup; full build and console behavior not independently validated"
     },
     "pc-recomp": {
       "url": "https://github.com/valentderah/totk-pc-recomp.git",
@@ -28,6 +28,13 @@
       "role": "Historical build-tree reference; not a substitute for the missing recompiler"
     }
   },
+  "recovered": [
+    {
+      "url": "https://github.com/BluetufieBugado/SuperMarioWonderRecomp.git",
+      "commit": "f44d1424442a80d35c0a04f30ec15a71efa55796",
+      "evidence": "Exact historical commit fetched and TOTK PS4 patch check/application succeeded on 2026-12-13; no game inputs"
+    }
+  ],
   "unavailable": [
     {
       "url": "https://github.com/BelmanteGu/SuperMarioWonderRecomp.git",

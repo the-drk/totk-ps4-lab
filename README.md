@@ -7,8 +7,10 @@ PS4 port. **Not a playable port, emulator, or game installer.** Nothing here boo
 
 Use **ps4-kit for the platform**, the **existing TOTK PS4 port as a hardware/reference
 baseline**, and evaluate the **available PC recomp as the game-code foundation**.
-The old PS4 port's required recompiler currently returns 404; do not pretend its
-patch alone is enough to reproduce it. See [the assessment](docs/ASSESSMENT.md),
+The old PS4 port's original recompiler URL returns 404, but an exact-commit public
+backup was recovered on 2026-12-13 and the TOTK patch applies cleanly. This isolated
+reference does not replace the validated PC-runtime track or establish game boot.
+See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT.md),
 [integration boundaries](docs/ARCHITECTURE.md), and [milestones](docs/ROADMAP.md).
 
 ## What works in this repository

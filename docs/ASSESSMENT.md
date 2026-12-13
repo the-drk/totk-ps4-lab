@@ -6,6 +6,12 @@ examined upstream documentation/build scripts and the local kit/toolchain. It is
 
 ## Findings and choice
 
+**2026-12-13 update:** an exact-commit public backup of the missing recompiler
+was recovered and the locked TOTK PS4 patch applies cleanly. The original URL
+still returns 404. See [recovery evidence and reuse policy](LEGACY-RECOVERY.md).
+Historical unavailability below is no longer a reason to exclude that reference;
+patch application alone does not prove a working build or performance improvement.
+
 | Candidate | Evidence examined | Assessment |
 |---|---|---|
 | iHaiDeeZ/TOTK-PS4 | README, BUILDING, GAPS, CREDITS, LICENSE, BASE, clone/seed/rebuild scripts | Most useful PS4-specific reference; author reports 2–10 FPS and stopped at v00.72. Required BelmanteGu recompiler is unavailable from its documented GitHub URL. |
