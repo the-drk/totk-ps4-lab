@@ -112,6 +112,23 @@ int main(void) {
     REQUIRE(!lab_vm16_reserve((uintptr_t)lab_vm16_base(plain), LAB_VM16_PAGE, 0));
     REQUIRE(*(volatile unsigned char *)lab_vm16_base(plain) == 42);
     REQUIRE(lab_vm16_free(plain));
+    // Sparse bitmap boundaries: partial words and 63/64, 127/128 transitions.
+    watched = lab_vm16_reserve(0, 130 * LAB_VM16_PAGE, 1);
+    REQUIRE(watched && lab_vm16_commit(watched, 0, 130 * LAB_VM16_PAGE));
+    base = lab_vm16_base(watched);
+    REQUIRE(!sigaction(SIGSEGV, &action, &old));
+    const size_t indices[] = {0, 63, 64, 127, 128, 129};
+    for (size_t i = 0; i < 6; ++i) *(volatile unsigned char *)(base + indices[i] * LAB_VM16_PAGE) = 1;
+    REQUIRE(lab_vm16_written(watched, 63 * LAB_VM16_PAGE, 66 * LAB_VM16_PAGE, pages, 8, 0) == 4);
+    REQUIRE(pages[0] == (uintptr_t)base + 63 * LAB_VM16_PAGE
+        && pages[3] == (uintptr_t)base + 128 * LAB_VM16_PAGE);
+    REQUIRE(lab_vm16_written(watched, 0, 130 * LAB_VM16_PAGE, pages, 2, 1) == 2);
+    REQUIRE(lab_vm16_written(watched, 0, 130 * LAB_VM16_PAGE, pages, 8, 1) == 4);
+    REQUIRE(pages[0] == (uintptr_t)base + 64 * LAB_VM16_PAGE
+        && pages[3] == (uintptr_t)base + 129 * LAB_VM16_PAGE);
+    REQUIRE(lab_vm16_written(watched, 0, 130 * LAB_VM16_PAGE, pages, 8, 0) == 0);
+    REQUIRE(!sigaction(SIGSEGV, &old, NULL) && lab_vm16_free(watched));
+    watched = NULL;
     puts("PASS explicit VM16: native pointers, commit/protect/decommit, zero recommit, reservation collision, sorted bounded reset, ordinary/atomic stores, concurrent first writers; reset requires quiescence");
     return 0;
 }

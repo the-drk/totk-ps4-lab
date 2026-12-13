@@ -78,7 +78,9 @@ archive/API coverage count. A new stack-growth candidate commits only the top
 64 KiB initially, expanding through a separately owned alternate-stack fault
 router in 64 KiB chunks. Both guards remain inaccessible. A real assembly stack
 probe plus recursive frame checks exercise growth without depending on ASan
-fake-stack placement. SDK EBOOT build passes; hosted growth validation pending.
+fake-stack placement. SDK EBOOT build passes; hosted growth ASan/UBSan matrix
+passed at `6b9b03f`, optimization 0/2/3, 20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49126840577 .
 Concurrent execution/free of one fiber is forbidden and excluded by the caller.
 TSan fiber annotation support and asynchronous interruption interactions remain
 open; do not enable the guest scheduler on this candidate.

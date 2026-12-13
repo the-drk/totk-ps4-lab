@@ -20,6 +20,9 @@ be made writable by the write-fault callback.
   write attempt, even for a same-value store, not a checksum difference.
 - Permission changes batch adjacent identical effective protections. Dirty
   reports are ascending and capacity-bounded; reset only rearms reported pages.
+- Dirty flags are packed in lock-free 64-bit words, skipping 64 clean native
+  pages per atomic load and locating set bits with trailing-zero scans. This
+  reduces metadata/clean-scan work; it is not a console performance measurement.
 - Reset and every mapping mutation require caller-enforced quiescence of all
   pointer users/handlers. Query-only reports may race writers. This explicit
   frame/epoch rendezvous avoids unsound global permission windows; it is **not**

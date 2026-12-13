@@ -6,14 +6,18 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-typedef struct { int permission; unsigned dirty; } Page;
+typedef struct { int permission; } Page;
 struct LabNativeVm16 {
     unsigned char *base;
     size_t bytes, count;
     int watch;
     Page *pages;
+    uint64_t *dirty;
 };
-_Static_assert(__atomic_always_lock_free(sizeof(unsigned), 0), "fault bitmap atomics");
+_Static_assert(__atomic_always_lock_free(sizeof(uint64_t), 0), "fault bitmap atomics");
+static int is_dirty(const LabNativeVm16 *vm, size_t index) {
+    return (__atomic_load_n(&vm->dirty[index / 64], __ATOMIC_ACQUIRE) >> (index % 64)) & 1;
+}
 static int range(const LabNativeVm16 *vm, size_t offset, size_t bytes) {
     return vm && bytes && !(offset % LAB_VM16_PAGE) && !(bytes % LAB_VM16_PAGE)
         && offset < vm->bytes && bytes <= vm->bytes - offset;
@@ -24,7 +28,7 @@ static int native_permission(int permission) {
 }
 static int effective(const LabNativeVm16 *vm, size_t index, int permission) {
     if (permission == LAB_VM16_RW && vm->watch
-        && !__atomic_load_n(&vm->pages[index].dirty, __ATOMIC_ACQUIRE)) return PROT_READ;
+        && !is_dirty(vm, index)) return PROT_READ;
     return native_permission(permission);
 }
 LabNativeVm16 *lab_vm16_reserve(uintptr_t exact, size_t bytes, int watch) {
@@ -37,6 +41,10 @@ LabNativeVm16 *lab_vm16_reserve(uintptr_t exact, size_t bytes, int watch) {
     vm->count = bytes / LAB_VM16_PAGE;
     vm->pages = calloc(vm->count, sizeof(*vm->pages));
     if (!vm->pages) { free(vm); return NULL; }
+    if (watch) {
+        vm->dirty = calloc((vm->count + 63) / 64, sizeof(*vm->dirty));
+        if (!vm->dirty) { free(vm->pages); free(vm); return NULL; }
+    }
     // A non-fixed hint never destroys a foreign mapping. Reject any relocation.
     // Unlike query-then-MAP_FIXED this remains collision-safe under races.
     size_t mapped = exact ? bytes : bytes + LAB_VM16_PAGE;
@@ -57,7 +65,7 @@ LabNativeVm16 *lab_vm16_reserve(uintptr_t exact, size_t bytes, int watch) {
     for (size_t i = 0; i < vm->count; ++i) vm->pages[i].permission = LAB_VM16_RESERVED;
     return vm;
 fail:
-    free(vm->pages); free(vm); return NULL;
+    free(vm->dirty); free(vm->pages); free(vm); return NULL;
 }
 void *lab_vm16_base(const LabNativeVm16 *vm) { return vm ? vm->base : NULL; }
 size_t lab_vm16_size(const LabNativeVm16 *vm) { return vm ? vm->bytes : 0; }
@@ -100,7 +108,7 @@ int lab_vm16_decommit(LabNativeVm16 *vm, size_t offset, size_t bytes) {
     size_t first = offset / LAB_VM16_PAGE, end = first + bytes / LAB_VM16_PAGE;
     for (size_t i = first; i < end; ++i) {
         vm->pages[i].permission = LAB_VM16_RESERVED;
-        __atomic_store_n(&vm->pages[i].dirty, 0, __ATOMIC_RELEASE);
+        if (vm->watch) __atomic_fetch_and(&vm->dirty[i / 64], ~(UINT64_C(1) << (i % 64)), __ATOMIC_RELEASE);
     }
     return 1;
 }
@@ -119,27 +127,36 @@ int lab_vm16_write_fault(LabNativeVm16 *vm, uintptr_t address, int is_write) {
     if (vm->pages[index].permission != LAB_VM16_RW) return 0;
     // Concurrent handlers may capture the same first-write fault. Each must
     // finish mprotect before retrying, even if another already set dirty.
-    __atomic_store_n(&vm->pages[index].dirty, 1, __ATOMIC_RELEASE);
+    __atomic_fetch_or(&vm->dirty[index / 64], UINT64_C(1) << (index % 64), __ATOMIC_RELEASE);
     return mprotect(vm->base + index * LAB_VM16_PAGE, LAB_VM16_PAGE, PROT_READ | PROT_WRITE) == 0;
 }
 uint64_t lab_vm16_written(LabNativeVm16 *vm, size_t offset, size_t bytes,
                          uintptr_t *pages, size_t max, int reset) {
     if (!range(vm, offset, bytes) || !vm->watch || (max && !pages)) return UINT64_MAX;
     size_t end = (offset + bytes) / LAB_VM16_PAGE, count = 0;
-    for (size_t i = offset / LAB_VM16_PAGE; i < end && count < max; ++i) {
-        if (!__atomic_load_n(&vm->pages[i].dirty, __ATOMIC_ACQUIRE)) continue;
+    for (size_t i = offset / LAB_VM16_PAGE; i < end && count < max;) {
+        // Skip 64 clean pages with one atomic load. Mask partial boundary words
+        // and enumerate only set bits; do not scan every guest unit per frame.
+        size_t word = i / 64;
+        uint64_t bits = __atomic_load_n(&vm->dirty[word], __ATOMIC_ACQUIRE);
+        bits &= UINT64_MAX << (i % 64);
+        size_t word_end = end - word * 64;
+        if (word_end < 64) bits &= (UINT64_C(1) << word_end) - 1;
+        if (!bits) { i = (word + 1) * 64; continue; }
+        i = word * 64 + (size_t)__builtin_ctzll(bits);
         pages[count++] = (uintptr_t)vm->base + i * LAB_VM16_PAGE;
         if (reset) {
             if (mprotect(vm->base + i * LAB_VM16_PAGE, LAB_VM16_PAGE,
                          vm->pages[i].permission == LAB_VM16_RW ? PROT_READ
                          : native_permission(vm->pages[i].permission))) abort();
-            __atomic_store_n(&vm->pages[i].dirty, 0, __ATOMIC_RELEASE);
+            __atomic_fetch_and(&vm->dirty[word], ~(UINT64_C(1) << (i % 64)), __ATOMIC_RELEASE);
         }
+        ++i;
     }
     return count;
 }
 int lab_vm16_free(LabNativeVm16 *vm) {
     if (!vm) return 1;
     if (munmap(vm->base, vm->bytes)) return 0;
-    free(vm->pages); free(vm); return 1;
+    free(vm->dirty); free(vm->pages); free(vm); return 1;
 }

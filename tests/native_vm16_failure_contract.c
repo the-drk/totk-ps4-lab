@@ -38,6 +38,8 @@ int main(void) {
     REQUIRE(!lab_vm16_reserve(0, LAB_VM16_PAGE, 0));
     fail_allocation = 2;
     REQUIRE(!lab_vm16_reserve(0, LAB_VM16_PAGE, 0));
+    fail_allocation = 3;
+    REQUIRE(!lab_vm16_reserve(0, LAB_VM16_PAGE, 1));
     fail_allocation = 0; fail_mapping = 1;
     REQUIRE(!lab_vm16_reserve(0, LAB_VM16_PAGE, 0));
     fail_mapping = 0;
