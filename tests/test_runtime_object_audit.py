@@ -9,6 +9,14 @@ SPEC.loader.exec_module(MODULE)
 
 
 class RuntimeAuditTests(unittest.TestCase):
+    def test_dispatch_resolution_gate(self):
+        unit = {"source": "dispatch.c", "adapter_satisfied": sorted(MODULE.DISPATCH_SERVICES)}
+        MODULE.check_dispatch_resolution([unit])
+        for missing in MODULE.DISPATCH_SERVICES:
+            with self.subTest(missing=missing), self.assertRaises(ValueError):
+                MODULE.check_dispatch_resolution([{**unit,
+                    "adapter_satisfied": sorted(MODULE.DISPATCH_SERVICES - {missing})}])
+
     def test_query_resolution_gate(self):
         unit = {"source": "fs_host.c", "adapter_satisfied": sorted(MODULE.QUERY_SERVICES)}
         MODULE.check_query_resolution([unit])

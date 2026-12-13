@@ -12,6 +12,7 @@ REQUIRED_OBJECTS = {"kernel.c", "ipc.c", "fs_host.c", "dispatch.c", "hostfn.c"}
 BLOCKED_HEADERS = {"memory.c": ["layout.h"], "loader.c": ["layout.h"], "romfs.c": ["romfs_config.h"]}
 QUERY_SERVICES = {"plat_fs_kind", "plat_fs_links", "plat_fs_list", "plat_fs_mtime",
                   "plat_fs_os_error", "plat_fs_space"}
+DISPATCH_SERVICES = {"plat_mem_alloc", "plat_mem_protect", "plat_commit_info"}
 
 
 def fingerprint(path):
@@ -26,6 +27,12 @@ def check_query_resolution(units):
     fs = next(unit for unit in units if unit["source"] == "fs_host.c")
     if not QUERY_SERVICES <= set(fs.get("adapter_satisfied", [])):
         raise ValueError("Real fs_host object no longer resolves every read-only query service")
+
+
+def check_dispatch_resolution(units):
+    dispatch = next(unit for unit in units if unit["source"] == "dispatch.c")
+    if not DISPATCH_SERVICES <= set(dispatch.get("adapter_satisfied", [])):
+        raise ValueError("Real dispatch object no longer resolves every native memory service")
 
 
 def undefined_symbols(text):
@@ -109,6 +116,7 @@ def main():
         units.append(item)
     check_compilation_gate(units)
     check_query_resolution(units)
+    check_dispatch_resolution(units)
     subprocess.run(["python3", str(args.reference / "tools/check_isa.py"),
                     "--objdump", "/usr/bin/objdump", *map(str, objects)], check=True)
     # A relocatable link resolves actual inter-object references while preserving

@@ -82,6 +82,10 @@ The later [read-only filesystem query backend](docs/FILESYSTEM-QUERIES.md)
 resolves six more real filesystem imports (49 required platform definitions),
 with hosted sanitizer/compiler matrices and descriptor-anchored enumeration.
 This does not implement save mutations or establish console filesystem support.
+The [executable pinned dispatcher slice](docs/RUNTIME-DISPATCH.md) exercises
+real indirect dispatch with original native allocation/protection adapters and
+synthetic functions. The baseline is 52 definitions; scheduler fixtures remain
+test-only, and this is not a full runtime or game boot.
 
 Optional reference checkouts, ignored by Git:
 
