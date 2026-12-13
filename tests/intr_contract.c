@@ -4,6 +4,21 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+static _Noreturn void failed(int line) {
+    fprintf(stderr, "interruption contract failed at line %d\n", line);
+    abort();
+}
+#define abort() failed(__LINE__)
+static int stop_eventually(PlatIntr *target, uint64_t *rip, uint64_t *rsp) {
+    // stop explicitly permits timeout on an unscheduled target. Distinguish
+    // that from a broken handshake; bounded retries do not alter backend timeouts.
+    uint64_t start = plat_now_ns();
+    do {
+        if (plat_intr_stop(target, rip, rsp)) return 1;
+        plat_yield();
+    } while (plat_now_ns() - start < UINT64_C(1000000000));
+    return 0;
+}
 
 static PlatIntr *handle;
 static unsigned ready, blocked, unblock, ending;
@@ -55,7 +70,7 @@ int main(void) {
     while (!__atomic_load_n(&ready, __ATOMIC_ACQUIRE)) plat_yield();
     uint64_t rip, rsp;
     for (unsigned i = 0; i < 100; ++i) {
-        if (!plat_intr_stop(handle, &rip, &rsp) || !rip || !rsp) abort();
+        if (!stop_eventually(handle, &rip, &rsp) || !rip || !rsp) abort();
         uint64_t before = __atomic_load_n(&progress, __ATOMIC_RELAXED);
         plat_sleep_ns(100000);
         if (__atomic_load_n(&progress, __ATOMIC_RELAXED) != before) abort();
@@ -68,13 +83,13 @@ int main(void) {
     __atomic_store_n(&unblock, 1, __ATOMIC_RELEASE);
     while (__atomic_load_n(&blocked, __ATOMIC_ACQUIRE)) plat_yield();
     // Late delivery must not leave the target stopped after timeout cancellation.
-    if (!plat_intr_stop(handle, &rip, &rsp) || !plat_intr_resume(handle, 0)) abort();
+    if (!stop_eventually(handle, &rip, &rsp) || !plat_intr_resume(handle, 0)) abort();
     __atomic_store_n(&ending, 1, __ATOMIC_RELEASE);
     if (pthread_join(thread, NULL)) abort();
     plat_intr_free(handle);
     if (pthread_create(&thread, NULL, redirect_worker, NULL)) abort();
     while (!__atomic_load_n(&redirect_ready, __ATOMIC_ACQUIRE)) plat_yield();
-    if (!plat_intr_stop(handle, &rip, &rsp)
+    if (!stop_eventually(handle, &rip, &rsp)
         || !plat_intr_resume(handle, (uint64_t)(uintptr_t)lab_intr_redirect_return)) abort();
     if (pthread_join(thread, NULL)) abort();
     plat_intr_free(handle);

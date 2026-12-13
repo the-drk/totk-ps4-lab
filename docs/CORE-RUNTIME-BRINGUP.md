@@ -116,3 +116,15 @@ passed at `e142699`, optimization 0/2/3 with 20 repetitions each:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49126289645 .
 Interruption, fibers and VM16 remain isolated candidates, not production kernel
 services. This document is a work ledger, not completion of the requested scope.
+
+## Latest validation caveat
+
+The batched-reset matrix at `e430947` passed O0/O2 but O3 aborted in the existing
+interruption contract without a stage diagnostic. All VM16, epoch, growth,
+guard, accounting and signal cases passed. The interruption contract had required
+every valid stop request to succeed, despite its documented timeout result when
+the target is not scheduled. Tests now use bounded one-second retry windows for
+eventual-stop assertions, retain the intentional blocked-signal timeout check and
+print failure line numbers. The backend's 10 ms timeout is unchanged. Scheduling
+is a plausible cause of that silent failure, not a proven diagnosis; further
+matrix/stress results must be retained rather than deleting the failed evidence.

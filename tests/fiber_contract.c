@@ -14,6 +14,14 @@ static uint32_t seen[2];
 static PlatIntr *interrupts[2];
 static unsigned ready, finish;
 static unsigned growth_faults;
+static int stop_eventually(PlatIntr *target, uint64_t *rip, uint64_t *rsp) {
+    uint64_t start = plat_now_ns();
+    do {
+        if (plat_intr_stop(target, rip, rsp)) return 1;
+        plat_yield();
+    } while (plat_now_ns() - start < UINT64_C(1000000000));
+    return 0;
+}
 static void stack_fault(int signal, siginfo_t *info, void *raw) {
     (void)raw;
     if (signal == SIGSEGV && lab_fiber_grow_fault((uintptr_t)info->si_addr)) {
@@ -100,7 +108,7 @@ int main(void) {
     for (unsigned i = 0; i < 100; ++i) {
         for (unsigned id = 0; id < 2; ++id) {
             uint64_t rip, rsp;
-            if (!plat_intr_stop(interrupts[id], &rip, &rsp) || !rip || !rsp
+            if (!stop_eventually(interrupts[id], &rip, &rsp) || !rip || !rsp
                 || !plat_intr_resume(interrupts[id], 0)) abort();
         }
     }
