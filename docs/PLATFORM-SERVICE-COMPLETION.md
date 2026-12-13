@@ -171,6 +171,10 @@ production archive and 57 tooling tests passed. No standalone mutation EBOOT
 target exists; no EBOOT execution is claimed. Symbol audit: 82/165 external
 APIs defined, 83 absent; the selected partial link still has 16 missing imports.
 
+Hosted follow-up at `65322ba` passed all five service contracts, 20 repetitions
+at O0/O2/O3 with ASan/UBSan (300 executions), including the new flush/sync/
+truncate checks and fsync failure/retry controls: run `49158084156`.
+
 ## Native consumer failure-control follow-up (historical compile-only checkpoint)
 
 Added VM-boundary image-construction fault injection for reservation failure,
