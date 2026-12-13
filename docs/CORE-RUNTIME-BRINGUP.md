@@ -139,3 +139,11 @@ redirect payload. A competing controller is tested while a target is stopped.
 This rejects unsupported ownership instead of allowing racing resume writers.
 SDK builds pass; hosted validation pending. Process signal restoration remains
 open because pending cancelled signals must not be released to SIG_DFL.
+
+The combined fiber contract now shares an explicit fault router between current
+fiber growth and VM16 first-write tracking. A migrating fiber updates two native
+watched pages while native-owner interruption proceeds; after join the values
+and exactly two first-write faults are checked. It does not perform reset during
+live migration or redirect a suspended assembly switch. SDK EBOOT build passes;
+hosted combined validation pending. Accounting additionally churns 64 exiting
+targets against two observers to stress lifetime-gated clock retirement.

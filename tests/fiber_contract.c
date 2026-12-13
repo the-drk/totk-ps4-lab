@@ -1,8 +1,13 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include "platform.h"
 #include "fiber_fault.h"
+#include "native_vm16.h"
 #include <pthread.h>
 #include <signal.h>
 #include <string.h>
+#include <ucontext.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -14,6 +19,8 @@ static uint32_t seen[2];
 static PlatIntr *interrupts[2];
 static unsigned ready, finish;
 static unsigned growth_faults;
+static LabNativeVm16 *guest;
+static unsigned guest_faults;
 static int stop_eventually(PlatIntr *target, uint64_t *rip, uint64_t *rsp) {
     uint64_t start = plat_now_ns();
     do {
@@ -23,7 +30,16 @@ static int stop_eventually(PlatIntr *target, uint64_t *rip, uint64_t *rsp) {
     return 0;
 }
 static void stack_fault(int signal, siginfo_t *info, void *raw) {
-    (void)raw;
+    ucontext_t *context = raw;
+#if defined(__ORBIS__)
+    int write = (context->uc_mcontext.mc_err & 2) != 0;
+#else
+    int write = (context->uc_mcontext.gregs[REG_ERR] & 2) != 0;
+#endif
+    if (signal == SIGSEGV && lab_vm16_write_fault(guest, (uintptr_t)info->si_addr, write)) {
+        __atomic_add_fetch(&guest_faults, 1, __ATOMIC_RELAXED);
+        return;
+    }
     if (signal == SIGSEGV && lab_fiber_grow_fault((uintptr_t)info->si_addr)) {
         __atomic_add_fetch(&growth_faults, 1, __ATOMIC_RELAXED);
         return;
@@ -57,6 +73,9 @@ static void body(void *arg) {
     for (;;) {
         unsigned turn = __atomic_load_n(&turns, __ATOMIC_RELAXED);
         seen[turn & 1] = plat_thread_id();
+        volatile uint64_t *slot = (volatile uint64_t *)((unsigned char *)lab_vm16_base(guest)
+            + (turn & 1) * LAB_VM16_PAGE);
+        ++*slot;
         if (stack_value != UINT64_C(0x123456789abcdef0)
             || (plat_fp_get() & PLAT_FP_RC_MASK) != 0x6000u
             || (x87_get() & 0x0c00u) != 0x0c00u) abort();
@@ -94,6 +113,8 @@ static void *worker(void *raw) {
     return NULL;
 }
 int main(void) {
+    guest = lab_vm16_reserve(0, 2 * LAB_VM16_PAGE, 1);
+    if (!guest || !lab_vm16_commit(guest, 0, 2 * LAB_VM16_PAGE)) abort();
     struct sigaction action, old;
     memset(&action, 0, sizeof(action));
     action.sa_sigaction = stack_fault;
@@ -115,6 +136,12 @@ int main(void) {
     __atomic_store_n(&finish, 1, __ATOMIC_RELEASE);
     for (unsigned i = 0; i < 2; ++i) if (pthread_join(threads[i], NULL)) abort();
     for (unsigned i = 0; i < 2; ++i) plat_intr_free(interrupts[i]);
+    uintptr_t pages[2];
+    if (lab_vm16_written(guest, 0, 2 * LAB_VM16_PAGE, pages, 2, 1) != 2) abort();
+    for (unsigned i = 0; i < 2; ++i)
+        if (*(uint64_t *)((unsigned char *)lab_vm16_base(guest) + i * LAB_VM16_PAGE) != 1000) abort();
+    if (guest_faults != 2 || !lab_vm16_free(guest)) abort();
+    guest = NULL;
     if (turns != 2000 || !seen[0] || !seen[1] || seen[0] == seen[1]) abort();
     plat_fiber_free(fiber);
     if (!growth_faults || sigaction(SIGSEGV, &old, NULL)) abort();

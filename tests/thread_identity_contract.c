@@ -13,6 +13,25 @@ enum { COUNT = 8 };
 static uint32_t ids[COUNT];
 static uint64_t cpu_before[COUNT], cpu_after[COUNT];
 static unsigned ready, release;
+static uint32_t churn_id;
+static unsigned churn_ready, churn_exit, observer_done;
+static void *short_lived(void *unused) {
+    (void)unused;
+    __atomic_store_n(&churn_id, plat_thread_id(), __ATOMIC_RELEASE);
+    __atomic_store_n(&churn_ready, 1, __ATOMIC_RELEASE);
+    while (!__atomic_load_n(&churn_exit, __ATOMIC_ACQUIRE)) plat_yield();
+    return NULL;
+}
+static void *observer(void *unused) {
+    (void)unused;
+    while (!__atomic_load_n(&observer_done, __ATOMIC_ACQUIRE)) {
+        uint32_t id = __atomic_load_n(&churn_id, __ATOMIC_ACQUIRE);
+        (void)plat_thread_cpu_ns(id);
+        (void)plat_thread_cycles(id);
+        plat_thread_cycles_forget(id);
+    }
+    return NULL;
+}
 static void *worker(void *raw) {
     size_t index = (size_t)raw;
     uint32_t id = plat_thread_id();
@@ -58,6 +77,24 @@ int main(void) {
     }
     REQUIRE(plat_thread_id() == main_id);
     REQUIRE(plat_thread_cycles(main_id) >= observed);
-    puts("PASS native identity/yield/accounting: eight live unique IDs, 80000 stable queries, native CPU-clock oracle, cross-thread queries and exit retirement");
+    // Query clocks while targets repeatedly exit. A post-join lookup must be
+    // retired even if an observer was reading across the destructor boundary.
+    pthread_t readers[2];
+    for (unsigned i = 0; i < 2; ++i) REQUIRE(!pthread_create(&readers[i], NULL, observer, NULL));
+    for (unsigned round = 0; round < 64; ++round) {
+        __atomic_store_n(&churn_ready, 0, __ATOMIC_RELEASE);
+        __atomic_store_n(&churn_exit, 0, __ATOMIC_RELEASE);
+        pthread_t target;
+        REQUIRE(!pthread_create(&target, NULL, short_lived, NULL));
+        while (!__atomic_load_n(&churn_ready, __ATOMIC_ACQUIRE)) plat_yield();
+        uint32_t id = __atomic_load_n(&churn_id, __ATOMIC_ACQUIRE);
+        REQUIRE(plat_thread_cpu_ns(id));
+        __atomic_store_n(&churn_exit, 1, __ATOMIC_RELEASE);
+        REQUIRE(!pthread_join(target, NULL));
+        REQUIRE(!plat_thread_cpu_ns(id));
+    }
+    __atomic_store_n(&observer_done, 1, __ATOMIC_RELEASE);
+    for (unsigned i = 0; i < 2; ++i) REQUIRE(!pthread_join(readers[i], NULL));
+    puts("PASS native identity/yield/accounting: eight live unique IDs, 80000 stable queries, native CPU-clock oracle, cross-thread queries, 64 exit races with two observers and retirement");
     return 0;
 }

@@ -13,8 +13,9 @@ queries, yielding and (on Linux) equality with the native syscall. Actions runs
 it under ASan/UBSan and ThreadSanitizer. Local compilation passed for hosted
 Jaguar and the real PS4 adapter archive; console execution remains unverified.
 The runtime object audit now requires the real kernel object to resolve both
-imports. CPU accounting, fibers and asynchronous interruption remain missing;
-native IDs and yield alone do not implement the guest scheduler.
+imports. CPU accounting now has a native implementation below; fibers and
+asynchronous interruption remain isolated candidates. Native IDs and yield alone
+do not implement the guest scheduler.
 
 CPU accounting now registers a native pthread CPU clock on first identity query.
 Cross-thread reads hold a lifetime gate; a pthread-key destructor removes the
@@ -24,6 +25,10 @@ as the Linux contract does, and retains no observer-owned handles. The contract
 checks a native self-clock oracle, busy-thread progress, cross-thread queries,
 unknown IDs and retirement after join. SDK compilation, executable linking and
 EBOOT conversion passed; **PS4 clock behavior is not hardware-verified**.
+The contract additionally churns 64 targets while two observers repeatedly read
+clocks and forget observer state across thread-exit destructor boundaries. Each
+post-join lookup must be retired. This stresses registry lifetime, not native
+PS4 clock-ID behavior or CPU-time-versus-wall-time equivalence.
 
 The expanded dispatcher workflow at `6be5f32` failed its exact-coverage evidence
 step after executable tests passed: the checker still expected the old ten-case
