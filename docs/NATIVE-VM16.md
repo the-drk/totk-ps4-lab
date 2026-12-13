@@ -75,7 +75,16 @@ No signal-handler locks are involved. Coordinator must hold no lease, and users
 must not wait on it while leased; violating that rule deadlocks. The helper is
 optional and not automatically applied to unrelated native threads. A four-writer
 contract checks ordinary-data publication and exact dirty reporting across 200
-reset epochs. SDK EBOOT builds pass; hosted epoch validation pending.
+reset epochs. SDK EBOOT builds pass; hosted epoch matrix passed at `1aeb3e6`,
+ASan/UBSan optimization 0/2/3, 20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49127495739 .
+
+`native_vm16_bench` records synthetic clean-scan, first-write, dirty-report,
+already-dirty-store and reset costs for 4 MiB/64 MiB regions at sparse/dense dirty
+fractions. Anonymous backing is pre-touched before timing. The separate hosted
+workflow uses optimized unsanitized Jaguar-targeted binaries, bounded repetitions
+and captures CPU/kernel/compiler/commit/binary hash alongside raw JSONL. Numbers
+are diagnostic observations, not cross-host comparisons or PS4/FPS predictions.
 
 Still required: hosted validation of expanded controls, measured dirty-scan/reset overhead, native
 address reservation/backing verification, signal router integration and explicit

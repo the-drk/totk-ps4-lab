@@ -128,6 +128,13 @@ size_t lab_fiber_committed_bytes(void) {
     PlatFiber *self = get_current();
     return self && !self->root ? self->committed_bytes : 0;
 }
+int lab_fiber_stack_bounds(uintptr_t *bottom, uintptr_t *top) {
+    PlatFiber *self = get_current();
+    if (!self || self->root || !bottom || !top) return 0;
+    *bottom = (uintptr_t)self->bottom;
+    *top = *bottom + self->stack_bytes;
+    return 1;
+}
 void plat_fiber_switch(PlatFiber *to) {
     PlatFiber *from = get_current();
     if (!from || !to || from == to) abort();

@@ -1,0 +1,38 @@
+name: Native VM synthetic costs
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/experimental/native_vm16.*', 'tests/native_vm16_bench.c', '.github/workflows/native-vm-cost.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic-costs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch pc-recomp
+      - run: python3 tools/check_host_cpu.py
+      - name: Build optimized unsanitized synthetic probe
+        run: |
+          cmake -S . -B build/cost -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS='-O2 -g'
+          cmake --build build/cost --target native_vm16_bench --parallel 2
+      - name: Record environment and bounded repetitions
+        run: |
+          mkdir -p build/cost/evidence
+          git rev-parse HEAD > build/cost/evidence/commit.txt
+          uname -a > build/cost/evidence/kernel.txt
+          lscpu > build/cost/evidence/cpu.txt
+          clang --version > build/cost/evidence/compiler.txt
+          sha256sum build/cost/native_vm16_bench > build/cost/evidence/binary.sha256
+          for n in 1 2 3 4 5; do
+            timeout 30s build/cost/native_vm16_bench >> build/cost/evidence/samples.jsonl
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-vm-synthetic-costs
+          path: build/cost/evidence/
+          retention-days: 30

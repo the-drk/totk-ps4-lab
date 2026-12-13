@@ -8,4 +8,5 @@
 int lab_fiber_grow_fault(uintptr_t address);
 // Diagnostic snapshot: calling fiber's currently accessible stack bytes.
 size_t lab_fiber_committed_bytes(void);
+int lab_fiber_stack_bounds(uintptr_t *bottom, uintptr_t *top);
 #endif
