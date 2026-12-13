@@ -7,6 +7,7 @@
     "plat_event_init", "plat_event_reset", "plat_event_set", "plat_event_wait", "plat_event_wait_ns",
     "plat_file_open", "plat_file_close", "plat_file_pread",
     "plat_file_exists", "plat_dir_exists", "plat_file_size", "plat_file_id", "plat_file_read",
+    "plat_fs_kind", "plat_fs_links", "plat_fs_list", "plat_fs_mtime", "plat_fs_os_error", "plat_fs_space",
     "plat_mutex_init", "plat_mutex_lock", "plat_mutex_lock_shared", "plat_mutex_trylock",
     "plat_mutex_trylock_shared", "plat_mutex_unlock", "plat_mutex_unlock_shared",
     "plat_rmutex_lock", "plat_rmutex_trylock", "plat_rmutex_unlock",
