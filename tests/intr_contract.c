@@ -78,6 +78,25 @@ int main(void) {
         || !plat_intr_resume(handle, (uint64_t)(uintptr_t)lab_intr_redirect_return)) abort();
     if (pthread_join(thread, NULL)) abort();
     plat_intr_free(handle);
+    // Self-release restores exactly the prior alternate stack, including an
+    // existing application's stack, and allows registration again.
+    stack_t previous, current;
+    unsigned char *prior_memory = malloc(64 * 1024);
+    if (!prior_memory) abort();
+    stack_t prior = {.ss_sp = prior_memory, .ss_size = 64 * 1024, .ss_flags = 0};
+    if (sigaltstack(&prior, &previous)) abort();
+    PlatIntr *own = plat_intr_self();
+    if (!own || sigaltstack(NULL, &current) || current.ss_sp == prior.ss_sp
+        || current.ss_size < 64 * 1024 || (current.ss_flags & SS_DISABLE)) abort();
+    if (plat_intr_stop(own, &rip, &rsp)) abort();
+    plat_intr_free(own);
+    if (sigaltstack(NULL, &current) || current.ss_sp != prior.ss_sp
+        || current.ss_size != prior.ss_size || current.ss_flags != prior.ss_flags) abort();
+    own = plat_intr_self();
+    if (!own) abort();
+    plat_intr_free(own);
+    if (sigaltstack(&previous, NULL)) abort();
+    free(prior_memory);
     puts("PASS experimental interruption: 100 stable stops/resumes, foreign-signal refusal, duplicate-operation rejection, blocked-signal timeout, late delivery and controlled RIP redirection");
     return 0;
 }

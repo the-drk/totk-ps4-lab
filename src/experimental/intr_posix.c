@@ -10,12 +10,39 @@
 #include <string.h>
 #include <ucontext.h>
 #include <stddef.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 enum { IDLE, REQUEST, CAPTURING, STOPPED, GO };
-struct PlatIntr { pthread_t thread; int state; uint64_t rip, rsp, target; };
+struct PlatIntr {
+    pthread_t thread;
+    int state, alive;
+    uint64_t rip, rsp, target;
+    stack_t old_stack;
+    void *mapping;
+    size_t mapped_bytes;
+};
 static _Thread_local PlatIntr *mine;
 static pthread_mutex_t install_gate = PTHREAD_MUTEX_INITIALIZER;
 static int installed;
+static pthread_once_t key_once = PTHREAD_ONCE_INIT;
+static pthread_key_t owner_key;
+static void detach_owner(void *raw) {
+    PlatIntr *self = raw;
+    if (!self) return;
+    if (__atomic_load_n(&self->state, __ATOMIC_ACQUIRE) != IDLE) abort();
+    // Only the owning native thread can restore its alternate stack. Clear the
+    // handler's TLS pointer before releasing storage; a late cancelled signal
+    // then has no handle to dereference. The process disposition remains owned.
+    mine = NULL;
+    if (sigaltstack(&self->old_stack, NULL)) abort();
+    if (munmap(self->mapping, self->mapped_bytes)) abort();
+    self->mapping = NULL;
+    __atomic_store_n(&self->alive, 0, __ATOMIC_RELEASE);
+}
+static void make_key(void) {
+    if (pthread_key_create(&owner_key, detach_owner)) abort();
+}
 _Static_assert(__atomic_always_lock_free(sizeof(int), 0), "handler atomics must be lock-free");
 #if defined(__ORBIS__)
 _Static_assert(offsetof(ucontext_t, uc_mcontext) == 0x40, "PS4 signal overlay");
@@ -52,6 +79,7 @@ static void handler(int signal, siginfo_t *info, void *raw) {
 }
 PlatIntr *plat_intr_self(void) {
     if (mine) return NULL;
+    if (pthread_once(&key_once, make_key)) abort();
     if (pthread_mutex_lock(&install_gate)) abort();
     if (!installed) {
         struct sigaction old, action;
@@ -66,20 +94,47 @@ PlatIntr *plat_intr_self(void) {
     if (!installed) return NULL;
     PlatIntr *self = calloc(1, sizeof(*self));
     if (!self) return NULL;
+    long native = sysconf(_SC_PAGESIZE);
+    if (native <= 0) { free(self); return NULL; }
+    size_t page = (size_t)native;
+    if (page < 16384) page = 16384;
+    const size_t stack_bytes = 64 * 1024;
+    if ((page & (page - 1)) || page > stack_bytes) { free(self); return NULL; }
+    self->mapped_bytes = stack_bytes + 2 * page;
+    self->mapping = mmap(NULL, self->mapped_bytes, PROT_NONE,
+        MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (self->mapping == MAP_FAILED) { free(self); return NULL; }
+    stack_t alternate = {.ss_sp = (unsigned char *)self->mapping + page,
+        .ss_size = stack_bytes, .ss_flags = 0};
+    if (mprotect(alternate.ss_sp, stack_bytes, PROT_READ | PROT_WRITE)
+        || sigaltstack(&alternate, &self->old_stack)) {
+        if (munmap(self->mapping, self->mapped_bytes)) abort();
+        free(self); return NULL;
+    }
+    if (pthread_setspecific(owner_key, self)) {
+        if (sigaltstack(&self->old_stack, NULL)
+            || munmap(self->mapping, self->mapped_bytes)) abort();
+        free(self); return NULL;
+    }
     self->thread = pthread_self();
+    self->alive = 1;
     mine = self;
     return self;
 }
 void plat_intr_free(PlatIntr *self) {
     if (!self) return;
-    // Caller must exclude stop/resume and either own this thread or have joined
-    // it. Timeout alone never authorizes destruction of a running target.
+    // Caller must exclude stop/resume. External release is valid only after
+    // joining: pthread exit detaches TLS and restores/releases the owned stack.
     if (__atomic_load_n(&self->state, __ATOMIC_ACQUIRE) != IDLE) abort();
-    if (mine == self) mine = NULL;
+    if (mine == self) {
+        if (pthread_setspecific(owner_key, NULL)) abort();
+        detach_owner(self);
+    } else if (__atomic_load_n(&self->alive, __ATOMIC_ACQUIRE)) abort();
     free(self);
 }
 int plat_intr_stop(PlatIntr *self, uint64_t *rip, uint64_t *rsp) {
-    if (!self || !rip || !rsp || pthread_equal(self->thread, pthread_self())) return 0;
+    if (!self || !rip || !rsp || !__atomic_load_n(&self->alive, __ATOMIC_ACQUIRE)
+        || pthread_equal(self->thread, pthread_self())) return 0;
     int expected = IDLE;
     if (!__atomic_compare_exchange_n(&self->state, &expected, REQUEST, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
     if (pthread_kill(self->thread, SIGUSR2)) {

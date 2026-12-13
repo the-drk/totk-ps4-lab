@@ -48,13 +48,19 @@ labeled console-verified without execution on PS4. No deployment is authorized.
   established by the old silent failure; new probes retain both measurements.
 - Fiber ABI fixture now explicitly seeds/checks RBX, RBP and R12-R15 over real
   suspension and migration, with independent x87 rounding-control checks in the
-  fiber and both native threads. SDK EBOOT build passes; hosted matrix pending.
+  fiber and both native threads. SDK EBOOT build passes; hosted ASan/UBSan
+  optimization 0/2/3 matrix passed at `c6a1066`, 20 repetitions each:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49124412768 .
 
-The signal handshake currently uses the thread's existing alternate stack when
-one is installed, otherwise its native stack. It does not own/install an alternate
-stack per handle, restore its process-wide handler, support multiple controllers,
-or safely free a running target externally. These are explicit integration gaps,
-not a complete asynchronous interruption implementation.
+The signal handshake now installs a guarded 64 KiB alternate stack per handle,
+saves the previous stack and restores it on owning-thread release or thread exit
+using a pthread-key destructor. External free refuses a still-attached target;
+callers must join before external release and exclude stop/resume during teardown.
+Self-release/re-registration and restoration of an existing stack are tested.
+SDK EBOOT build passes; hosted validation of this lifecycle addition is pending.
+It still retains its process-wide handler, does not support multiple controllers,
+and requires caller-coordinated target lifetime. These are explicit integration
+gaps, not a complete asynchronous interruption implementation.
 
 The fiber candidate stays in `src/experimental/`, out of the production adapter
 archive/API coverage count. Stacks currently become RW at allocation, not as they
