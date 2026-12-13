@@ -9,6 +9,10 @@ SPEC.loader.exec_module(MODULE)
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_query_profile_is_exact(self):
+        self.assertEqual(MODULE.QUERY_TESTS, {"upstream_fs_query_contract",
+            "upstream_fs_query_failure_contract", "upstream_fs_directory_contract"})
+
     def parse(self, xml, required=("one",)):
         with tempfile.TemporaryDirectory() as raw:
             path = Path(raw) / "tests.xml"

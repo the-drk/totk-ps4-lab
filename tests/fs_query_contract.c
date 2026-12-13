@@ -43,6 +43,11 @@ static int stop(const char *name, int kind, uint64_t size, void *raw) {
     ++*(int *)raw;
     return 0;
 }
+static int callback_failure(const char *name, int kind, uint64_t size, void *raw) {
+    (void)name; (void)kind; (void)size; (void)raw;
+    if (plat_fs_kind(NULL) != PLAT_FS_MISSING || plat_fs_os_error() != EINVAL) abort();
+    return 0;
+}
 static void *worker(void *raw) {
     uintptr_t mode = (uintptr_t)raw;
     for (unsigned i = 0; i < 500; ++i) {
@@ -94,6 +99,7 @@ int main(void) {
     int calls = 0;
     REQUIRE(plat_fs_list(root, stop, &calls) == PLAT_FS_OK && calls == 1);
     REQUIRE(plat_fs_list(paths[1], count, &calls) == PLAT_FS_OK && calls == 1);
+    REQUIRE(plat_fs_list(root, callback_failure, NULL) == PLAT_FS_OK && plat_fs_os_error() == EINVAL);
     char alternate[256];
     for (size_t i = 0; i <= strlen(file); ++i) alternate[i] = file[i] == '/' ? '\\' : file[i];
     REQUIRE(plat_fs_kind(alternate) == PLAT_FS_FILE);

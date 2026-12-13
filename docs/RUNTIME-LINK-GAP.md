@@ -34,6 +34,10 @@ remain undefined. Nothing from this audit is run or packaged.
 - Host filesystem runtime code includes writable/save transaction operations,
   directory operations, error reporting, time and disk-space services. The eight
   read-only file APIs do not make that runtime filesystem complete.
+  The later query backend now resolves six real imports: kind, link count,
+  enumeration, mtime, volume space and thread-local OS error. The audit enforces
+  these resolutions; writable operations remain missing. See
+  [filesystem queries](FILESYSTEM-QUERIES.md) for deliberate strict semantics.
 - Dispatch needs allocation, protection and commit statistics. Checked-copy guest
   memory does not supply the runtime's direct-address allocation contract.
 - Host-function registration still depends on loader and kernel services even

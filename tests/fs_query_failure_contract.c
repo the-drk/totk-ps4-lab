@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 static int fault, retries, opened, closed;
@@ -31,12 +32,12 @@ int __real_closedir(DIR *);
 int __wrap_closedir(DIR *d) {
     ++closed;
     int rc = __real_closedir(d);
-    if (fault == 4) { errno = EIO; return -1; }
+    if (fault == 4 || fault == 18) { errno = EIO; return -1; }
     return rc;
 }
 struct dirent *__real_readdir(DIR *);
 struct dirent *__wrap_readdir(DIR *d) {
-    if (fault == 5) { errno = EIO; return NULL; }
+    if (fault == 5 || fault == 18) { errno = fault == 18 ? EACCES : EIO; return NULL; }
     if (fault == 6 && !retries++) { errno = EINTR; return NULL; }
     return __real_readdir(d);
 }
@@ -75,6 +76,12 @@ static int count(const char *name, int kind, uint64_t size, void *raw) {
 int main(int argc, char **argv) {
     REQUIRE(argc == 2); // workflow supplies a controlled directory containing a file
     const char *path = argv[1];
+    // Native open failures expose leaks even if wrapper accounting were wrong.
+    // Limit only this test process; never change the runner's global limits.
+    struct rlimit limit;
+    REQUIRE(!getrlimit(RLIMIT_NOFILE, &limit));
+    if (limit.rlim_cur > 64) limit.rlim_cur = 64;
+    REQUIRE(!setrlimit(RLIMIT_NOFILE, &limit));
     const int errors[] = {0, EACCES, 0, EMFILE, EIO, EIO, 0, ENOENT, 0};
     for (fault = 1; fault <= 8; ++fault) {
         retries = 0;
@@ -104,6 +111,17 @@ int main(int argc, char **argv) {
         && plat_fs_os_error() == EOVERFLOW && opened == closed);
     fault = 17;
     REQUIRE(!plat_fs_links(path) && plat_fs_os_error() == EOVERFLOW);
+    fault = 18;
+    REQUIRE(plat_fs_list(path, count, &calls) == PLAT_FS_ERROR
+        && plat_fs_os_error() == EACCES && opened == closed); // primary error wins over close failure
+    for (unsigned iteration = 0; iteration < 2000; ++iteration) {
+        fault = iteration % 3 == 0 ? 3 : iteration % 3 == 1 ? 5 : 0;
+        calls = 0;
+        int result = plat_fs_list(path, count, &calls);
+        if (!fault) REQUIRE(result == PLAT_FS_OK && calls > 0);
+        else REQUIRE(result == PLAT_FS_ERROR && !calls);
+        REQUIRE(opened == closed);
+    }
     puts("PASS filesystem query native faults, EINTR retries, output preservation, overflow and descriptor balance");
     return 0;
 }

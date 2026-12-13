@@ -78,6 +78,10 @@ locks and hosted compiler/optimization stress are documented in
 [asynchronous I/O and locks](docs/ASYNC-IO-AND-LOCKS.md). The real pinned runtime's
 [object/link gap](docs/RUNTIME-LINK-GAP.md) is now audited in Actions without
 fabricating missing generated headers or unsupported platform services.
+The later [read-only filesystem query backend](docs/FILESYSTEM-QUERIES.md)
+resolves six more real filesystem imports (49 required platform definitions),
+with hosted sanitizer/compiler matrices and descriptor-anchored enumeration.
+This does not implement save mutations or establish console filesystem support.
 
 Optional reference checkouts, ignored by Git:
 
