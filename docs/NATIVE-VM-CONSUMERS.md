@@ -62,3 +62,20 @@ port or console performance is established by this map.
   This is not `rt_dispatch_reroute` integration: that pinned function still uses
   4 KiB protect calls and lacks a reader rendezvous. Production slot offsets,
   failure handling after an unsuccessful reseal and plugin lifecycle remain gates.
+
+### Dispatch epoch verification at `fd1750e`
+
+Hosted O0/O2/O3 ASan/UBSan passed thirteen contracts × twenty repetitions
+(780 executions), including the new complete-call dispatch consumer and expanded
+hardware fault controls:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49147725128 .
+All three downloaded evidence reports were checked for exact revision and
+13-contract coverage. Local hosted compile and SDK EBOOT/segment gates passed;
+Jaguar objects were not executed on the incapable local CPU or on a console.
+
+At the same revision, core lifecycle/epoch TSan, the real pinned dispatcher
+matrix, broad bring-up, filesystem queries, bounded IO stress, journal durability
+and asset-free checks all passed. The new dispatch consumer itself ran under
+ASan/UBSan, **not TSan**; the existing epoch primitive's TSan result does not
+extend automatically to this consumer. The held-call scheduling probe is a
+bounded test, not a formal proof of every coordinator interleaving.

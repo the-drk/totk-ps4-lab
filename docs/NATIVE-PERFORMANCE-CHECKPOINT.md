@@ -64,6 +64,14 @@ Added a hardened informational whole-runtime Jaguar compile census; did not
 import permissive memory widening, older fiber stacks, or console stubs.
 Local tooling coverage is now 57 tests; this is not new console evidence.
 
+Follow-up `fd1750e` added synthetic native-page dispatch patch transactions with
+full-call reader leases and a sealed-neighbor hardware fault control. O0/O2/O3
+ASan/UBSan passed thirteen contracts × twenty repetitions (780 executions):
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49147725128 .
+SDK EBOOT/segment gates passed for the dispatch contract. All eight triggered
+hosted workflows passed at that revision. This remains an isolated consumer
+contract, not an integration of pinned `rt_dispatch_reroute` or console evidence.
+
 ## Remaining gates
 
 1. Integrate an explicit native-aware consumer fork: loader/layout, guest memory,
