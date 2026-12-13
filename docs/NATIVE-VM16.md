@@ -144,7 +144,9 @@ within each native page and completely cover every touched native page. It
 rejects holes rather than silently making them accessible. Tests exhaust all 81
 permission assignments to four adjacent 4 KiB spans, plus range/overflow cases.
 It changes no mappings, guest addresses or generated layouts. SDK EBOOT/segment
-checks pass; hosted validation pending. The core set now has eleven contracts.
+checks pass; the eleven-contract hosted O0/O2/O3 ASan/UBSan matrix passed at
+`6081dac`, 20 repetitions:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49130209182 .
 The planner contract also compares 5,000 deterministic layouts with an independent
 1 KiB occupancy oracle. These synthetic spans do not establish actual module
 layout compatibility.
@@ -166,6 +168,9 @@ invalidations **before** resetting each source report, checking exactly twelve
 conservative cache-unit invalidations without omissions or duplicate delivery.
 This demonstrates the transaction ordering in an isolated consumer, not renderer
 integration or GPU synchronization.
+The bounded transaction passed in the twelve-contract O0/O2/O3 ASan/UBSan matrix,
+20 repetitions, at `1cf700c`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49130923088 .
 
 Still required: native address reservation/backing verification, production
 signal router integration and explicit

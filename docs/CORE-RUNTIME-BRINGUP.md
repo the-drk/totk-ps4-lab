@@ -167,3 +167,9 @@ https://github.com/the-drk/totk-ps4-lab/actions/runs/49130505300 .
 The separate race/lifecycle evidence recorder also passed with exact coverage,
 clean pinned/source revisions and input/binary hashes:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49130505204 .
+
+Final mixed mapping/byte-range IO preparation model and bounded cache-invalidation
+transaction passed at `d284a19`, exact twelve-contract O0/O2/O3 ASan/UBSan,
+20 repetitions each (720 passing executions):
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49131052065 .
+See `NATIVE-PERFORMANCE-CHECKPOINT.md` for interval outcome and remaining gates.

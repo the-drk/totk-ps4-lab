@@ -7,7 +7,8 @@ enum { LAB_VM16_PAGE = 16384 };
 enum { LAB_VM16_RESERVED = -1, LAB_VM16_NONE, LAB_VM16_READ, LAB_VM16_RW };
 typedef struct LabNativeVm16 LabNativeVm16;
 // exact == 0 chooses an aligned address anywhere; nonzero is never replaced.
-// All sizes/offsets are whole 16 KiB pages. No implicit rounding.
+// Mapping/report sizes and offsets are whole 16 KiB pages; prepare_write is an
+// explicitly byte-granular exception. No implicit mapping/report rounding.
 LabNativeVm16 *lab_vm16_reserve(uintptr_t exact, size_t bytes, int watch);
 void *lab_vm16_base(const LabNativeVm16 *vm);
 size_t lab_vm16_size(const LabNativeVm16 *vm);
