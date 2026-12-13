@@ -208,6 +208,7 @@ if(TOTK_PC_SOURCE)
                     tests/runtime_dispatch_support.c src/platform/memory_alloc_posix.c
                     "${TOTK_PC_SOURCE}/runtime/dispatch.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
                 target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+                target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
                 target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
                     -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
                 target_link_libraries(${target} PRIVATE Threads::Threads)

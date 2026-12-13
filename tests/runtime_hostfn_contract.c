@@ -15,6 +15,12 @@ static void sum(Cpu *c) {
 }
 static void increment(Cpu *c) { c->x[0] += 17; }
 static void observe(Cpu *c) { c->x[0] = rt_original(c) + 100; }
+static void nested(Cpu *c) {
+    uint64_t pc = c->pc, lr = c->x[30];
+    uint64_t value = rt_call(c, normal_address, 1, c->x[0]);
+    if (c->pc != pc || c->x[30] != lr) abort();
+    c->x[0] = value + 200;
+}
 static void tracked(Cpu *c) {
     int *state = c->thread;
     if (kern_host_track && state) {
@@ -59,15 +65,21 @@ int main(int argc, char **argv) {
     blocking_address = hostfn_register("_ZN2nn2fs_lab_synthetic", tracked);
     uint64_t tracked_address = hostfn_register("lab.tracked", tracked);
     observer_address = hostfn_register_observer("lab.observer", observe, starts[1]);
+    uint64_t nested_address = hostfn_register("lab.nested", nested);
     REQUIRE(!strcmp(hostfn_name(normal_address), "lab.increment") && !hostfn_name(normal_address + 1));
     REQUIRE(!strcmp(hostfn_name(RT_RET_HOST), "<return to host>"));
     Cpu cpu = {0};
     cpu.pc = 0xabc; cpu.x[30] = 0xdef; cpu.sp = 0x123456;
+    for (unsigned i = 19; i < 30; ++i) cpu.x[i] = UINT64_C(0xfedc0000) + i;
+    cpu.tpidr = 0x7654;
     REQUIRE(rt_call(&cpu, starts[0], 8, UINT64_C(1), UINT64_C(2), UINT64_C(3), UINT64_C(4),
         UINT64_C(5), UINT64_C(6), UINT64_C(7), UINT64_C(8)) == 204);
     REQUIRE(cpu.pc == 0xabc && cpu.x[30] == 0xdef && cpu.sp == 0x123456);
     hostfn_seal(); // idempotent; first rt_call already sealed
-    REQUIRE(rt_dispatch_stats().host_fns == 5 && rt_dispatch_stats().functions == 2);
+    REQUIRE(rt_dispatch_stats().host_fns == 6 && rt_dispatch_stats().functions == 2);
+    REQUIRE(rt_call(&cpu, nested_address, 1, UINT64_C(9)) == 226);
+    REQUIRE(cpu.pc == 0xabc && cpu.x[30] == 0xdef && cpu.sp == 0x123456 && cpu.tpidr == 0x7654);
+    for (unsigned i = 19; i < 30; ++i) REQUIRE(cpu.x[i] == UINT64_C(0xfedc0000) + i);
     for (int ab = 0; ab < 2; ++ab) {
         lab_dispatch_ab = ab;
         REQUIRE(rt_call(&cpu, observer_address, 1, UINT64_C(5)) == 122);
