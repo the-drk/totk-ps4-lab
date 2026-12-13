@@ -42,6 +42,15 @@ The identity and screen specification is only a proposal in
 `PACKAGE-IDENTITY-PROPOSAL.md`. No display implementation, package identity approval,
 PKG creation or console validation is claimed. These remain explicit gates.
 
+Implementation revision `82b7be1` also passed hosted repository checks,
+filesystem optimization/sanitizer lanes, all six bring-up jobs and I/O stress:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49109402851 ,
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49109402879 ,
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49109402869 and
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49109402854 .
+The committed readiness script was rerun successfully at that revision, with
+selected toolchain verification before and after and no rebuild necessary.
+
 Final implementation revision `5278669` passed all six journal sanitizer jobs:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49097743572 .
 Clang and GCC each exercised `-O0`, `-O2` and `-O3` with ASan/UBSan, repeating
