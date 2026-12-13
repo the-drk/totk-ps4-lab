@@ -6,6 +6,25 @@ Date: 2026-12-06. No console tests performed.
 
 ### Exact legacy reference recovery
 
+Hosted follow-up at `d5f8684`: all four triggered workflows passed, including the
+new strict-page dispatcher tests:
+- https://github.com/the-drk/totk-ps4-lab/actions/runs/49113446460 (bring-up)
+- https://github.com/the-drk/totk-ps4-lab/actions/runs/49113446458 (repository)
+- https://github.com/the-drk/totk-ps4-lab/actions/runs/49113446532 (filesystem)
+- https://github.com/the-drk/totk-ps4-lab/actions/runs/49113446467 (I/O stress)
+
+The local SIGILL investigation identified an actual host/target ISA mismatch:
+WSL advertises AMD A4-3330MX without AVX. `strace -k` plus disassembly locates
+the platform test's fault at `plat_fp_get` / `vstmxcsr` (`0x117a46`) and the
+allocation test's fault at `main` / `vxorps` (`0x118c27`) in the retained
+`native-page-contract` build. Both are AVX instructions permitted by `btver2`.
+This explains these two failures, not individually every historical SIGILL.
+No SDK/compiler flags or reference sources were changed to hide the mismatch.
+`tools/check_host_cpu.py` and `scripts/test-hosted.sh` now reject an incapable
+execution host before starting the full Jaguar suite; cross-compilation remains
+allowed. Passing isolated binaries locally is not a full-target ISA validation.
+Four original preflight tests cover capable/missing/heterogeneous/unknown CPUs.
+
 Follow-up: the matching Vulkan-Headers 1.4.357 audit and a fresh hardened-tool
 rerun both compiled all 14 selected real PS4 units. See `PLATFORM-REUSE.md` for
 the retained report identity and limits. Repository checks and all six bring-up

@@ -240,6 +240,23 @@ if(TOTK_PC_SOURCE)
                 set_tests_properties(upstream_runtime_hostfn_mode_${mode} PROPERTIES TIMEOUT 60)
             endforeach()
             target_sources(runtime_hostfn_contract PRIVATE tests/runtime_hostfn_linked_fixture.c)
+            # Exercise both real runtime units together with strict native-page
+            # allocation/protection, not only the standalone dispatcher fixture.
+            add_executable(runtime_hostfn_native_page tests/runtime_hostfn_contract.c
+                tests/runtime_hostfn_support.c tests/runtime_dispatch_support.c
+                tests/runtime_hostfn_linked_fixture.c tests/runtime_native_page_support.c
+                src/platform/memory_alloc_posix.c
+                "${TOTK_PC_SOURCE}/runtime/dispatch.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
+            target_include_directories(runtime_hostfn_native_page SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+            target_include_directories(runtime_hostfn_native_page PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+            target_compile_options(runtime_hostfn_native_page PRIVATE -Wall -Wextra -Werror
+                -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+            target_link_libraries(runtime_hostfn_native_page PRIVATE Threads::Threads)
+            target_link_options(runtime_hostfn_native_page PRIVATE -Wl,--wrap=sysconf -Wl,--wrap=mmap)
+            foreach(mode 0 1 2)
+                add_test(NAME upstream_runtime_hostfn_native_page_${mode} COMMAND runtime_hostfn_native_page ${mode})
+                set_tests_properties(upstream_runtime_hostfn_native_page_${mode} PROPERTIES TIMEOUT 60)
+            endforeach()
             add_test(NAME upstream_runtime_hostfn_reject COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_hostfn.py"
                 --executable $<TARGET_FILE:runtime_hostfn_reject>

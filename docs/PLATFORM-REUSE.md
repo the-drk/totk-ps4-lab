@@ -71,6 +71,13 @@ rerouting remain unsupported on the strict 16 KiB backend. A future adaptation
 needs a reviewed native-granule contract and checked resealing failure handling;
 the pinned rerouter currently ignores the reseal result.
 
+The same hosted 16 KiB allocation model also has a three-mode target running
+unmodified `hostfn.c` and `dispatch.c` together with the existing host-call contract:
+linked registration tables, nested calls, observer/original routing, saved-state
+restoration and 80,000 concurrent counted calls. It compiles locally; execution
+must use a capable runner. Scheduler/loader callbacks are still synthetic and
+this does not implement guest memory or a production runtime executable.
+
 ## Performance acceptance
 
 Improvement must preserve the same scene, resolution/settings and correctness

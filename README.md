@@ -91,6 +91,21 @@ test-only, and this is not a full runtime or game boot.
 The [real host-call integration](docs/RUNTIME-HOST-CALLS.md) extends that slice
 to the unmodified host registry, nested calls and observer/original routing.
 
+For the complete Jaguar-targeted contract suite, use a capable Linux host and
+existing Clang/CMake/Ninja plus the pinned reference:
+
+```bash
+bash scripts/test-hosted.sh
+```
+
+The script checks advertised CPU capabilities before building or executing and
+does not fetch/install anything. The local AMD A4-3330MX lacks AVX and cannot
+reliably execute `-march=btver2` binaries; observed SIGILL at `vstmxcsr` confirms
+that mismatch. Cross-compilation remains valid, but passing selected tests on
+that host does not validate the Jaguar instruction paths. Do not remove target
+features to label the console-target suite green. Hosted Actions run the intended
+target with sanitizers on capable runners.
+
 Optional reference checkouts, ignored by Git:
 
 ```bash
