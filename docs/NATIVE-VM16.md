@@ -1,0 +1,61 @@
+# Explicit native 16 KiB VM candidate
+
+The performance-oriented integration direction selected after the VM design gate
+is a **separate native-page API**, not x86 instruction emulation and not hidden
+rounding of the pinned `plat_mem_*` interface. The validated pinned runtime and
+`refs/` remain untouched. This candidate is not yet a runtime-consumer fork.
+
+`src/experimental/native_vm16.{h,c}` implements aligned anonymous reservations,
+commit, permission runs, decommit with fresh zero backing, state runs and write
+tracking of native pointer stores at 16 KiB granularity. It rejects 4 KiB-only
+operations rather than broadening them. Logical READ/NONE/reserved pages cannot
+be made writable by the write-fault callback.
+
+## Performance and synchronization contract
+
+- Unwatched mappings have no per-store checks or faults.
+- Watched pages start read-only. The first write marks a lock-free dirty flag
+  and makes the native page writable; subsequent stores execute directly until
+  reset. Concurrent first writers may each complete a fault. Tracking records a
+  write attempt, even for a same-value store, not a checksum difference.
+- Permission changes batch adjacent identical effective protections. Dirty
+  reports are ascending and capacity-bounded; reset only rearms reported pages.
+- Reset and every mapping mutation require caller-enforced quiescence of all
+  pointer users/handlers. Query-only reports may race writers. This explicit
+  frame/epoch rendezvous avoids unsound global permission windows; it is **not**
+  the pinned API's unspecified concurrent-reset policy. An adapter cannot hide
+  this requirement from future consumers.
+- No signal handler is installed by the backend. A fault router must check the
+  access type, own dispositions/alternate stacks and hold VM lifetime externally.
+  The isolated contract installs/restores SIGSEGV only for its own lifetime.
+- mprotect is used inside the fault callback. Linux supports the native syscall
+  path used in hosted tests; POSIX alone does not establish async-signal safety
+  of the SDK wrapper. Its PS4 implementation still needs hardware verification.
+
+Reservation uses a **non-fixed hint**, checking the returned address. A collision
+may allocate elsewhere momentarily, but that mapping is discarded without ever
+replacing foreign bytes. SDK wrappers may relocate hinted mappings, so successful
+fixed guest-address coverage is not claimed. Large PROT_NONE mappings may consume
+real backing under the installed kit policy; sparse multi-GiB reservation is an
+open PS4 gate, not solved by this candidate. Owned decommit uses MAP_FIXED only
+within its quiescent, exclusively owned reservation; fresh anonymous backing
+guarantees zero semantics without relying on MADV_DONTNEED differences.
+
+Native mapping errors after a multi-operation mutation begins are fatal rather
+than returning metadata inconsistent with possible partial kernel changes.
+Validation errors occur before mutation. Commit only accepts reserved pages;
+it does not silently change already committed pages.
+
+## Validation and next integration gates
+
+The original contract covers real pointer stores (ordinary, same-value, memset,
+atomic RMW), competing writers, bounded/sorted reporting, truncated reset,
+READ rejection, collision byte preservation and zero-on-recommit with live
+neighbors. It cross-builds to an SDK executable/EBOOT with segment checks.
+Hosted sanitizer matrix results are recorded in the core bring-up ledger.
+
+Still required: failure injection, actual fault rejection subprocess controls,
+unaligned cross-page/vector stores, measured dirty-scan/reset overhead, native
+address reservation/backing verification, signal router integration and explicit
+16 KiB-aware loader/memory/patch/plugin consumers. No game-generated layout is
+available here. No playable build or measured FPS improvement is claimed.

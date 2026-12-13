@@ -1,0 +1,107 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include "native_vm16.h"
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ucontext.h>
+#define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #x); abort(); } } while (0)
+static LabNativeVm16 *watched;
+static unsigned faults;
+static void fault(int signal, siginfo_t *info, void *raw) {
+    ucontext_t *context = raw;
+#if defined(__ORBIS__)
+    int write = (context->uc_mcontext.mc_err & 2) != 0;
+#else
+    int write = (context->uc_mcontext.gregs[REG_ERR] & 2) != 0;
+#endif
+    if (signal == SIGSEGV && lab_vm16_write_fault(watched, (uintptr_t)info->si_addr, write)) {
+        __atomic_add_fetch(&faults, 1, __ATOMIC_RELAXED);
+        return;
+    }
+    _Exit(90);
+}
+static void *writer(void *raw) {
+    uintptr_t index = (uintptr_t)raw;
+    unsigned char *base = lab_vm16_base(watched);
+    for (size_t i = 0; i < 20000; ++i)
+        __atomic_add_fetch((uint64_t *)(base + index * LAB_VM16_PAGE), 1, __ATOMIC_RELAXED);
+    return NULL;
+}
+int main(void) {
+    const size_t bytes = 8 * LAB_VM16_PAGE;
+    REQUIRE(!lab_vm16_reserve(0, 4096, 1));
+    REQUIRE(!lab_vm16_reserve(1, bytes, 1));
+    REQUIRE(!lab_vm16_reserve(0, SIZE_MAX, 0));
+    watched = lab_vm16_reserve(0, bytes, 1);
+    REQUIRE(watched && lab_vm16_size(watched) == bytes);
+    unsigned char *base = lab_vm16_base(watched);
+    REQUIRE(!((uintptr_t)base % LAB_VM16_PAGE));
+    size_t end;
+    REQUIRE(lab_vm16_state(watched, 0, &end) == LAB_VM16_RESERVED && end == bytes);
+    REQUIRE(!lab_vm16_commit(watched, 4096, LAB_VM16_PAGE));
+    REQUIRE(!lab_vm16_protect(watched, 0, LAB_VM16_PAGE, LAB_VM16_RW));
+    REQUIRE(!lab_vm16_write_fault(watched, (uintptr_t)base, 1));
+    REQUIRE(lab_vm16_commit(watched, 0, bytes));
+    REQUIRE(!lab_vm16_commit(watched, 0, bytes));
+    REQUIRE(!lab_vm16_reserve((uintptr_t)base, bytes, 0));
+    REQUIRE(!lab_vm16_write_fault(watched, (uintptr_t)base, 0));
+    REQUIRE(!lab_vm16_write_fault(watched, (uintptr_t)base + bytes, 1));
+    struct sigaction action, old;
+    memset(&action, 0, sizeof(action));
+    action.sa_sigaction = fault; action.sa_flags = SA_SIGINFO;
+    REQUIRE(!sigemptyset(&action.sa_mask) && !sigaction(SIGSEGV, &action, &old));
+    for (size_t i = 0; i < bytes; ++i) REQUIRE(base[i] == 0);
+    // Ordinary stores, same-value stores, memset and atomic RMW bypass API.
+    *(volatile unsigned char *)(base + 7 * LAB_VM16_PAGE) = 0;
+    memset(base + 3 * LAB_VM16_PAGE, 0x7c, LAB_VM16_PAGE);
+    *(volatile uint64_t *)(base + LAB_VM16_PAGE - 8) = UINT64_C(0x1234567812345678);
+    uintptr_t pages[8];
+    REQUIRE(lab_vm16_written(watched, 0, bytes, NULL, 0, 1) == 0);
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 0) == 3);
+    REQUIRE(pages[0] == (uintptr_t)base && pages[1] == (uintptr_t)base + 3 * LAB_VM16_PAGE
+        && pages[2] == (uintptr_t)base + 7 * LAB_VM16_PAGE);
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 1, 1) == 1);
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 1) == 2);
+    REQUIRE(pages[0] == (uintptr_t)base + 3 * LAB_VM16_PAGE);
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 0) == 0);
+    REQUIRE(lab_vm16_protect(watched, 7 * LAB_VM16_PAGE, LAB_VM16_PAGE, LAB_VM16_READ));
+    REQUIRE(!lab_vm16_write_fault(watched, (uintptr_t)base + 7 * LAB_VM16_PAGE, 1));
+    REQUIRE(lab_vm16_protect(watched, 7 * LAB_VM16_PAGE, LAB_VM16_PAGE, LAB_VM16_RW));
+    pthread_t threads[8];
+    for (uintptr_t i = 0; i < 8; ++i) REQUIRE(!pthread_create(&threads[i], NULL, writer, (void *)(i % 4)));
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 0) <= 4);
+    for (size_t i = 0; i < 8; ++i) REQUIRE(!pthread_join(threads[i], NULL));
+    for (size_t i = 0; i < 4; ++i) {
+        uint64_t initial = i == 3 ? UINT64_C(0x7c7c7c7c7c7c7c7c) : 0;
+        REQUIRE(*(uint64_t *)(base + i * LAB_VM16_PAGE) == initial + 40000);
+    }
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 1) == 4);
+    REQUIRE(lab_vm16_decommit(watched, LAB_VM16_PAGE, 2 * LAB_VM16_PAGE));
+    REQUIRE(lab_vm16_state(watched, LAB_VM16_PAGE, &end) == LAB_VM16_RESERVED && end == 3 * LAB_VM16_PAGE);
+    REQUIRE(!lab_vm16_protect(watched, 0, bytes, LAB_VM16_READ));
+    REQUIRE(lab_vm16_state(watched, 0, &end) == LAB_VM16_RW && end == LAB_VM16_PAGE);
+    REQUIRE(lab_vm16_commit(watched, LAB_VM16_PAGE, 2 * LAB_VM16_PAGE));
+    for (size_t i = LAB_VM16_PAGE; i < 3 * LAB_VM16_PAGE; ++i) REQUIRE(base[i] == 0);
+    REQUIRE(*(uint64_t *)base == 40000);
+    REQUIRE(*(uint64_t *)(base + 3 * LAB_VM16_PAGE) == UINT64_C(0x7c7c7c7c7c7c7c7c) + 40000);
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 0) == 0);
+    *(volatile unsigned char *)(base + LAB_VM16_PAGE) = 17;
+    REQUIRE(lab_vm16_written(watched, 0, bytes, pages, 8, 1) == 1);
+    REQUIRE(pages[0] == (uintptr_t)base + LAB_VM16_PAGE);
+    REQUIRE(!sigaction(SIGSEGV, &old, NULL));
+    REQUIRE(faults >= 8 && lab_vm16_free(watched));
+    watched = NULL;
+    LabNativeVm16 *plain = lab_vm16_reserve(0, LAB_VM16_PAGE, 0);
+    REQUIRE(plain && lab_vm16_commit(plain, 0, LAB_VM16_PAGE));
+    REQUIRE(lab_vm16_written(plain, 0, LAB_VM16_PAGE, pages, 8, 0) == UINT64_MAX);
+    *(volatile unsigned char *)lab_vm16_base(plain) = 42;
+    REQUIRE(!lab_vm16_reserve((uintptr_t)lab_vm16_base(plain), LAB_VM16_PAGE, 0));
+    REQUIRE(*(volatile unsigned char *)lab_vm16_base(plain) == 42);
+    REQUIRE(lab_vm16_free(plain));
+    puts("PASS explicit VM16: native pointers, commit/protect/decommit, zero recommit, reservation collision, sorted bounded reset, ordinary/atomic stores, concurrent first writers; reset requires quiescence");
+    return 0;
+}
