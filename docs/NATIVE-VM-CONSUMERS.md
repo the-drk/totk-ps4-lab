@@ -49,5 +49,7 @@ port or console performance is established by this map.
   kernel-write dirtiness with a completion-scoped epoch lease. No upstream IO
   consumer has been changed.
 - `native_dirty16` provides conservative logical invalidation expansion with
-  required-capacity reporting and no source reset. Renderer integration and an
-  epoch-drained complete invalidation transaction remain pending.
+  required-capacity reporting and no source reset. The IO contract now drains a
+  one-entry report buffer under a closed epoch, applying logical invalidations
+  before source reset and checking complete coverage. Renderer integration and
+  GPU synchronization remain pending.

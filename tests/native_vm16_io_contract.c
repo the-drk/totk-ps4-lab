@@ -3,6 +3,7 @@
 #endif
 #include "native_vm16.h"
 #include "vm_epoch.h"
+#include "native_dirty16.h"
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -56,6 +57,28 @@ int main(void) {
     REQUIRE(lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, pages, 3, 1) == 2);
     REQUIRE(pages[0] == (uintptr_t)lab_vm16_base(vm) + LAB_VM16_PAGE
         && pages[1] == (uintptr_t)lab_vm16_base(vm) + 2 * LAB_VM16_PAGE);
+    // A downstream cache transaction must finish invalidating each bounded
+    // report before resetting it. Drain overflow under one closed epoch.
+    REQUIRE(lab_vm16_prepare_write(vm, 0, 3 * LAB_VM16_PAGE));
+    lab_vm_epoch_begin(epoch);
+    unsigned invalidated[12] = {0};
+    size_t drained = 0;
+    while (lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, pages, 1, 0)) {
+        uintptr_t logical[4], reset_page;
+        REQUIRE(lab_native_dirty16_expand(pages, 1, (uintptr_t)lab_vm16_base(vm),
+            3 * LAB_VM16_PAGE, logical, 4) == 4);
+        for (size_t i = 0; i < 4; ++i) {
+            size_t index = (logical[i] - (uintptr_t)lab_vm16_base(vm)) / 4096;
+            REQUIRE(index < 12 && !invalidated[index]);
+            invalidated[index] = 1;
+        }
+        REQUIRE(lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, &reset_page, 1, 1) == 1);
+        REQUIRE(reset_page == pages[0]);
+        REQUIRE(++drained <= 3);
+    }
+    REQUIRE(drained == 3);
+    for (size_t i = 0; i < 12; ++i) REQUIRE(invalidated[i] == 1);
+    lab_vm_epoch_end(epoch);
     REQUIRE(!close(descriptors[0]) && !close(descriptors[1]));
     REQUIRE(lab_vm16_free(vm)); lab_vm_epoch_free(epoch);
     puts("PASS VM16 kernel IO: pipe read into watched native pointers, cross-page preparation, full-range permission refusal, completion lease and short-read conservative dirtiness");

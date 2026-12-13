@@ -158,6 +158,12 @@ return the required count without resetting source dirtiness. Tests include
 to renderer consumers and owns no epoch. Callers must retain/report all source
 entries until downstream invalidation completes. SDK EBOOT passes; hosted
 validation pending. The exact core evidence set now requires twelve contracts.
+The IO contract additionally drains three dirty native pages through a one-entry
+report buffer inside one closed epoch. It expands and applies all logical
+invalidations **before** resetting each source report, checking exactly twelve
+conservative cache-unit invalidations without omissions or duplicate delivery.
+This demonstrates the transaction ordering in an isolated consumer, not renderer
+integration or GPU synchronization.
 
 Still required: native address reservation/backing verification, production
 signal router integration and explicit
