@@ -14,6 +14,9 @@ or nonignored untracked files is rejected even if its HEAD matches the lock.
 These selected hashes are not a complete transitive-header manifest; ignored
 files remain outside the cleanliness check and generated-header gates remain
 necessary. The six-query resolution gate has missing-service negative controls.
+Hosted end-to-end negative controls use disposable clones to verify tracked-edit,
+untracked-header and wrong-HEAD rejection before compilation/evidence generation;
+they never change the pinned checkout or fetch additional history.
 
 At pinned reference `a08476d1d70f9b88148bf60b630d14201d849fcb`, these units compile
 as host objects: `kernel.c`, `ipc.c`, `fs_host.c`, `dispatch.c`, `hostfn.c`.
