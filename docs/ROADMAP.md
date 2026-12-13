@@ -7,6 +7,9 @@
 - [x] Respect and fingerprint the existing dirty kit without modifying it.
 - [ ] Pin SDK/sysroot/Mesa artifacts, compiler and packaging-tool hashes.
 - [ ] Add private-safe persistent result logging and an original boot screen.
+  Bounded diagnostic journaling exists, now with checked flush checkpoints;
+  original screen and console durability validation remain open. See
+  [first package readiness](FIRST-PACKAGE.md) for the ordered package gates.
 - [ ] Package with a distinct laboratory title ID, after identity/artwork review.
 - [ ] Run on the user's console; record model, firmware, app memory access and clean close.
 
@@ -37,6 +40,8 @@ Current partial evidence: hosted Actions compile five real pinned runtime object
 and relocatably link them together and with the original adapters. Three more
 units stop at real generated-header boundaries. This is not item 4 complete: no
 runtime executable or backend VM/fiber/interruption implementation exists.
+Two selected units (dispatcher and host registry) now execute together under
+hosted synthetic contracts. This does not close the full runtime/console gate.
 Laboratory async I/O, atomic scatter commits and recursive/blocking-once tests
 reduce isolated integration risks but do not replace the guest scheduler.
 

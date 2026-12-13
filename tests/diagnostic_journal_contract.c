@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 static int fault, retries, flushes, closes;
 ssize_t __real_write(int, const void *, size_t);
@@ -81,6 +82,22 @@ int main(void) {
     char text[512]; memset(text, 'a', sizeof(text)); // no terminator within limit
     REQUIRE(!lab_journal_append(&long_line, text) && !long_line.bytes);
     REQUIRE(!lab_journal_close(&long_line));
+    REQUIRE(!truncate(path, 0));
+    pid_t child = fork();
+    REQUIRE(child >= 0);
+    if (!child) {
+        LabJournal progress = LAB_JOURNAL_INIT;
+        if (!lab_journal_open(&progress, path)
+            || !lab_journal_append(&progress, "suite_begin")
+            || !lab_journal_flush(&progress)) _exit(90);
+        _exit(23); // no close, destructor, final summary or stdio flush
+    }
+    int status;
+    REQUIRE(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 23);
+    fd = open(path, O_RDONLY);
+    char recovered[32] = {0};
+    REQUIRE(fd >= 0 && read(fd, recovered, sizeof(recovered)) == 12 && !close(fd));
+    REQUIRE(!strcmp(recovered, "suite_begin\n"));
     REQUIRE(!unlink(fifo) && !unlink(link) && !unlink(path) && !rmdir(directory));
     REQUIRE(flushes >= 7);
     puts("PASS diagnostic journal: durable checkpoints, short writes/EINTR, failed flush/close, sticky errors, strict bounds and nofollow");
