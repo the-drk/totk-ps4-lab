@@ -1,6 +1,7 @@
-// Original SysV migratable contexts. Stacks are bounded owned mappings, not
-// guest VM and not the upstream grow-on-fault stack implementation.
+// Original SysV migratable contexts. Bounded reserved stacks grow in native
+// chunks through a separately owned fault router, never through guest VM.
 #include "platform.h"
+#include "fiber_fault.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -17,6 +18,7 @@ struct PlatFiber {
     void *fake_stack;
     const void *bottom;
     size_t stack_bytes;
+    size_t committed_bytes;
     int root;
 };
 _Static_assert(offsetof(PlatFiber, mxcsr) == 56, "assembly layout");
@@ -90,7 +92,9 @@ PlatFiber *plat_fiber_new(size_t bytes, void (*fn)(void *), void *arg) {
     if (self->mapping == MAP_FAILED) { free(self); return NULL; }
     self->bottom = (unsigned char *)self->mapping + page;
     self->stack_bytes = bytes;
-    if (mprotect((void *)self->bottom, bytes, PROT_READ | PROT_WRITE)) {
+    self->committed_bytes = bytes < 65536 ? bytes : 65536;
+    if (mprotect((unsigned char *)self->bottom + bytes - self->committed_bytes,
+                 self->committed_bytes, PROT_READ | PROT_WRITE)) {
         if (munmap(self->mapping, self->mapped_bytes)) abort();
         free(self); return NULL;
     }
@@ -104,6 +108,25 @@ PlatFiber *plat_fiber_new(size_t bytes, void (*fn)(void *), void *arg) {
     __asm__ volatile("fnstcw %0" : "=m"(self->fpcw));
     self->fn = fn; self->arg = arg;
     return self;
+}
+int lab_fiber_grow_fault(uintptr_t address) {
+    PlatFiber *self = get_current();
+    if (!self || self->root || address < (uintptr_t)self->bottom
+        || address - (uintptr_t)self->bottom >= self->stack_bytes) return 0;
+    uintptr_t top = (uintptr_t)self->bottom + self->stack_bytes;
+    uintptr_t accessible = top - self->committed_bytes;
+    if (address >= accessible) return 0; // Not a missing stack page.
+    // 64 KiB chunks are multiples of every admitted native page size. Commit
+    // through the fault, including skipped chunks (large frames/stack probes).
+    uintptr_t start = address & ~(uintptr_t)(65536 - 1);
+    if (start < (uintptr_t)self->bottom) start = (uintptr_t)self->bottom;
+    if (mprotect((void *)start, accessible - start, PROT_READ | PROT_WRITE)) return 0;
+    self->committed_bytes = top - start;
+    return 1;
+}
+size_t lab_fiber_committed_bytes(void) {
+    PlatFiber *self = get_current();
+    return self && !self->root ? self->committed_bytes : 0;
 }
 void plat_fiber_switch(PlatFiber *to) {
     PlatFiber *from = get_current();

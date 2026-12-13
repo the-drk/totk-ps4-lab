@@ -41,4 +41,19 @@ lab_fiber_check_registers:
     popq %rbx
     ret
 .size lab_fiber_check_registers, .-lab_fiber_check_registers
+.globl lab_fiber_probe_growth
+.type lab_fiber_probe_growth,@function
+lab_fiber_probe_growth:
+    // Real machine-stack accesses, unaffected by ASan fake-stack placement.
+    subq $131072, %rsp
+    movq %rsp, %rax
+    leaq 131072(%rsp), %rcx
+.Ltouch:
+    movb $0x5a, (%rax)
+    addq $4096, %rax
+    cmpq %rcx, %rax
+    jb .Ltouch
+    addq $131072, %rsp
+    ret
+.size lab_fiber_probe_growth, .-lab_fiber_probe_growth
 .section .note.GNU-stack,"",@progbits

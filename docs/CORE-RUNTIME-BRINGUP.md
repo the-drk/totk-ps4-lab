@@ -74,8 +74,11 @@ https://github.com/the-drk/totk-ps4-lab/actions/runs/49124837153 .
 That matrix includes 120,000 migrations and 12,000 native-owner stop/resumes.
 
 The fiber candidate stays in `src/experimental/`, out of the production adapter
-archive/API coverage count. Stacks currently become RW at allocation, not as they
-grow: **this does not satisfy the pinned grow-on-demand stack contract yet**.
+archive/API coverage count. A new stack-growth candidate commits only the top
+64 KiB initially, expanding through a separately owned alternate-stack fault
+router in 64 KiB chunks. Both guards remain inaccessible. A real assembly stack
+probe plus recursive frame checks exercise growth without depending on ASan
+fake-stack placement. SDK EBOOT build passes; hosted growth validation pending.
 Concurrent execution/free of one fiber is forbidden and excluded by the caller.
 TSan fiber annotation support and asynchronous interruption interactions remain
 open; do not enable the guest scheduler on this candidate.
@@ -101,6 +104,10 @@ open; do not enable the guest scheduler on this candidate.
    record artifacts, then integrate production kernel/VM. Packaging/deployment
    and SDK provisioning require separate authorization.
 
-No native VM/write-watch backend is implemented. Interruption and fibers remain
-isolated candidates, not production kernel services. This document is a work
-ledger, not completion of the requested scope.
+An explicit native 16 KiB API is now implemented as a separate experimental
+candidate: see `NATIVE-VM16.md`. It is not the pinned 4 KiB backend and requires
+quiescent reset/mutation epochs. The expanded seven-contract ASan/UBSan matrix
+passed at `e142699`, optimization 0/2/3 with 20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49126289645 .
+Interruption, fibers and VM16 remain isolated candidates, not production kernel
+services. This document is a work ledger, not completion of the requested scope.

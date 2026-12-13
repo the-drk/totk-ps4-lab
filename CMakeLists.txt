@@ -135,6 +135,7 @@ if(TOTK_PC_SOURCE)
         src/experimental/fiber_switch_x86_64.S src/platform/thread_identity_posix.c
         src/experimental/intr_posix.c src/platform/time_posix.c)
     target_include_directories(fiber_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+    target_include_directories(fiber_contract PRIVATE src/experimental)
     target_compile_options(fiber_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     add_executable(signal_context_contract tests/signal_context_contract.c)
     target_compile_options(signal_context_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)

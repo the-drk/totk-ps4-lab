@@ -1,5 +1,8 @@
 #include "platform.h"
+#include "fiber_fault.h"
 #include <pthread.h>
+#include <signal.h>
+#include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -10,7 +13,24 @@ static unsigned turns, completed;
 static uint32_t seen[2];
 static PlatIntr *interrupts[2];
 static unsigned ready, finish;
+static unsigned growth_faults;
+static void stack_fault(int signal, siginfo_t *info, void *raw) {
+    (void)raw;
+    if (signal == SIGSEGV && lab_fiber_grow_fault((uintptr_t)info->si_addr)) {
+        __atomic_add_fetch(&growth_faults, 1, __ATOMIC_RELAXED);
+        return;
+    }
+    _Exit(91);
+}
+__attribute__((noinline)) static void consume_stack(unsigned depth) {
+    volatile unsigned char frame[4096];
+    for (size_t i = 0; i < sizeof(frame); ++i) frame[i] = (unsigned char)(depth + i);
+    if (depth) consume_stack(depth - 1);
+    for (size_t i = 0; i < sizeof(frame); ++i)
+        if (frame[i] != (unsigned char)(depth + i)) abort();
+}
 extern int lab_fiber_check_registers(PlatFiber *to);
+extern void lab_fiber_probe_growth(void);
 static uint16_t x87_get(void) {
     uint16_t value;
     __asm__ volatile("fnstcw %0" : "=m"(value));
@@ -20,6 +40,10 @@ static void x87_set(uint16_t value) { __asm__ volatile("fldcw %0" : : "m"(value)
 static void body(void *arg) {
     if (arg != &turns) abort();
     volatile uint64_t stack_value = UINT64_C(0x123456789abcdef0);
+    if (lab_fiber_committed_bytes() != 65536) abort();
+    lab_fiber_probe_growth();
+    consume_stack(31);
+    if (lab_fiber_committed_bytes() <= 65536 || lab_fiber_committed_bytes() > 256 * 1024) abort();
     plat_fp_set((plat_fp_get() & ~PLAT_FP_RC_MASK) | 0x6000u);
     x87_set((x87_get() & ~0x0c00u) | 0x0c00u);
     for (;;) {
@@ -62,6 +86,11 @@ static void *worker(void *raw) {
     return NULL;
 }
 int main(void) {
+    struct sigaction action, old;
+    memset(&action, 0, sizeof(action));
+    action.sa_sigaction = stack_fault;
+    action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+    if (sigemptyset(&action.sa_mask) || sigaction(SIGSEGV, &action, &old)) abort();
     if (plat_fiber_new(1, body, NULL) || plat_fiber_new(65536, NULL, NULL)) abort();
     fiber = plat_fiber_new(256 * 1024, body, &turns);
     if (!fiber) abort();
@@ -80,6 +109,7 @@ int main(void) {
     for (unsigned i = 0; i < 2; ++i) plat_intr_free(interrupts[i]);
     if (turns != 2000 || !seen[0] || !seen[1] || seen[0] == seen[1]) abort();
     plat_fiber_free(fiber);
+    if (!growth_faults || sigaction(SIGSEGV, &old, NULL)) abort();
     puts("PASS experimental SysV fibers: 2000 cross-thread resumptions, all six callee-saved GPRs, preserved stack/MXCSR/x87 control, native TLS identity, 200 native-owner interruptions (not guaranteed in-fiber captures)");
     return 0;
 }
