@@ -20,6 +20,12 @@ The isolated hosted workflow runs upstream synthetic tiling, ASTC and GPU-choice
 tests under ASan/UBSan with conservative Jaguar flags. These tests are not game
 rendering validation or console performance measurements.
 
+Both `-O0` and `-O2` lanes passed at `71f5d95`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49110226767 .
+Downloaded `-O2` artifacts confirm 3,000 tiling cases with no failures and 280,000
+random ASTC blocks processed with all checks passing. Reported hosted throughput
+is not a Jaguar performance estimate. GPU-choice tests also passed in each lane.
+
 ## Goal and reuse policy
 
 The goal is a better playable port, not reproducing the reported 2–10 FPS result.
@@ -46,6 +52,12 @@ optionally FFmpeg VP9. The current lab's CPU SDK manifest is not a manifest of
 those renderer/runtime dependencies. Thin archives require their backing objects;
 copying archive names is insufficient. No SDK/dependency installation is authorized
 by recovery. A full cross-build and console test have not yet been established.
+
+Read-only checks of explicit paths found the existing Mesa RADV archive and
+OpenOrbis Opus archive. The current `/root/ps4kit-build/sysroot/lib/` lacks
+`libzstd.a`, `libnfs.a` and `libsmb2.a`; the expected sibling FFmpeg VP9 prefix
+also lacks `libavcodec.a`. These are missing at the selected build paths, not a
+claim that no copies exist elsewhere. No broad private-directory search occurred.
 
 The earlier assessment's unavailable-base conclusion is superseded by this exact
 commit recovery; its ABI, memory-budget and performance cautions still apply.

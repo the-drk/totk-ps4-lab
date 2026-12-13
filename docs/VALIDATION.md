@@ -4,6 +4,20 @@ Date: 2026-12-06. No console tests performed.
 
 ## Diagnostic package journal readiness (2026-12-13)
 
+### Exact legacy reference recovery
+
+The previously unavailable base commit was recovered from a public backup;
+`tools/recover_legacy.py` verified exact-base patch application in fresh hosted
+checkouts. Both optimization/sanitizer lanes passed at `71f5d95`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49110226767 .
+They run original upstream synthetic tiling, ASTC and GPU-selection tests, not game
+code. Downloaded `-O2` evidence confirms 3,000 tiling cases with zero failures and
+280,000 random ASTC blocks with all checks passing. Repository checks also passed:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49110226731 .
+The validated PC-runtime track remains unchanged. No legacy runtime merge, full
+legacy SDK build, console test or performance improvement is claimed. See
+`LEGACY-RECOVERY.md` for exact identities, missing dependencies and reuse limits.
+
 ### Fresh existing-tool SDK readiness follow-up
 
 The current probe and eleven-suite diagnostic freshly linked and converted to
