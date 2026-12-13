@@ -149,6 +149,16 @@ The planner contract also compares 5,000 deterministic layouts with an independe
 1 KiB occupancy oracle. These synthetic spans do not establish actual module
 layout compatibility.
 
+`native_dirty16` expands native dirty addresses into conservative 4 KiB logical
+cache invalidations intersecting a byte range. It does **not** recover exact
+4 KiB writes: all intersecting logical units of a dirty native page are invalidated.
+Malformed/unsorted/duplicate input is rejected before output; capacity queries
+return the required count without resetting source dirtiness. Tests include
+5,000 independent bitmap/range/capacity oracle cases. This helper is not connected
+to renderer consumers and owns no epoch. Callers must retain/report all source
+entries until downstream invalidation completes. SDK EBOOT passes; hosted
+validation pending. The exact core evidence set now requires twelve contracts.
+
 Still required: native address reservation/backing verification, production
 signal router integration and explicit
 16 KiB-aware loader/memory/patch/plugin consumers; see `NATIVE-VM-CONSUMERS.md`

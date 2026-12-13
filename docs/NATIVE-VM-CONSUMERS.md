@@ -40,3 +40,14 @@ references and declare changed semantics at every boundary. Full runtime link,
 native exact-address availability, sparse backing, signal ABI, SDK handler-time
 protection changes and console execution remain independent gates. No playable
 port or console performance is established by this map.
+
+## Isolated progress after this audit
+
+- `native_layout16` now rejects incompatible/overlapping/holey synthetic layouts
+  before mapping. It does not prove generated module compatibility.
+- `native_vm16_prepare_write` and the pipe-read contract exercise conservative
+  kernel-write dirtiness with a completion-scoped epoch lease. No upstream IO
+  consumer has been changed.
+- `native_dirty16` provides conservative logical invalidation expansion with
+  required-capacity reporting and no source reset. Renderer integration and an
+  epoch-drained complete invalidation transaction remain pending.
