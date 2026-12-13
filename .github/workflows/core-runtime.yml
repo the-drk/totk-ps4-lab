@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/**', 'src/platform/thread_identity_posix.c', 'tests/fiber_contract.c', 'tests/thread_identity_contract.c', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
+    paths: ['src/experimental/**', 'src/platform/thread_identity_posix.c', 'tests/fiber_contract.c', 'tests/intr_contract.c', 'tests/signal_context_contract.c', 'tests/thread_identity_contract.c', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
 permissions:
   contents: read
 jobs:
@@ -23,8 +23,8 @@ jobs:
           cmake -S . -B build/core -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DCMAKE_C_FLAGS='-O${{ matrix.optimization }} -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-          cmake --build build/core --target fiber_contract thread_identity_contract --parallel 2
-          ctest --test-dir build/core -R '(experimental_fiber_contract|upstream_thread_identity_contract)' --repeat until-fail:20 --output-on-failure
+          cmake --build build/core --target fiber_contract intr_contract signal_context_contract thread_identity_contract --parallel 2
+          ctest --test-dir build/core -R '(experimental_(fiber|intr|signal_context)_contract|upstream_thread_identity_contract)' --repeat until-fail:20 --output-on-failure
       - uses: actions/upload-artifact@v4
         if: always()
         with:

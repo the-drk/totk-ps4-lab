@@ -16,6 +16,26 @@ labeled console-verified without execution on PS4. No deployment is authorized.
   and a bounded 64 MiB maximum. ASan switch hooks are present. A two-worker
   migration contract alternates a single fiber 2,000 times and checks stack/FP
   preservation and native identity. Both SDK EBOOT and hosted builds compile.
+- Hosted fiber/accounting matrix passed at `78f2654`, optimization 0/2/3 with
+  ASan/UBSan and 20 repetitions per lane:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49123220356 .
+  This totals 120,000 cross-thread fiber resumptions, not console execution.
+- Signal ABI probe captures native RIP/RSP on an alternate signal stack and
+  restores the previous action/stack. PS4 context offsets are compile-asserted
+  against the installed kit overlay. Hosted and SDK EBOOT builds pass; hardware
+  context contents remain unverified.
+- Experimental interruption candidate uses a dedicated SIGUSR2 handshake with
+  lock-free state transitions, cancellation on stop timeout, resume acknowledgement
+  and duplicate-operation rejection. It refuses an already-owned signal. The
+  test checks 100 stable stops, blocked delivery timeout and late delivery. SDK
+  EBOOT builds pass; hosted execution is pending for this candidate. RIP
+  redirection exists but is not tested and must not be enabled in production.
+
+The signal handshake currently uses the thread's existing alternate stack when
+one is installed, otherwise its native stack. It does not own/install an alternate
+stack per handle, restore its process-wide handler, support multiple controllers,
+or safely free a running target externally. These are explicit integration gaps,
+not a complete asynchronous interruption implementation.
 
 The fiber candidate stays in `src/experimental/`, out of the production adapter
 archive/API coverage count. Stacks currently become RW at allocation, not as they
@@ -43,5 +63,6 @@ open; do not enable the guest scheduler on this candidate.
    record artifacts, then integrate production kernel/VM. Packaging/deployment
    and SDK provisioning require separate authorization.
 
-No native VM/write-watch or asynchronous interruption backend is implemented by
-the accounting/fiber candidate. This document is a work ledger, not completion.
+No native VM/write-watch backend is implemented. Interruption and fibers remain
+isolated candidates, not production kernel services. This document is a work
+ledger, not completion of the requested scope.
