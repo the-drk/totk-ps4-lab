@@ -25,6 +25,14 @@ int main(void) {
     check(plat_fs_rename(from, to, 0) == PLAT_FS_EXISTS);
     check(plat_file_size(from) == 6 && plat_file_size(to) == 4);
     check(plat_fs_unlink(to) == PLAT_FS_OK);
+    check(plat_file_write(to, "whole", 5) && plat_file_size(to) == 5);
+    check(plat_file_write(to, NULL, 0) && plat_file_size(to) == 0);
+    check(!plat_file_write(to, NULL, 1));
+    check(plat_file_set_readonly(to, 1));
+    struct stat info; check(!stat(to, &info) && !(info.st_mode & 0222));
+    check(plat_file_set_readonly(to, 0));
+    check(!stat(to, &info) && (info.st_mode & S_IWUSR));
+    check(plat_fs_unlink(to) == PLAT_FS_OK);
     check(plat_fs_rename(from, to, 1) == PLAT_FS_OK);
     check(plat_fs_link(to, alias) == PLAT_FS_OK && plat_fs_links(to) == 2);
     check(plat_fs_unlink(alias) == PLAT_FS_OK);

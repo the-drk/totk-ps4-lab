@@ -73,3 +73,30 @@ The API stores uint32 offsets, but the caller still owns guest-address validatio
 anchor/executable lifetime and complete-call lease boundaries. It is not silently
 injected into pinned `rt_dispatch_reroute`: existing runtime tasks must first adopt
 the lifetime contract. SDK EBOOT/segment builds passed for this reusable consumer.
+
+## Execution blocker after the checkpoint
+
+At `44f070b`, GitHub rejected all triggered hosted jobs before execution because
+recent account payments failed or the spending limit needs increasing. Example:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49150637463 .
+This is infrastructure rejection, not a failed contract and not a passing test.
+The newer native dispatch batch/failure contracts are compile/SDK-verified only.
+The local CPU lacks the required Jaguar AVX capability; flags are not weakened
+to obtain a misleading local execution result. No alternate capable runner or
+emulator is installed. Account billing is not changed by this work.
+
+Follow-up file work adds whole-file writes (short-write/EINTR/zero-progress/error
+controls) and descriptor-based read-only permission changes. Whole-file writes
+are deliberately not atomic or durable; failed writes may leave a partial file.
+They reject final symlinks and validate regular-file type before truncation.
+Permission changes preserve ordinary permission bits but strip special mode bits;
+they require read access to open the inode. These are explicit candidate policies,
+not unrestricted compatibility claims.
+
+The latest successful `3da64e2` selected-object audit still lists platform imports
+for CPU availability, module discovery, self-process probing, memory readability,
+temp path and runtime memory commit, plus experimental fiber/interruption exports
+not selected in production. The latest follow-up removes file write/read-only
+imports but does not resolve those architectural gaps. Census still observes
+55/120 standalone compiled units and the three generated-header-gated units.
+No full executable link or runtime consumer integration is claimed.

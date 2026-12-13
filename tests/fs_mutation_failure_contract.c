@@ -4,6 +4,16 @@
 #include <stdlib.h>
 #include <unistd.h>
 static int fault;
+static int write_fault, write_calls;
+ssize_t __real_write(int, const void *, size_t);
+ssize_t __wrap_write(int fd, const void *data, size_t count) {
+    ++write_calls;
+    if (write_fault == 1 && write_calls == 1) { errno = EINTR; return -1; }
+    if (write_fault == 2) return 0;
+    if (write_fault == 3) { errno = ENOSPC; return -1; }
+    if (write_fault == 4 && count > 1) count = 1;
+    return __real_write(fd, data, count);
+}
 int __real_fsync(int);
 int __wrap_fsync(int fd) {
     if (fault == 1) { errno = EIO; return -1; }
@@ -17,6 +27,14 @@ int main(void) {
     char from[PLAT_PATH_MAX], to[PLAT_PATH_MAX];
     check(snprintf(from, sizeof(from), "%s/from", root) > 0);
     check(snprintf(to, sizeof(to), "%s/to", root) > 0);
+    for (write_fault = 1; write_fault <= 4; ++write_fault) {
+        write_calls = 0;
+        int result = plat_file_write(from, "whole", 5);
+        check(result == (write_fault == 1 || write_fault == 4));
+        if (result) check(plat_file_size(from) == 5 && write_calls > 1);
+        check(plat_fs_unlink(from) == PLAT_FS_OK);
+    }
+    write_fault = 0;
     int error;
     PlatFile *file = plat_fs_create(from, &error); check(file != NULL);
     check(plat_file_pwrite(file, "safe", 4, 0) == 4);

@@ -9,6 +9,62 @@
 
 #include "file_internal.h"
 
+int plat_file_write(const char *path, const void *data, size_t count) {
+    char normalized[PLAT_PATH_MAX];
+    if ((!data && count) || !path) return 0;
+    size_t length = strnlen(path, sizeof(normalized));
+    if (!length || length == sizeof(normalized)) return 0;
+    for (size_t i = 0; i <= length; ++i) normalized[i] = path[i] == '\\' ? '/' : path[i];
+    int fd;
+    // Do not truncate until descriptor type is known; never block opening FIFOs.
+    do { fd = open(normalized, O_WRONLY | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0644); }
+    while (fd < 0 && errno == EINTR);
+    if (fd < 0) return 0;
+    struct stat info;
+    int result;
+    do { result = fstat(fd, &info); } while (result < 0 && errno == EINTR);
+    int ok = result == 0 && S_ISREG(info.st_mode);
+    if (ok) {
+        do { result = ftruncate(fd, 0); } while (result < 0 && errno == EINTR);
+        ok = result == 0;
+    }
+    size_t done = 0;
+    while (ok && done < count) {
+        size_t bytes = count - done;
+        if (bytes > 1024 * 1024) bytes = 1024 * 1024;
+        ssize_t written = write(fd, (const unsigned char *)data + done, bytes);
+        if (written < 0 && errno == EINTR) continue;
+        if (written <= 0) { ok = 0; break; }
+        done += (size_t)written;
+    }
+    if (close(fd)) ok = 0;
+    return ok;
+}
+int plat_file_set_readonly(const char *path, int on) {
+    // Pin the inode with a descriptor rather than a stat/chmod pathname race.
+    char normalized[PLAT_PATH_MAX];
+    if (!path) return 0;
+    size_t length = strnlen(path, sizeof(normalized));
+    if (!length || length == sizeof(normalized)) return 0;
+    for (size_t i = 0; i <= length; ++i) normalized[i] = path[i] == '\\' ? '/' : path[i];
+    int fd;
+    do { fd = open(normalized, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK); }
+    while (fd < 0 && errno == EINTR);
+    if (fd < 0) return 0;
+    struct stat info;
+    int result;
+    do { result = fstat(fd, &info); } while (result < 0 && errno == EINTR);
+    int ok = result == 0 && S_ISREG(info.st_mode);
+    if (ok) {
+        mode_t mode = info.st_mode & 0777;
+        mode = on ? mode & ~(S_IWUSR | S_IWGRP | S_IWOTH) : mode | S_IWUSR;
+        do { result = fchmod(fd, mode); } while (result < 0 && errno == EINTR);
+        ok = result == 0;
+    }
+    if (close(fd)) ok = 0;
+    return ok;
+}
+
 int64_t plat_file_pwrite(PlatFile *file, const void *buffer, uint32_t count, uint64_t offset) {
     _Static_assert(sizeof(off_t) == 8, "64-bit file offsets required");
     if (!file || (!buffer && count) || offset > INT64_MAX
