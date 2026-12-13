@@ -94,13 +94,13 @@ int main(int argc, char **argv) {
 #endif
     if (path && !lab_journal_open(&journal, path)) journal_failed = true;
     emit("{\"schema\":4,\"event\":\"begin\",\"app\":\"totk-ps4-lab\",\"game_runtime\":false}");
-    checkpoint();
     pthread_t guard;
     if (pthread_create(&guard, nullptr, watchdog, nullptr)) {
         emit("{\"event\":\"error\",\"reason\":\"watchdog_start\"}");
         (void)lab_journal_close(&journal);
         return 1;
     }
+    checkpoint(); // Watchdog covers a blocked persistence call too.
     struct Suite { const char *name; int (*run)(); };
     const Suite suites[] = {
         {"time", lab_time_test}, {"allocation", lab_alloc_test},
