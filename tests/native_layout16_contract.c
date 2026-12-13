@@ -4,6 +4,38 @@
 #include <stdio.h>
 #include <stdlib.h>
 #define REQUIRE(x) do { if (!(x)) { fprintf(stderr, "layout line %d: %s\n", __LINE__, #x); abort(); } } while (0)
+static unsigned random_state = 0x504c414e;
+static unsigned random_next(void) {
+    random_state ^= random_state << 13; random_state ^= random_state >> 17;
+    random_state ^= random_state << 5; return random_state;
+}
+static void randomized_model(void) {
+    // Independent 1 KiB occupancy oracle. Generated spans remain byte ranges;
+    // page policy is inferred from per-cell ownership, not the planner loops.
+    for (unsigned trial = 0; trial < 5000; ++trial) {
+        LabNativeSegment16 spans[8];
+        int cells[64], actual[4], expected[4];
+        for (unsigned i = 0; i < 64; ++i) cells[i] = LAB_VM16_RESERVED;
+        size_t count = random_next() % 9;
+        int valid = 1;
+        for (size_t i = 0; i < count; ++i) {
+            size_t first = random_next() % 64, length = 1 + random_next() % (64 - first);
+            int permission = (int)(random_next() % 3);
+            spans[i] = (LabNativeSegment16){first * 1024, length * 1024, permission};
+            for (size_t cell = first; cell < first + length; ++cell) {
+                if (cells[cell] != LAB_VM16_RESERVED) valid = 0;
+                cells[cell] = permission;
+            }
+        }
+        for (unsigned page = 0; page < 4; ++page) {
+            expected[page] = cells[page * 16];
+            for (unsigned cell = page * 16; cell < (page + 1) * 16; ++cell)
+                if (cells[cell] != expected[page]) valid = 0;
+        }
+        REQUIRE(lab_native_layout16(4 * LAB_VM16_PAGE, spans, count, actual, 4) == valid);
+        if (valid) for (unsigned page = 0; page < 4; ++page) REQUIRE(actual[page] == expected[page]);
+    }
+}
 int main(void) {
     const size_t page = LAB_VM16_PAGE;
     int permissions[4];
@@ -44,6 +76,7 @@ int main(void) {
         REQUIRE(lab_native_layout16(page, segments, 4, permissions, 1) == same);
         if (same) REQUIRE(permissions[0] == segments[0].permission);
     }
-    puts("PASS native layout planner: unordered compatible spans, holes, conflicts, overlaps, overflow and exhaustive four-subunit permission combinations; no mappings changed");
+    randomized_model();
+    puts("PASS native layout planner: unordered compatible spans, holes, conflicts, overlaps, overflow, exhaustive four-subunit permissions and 5000 independent occupancy-model cases; no mappings changed");
     return 0;
 }

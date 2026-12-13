@@ -39,7 +39,9 @@ def main():
         inputs.update((root / "tests").glob(pattern))
     inputs.update(root / path for path in (
         "src/platform/thread_identity_posix.c", "src/platform/time_posix.c", "CMakeLists.txt",
-        ".github/workflows/core-runtime.yml", "tools/core_evidence.py"))
+        ".github/workflows/core-runtime.yml", "tools/core_evidence.py", "tools/hosted_evidence.py",
+        "sources.lock.json"))
+    inputs.add(reference / "runtime/platform/platform.h")
     report = {
         "schema": 1, "source_commit": command("git", "rev-parse", "HEAD"),
         "reference_commit": pin, "tests": tests,

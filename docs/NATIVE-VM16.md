@@ -145,6 +145,9 @@ rejects holes rather than silently making them accessible. Tests exhaust all 81
 permission assignments to four adjacent 4 KiB spans, plus range/overflow cases.
 It changes no mappings, guest addresses or generated layouts. SDK EBOOT/segment
 checks pass; hosted validation pending. The core set now has eleven contracts.
+The planner contract also compares 5,000 deterministic layouts with an independent
+1 KiB occupancy oracle. These synthetic spans do not establish actual module
+layout compatibility.
 
 Still required: native address reservation/backing verification, production
 signal router integration and explicit
