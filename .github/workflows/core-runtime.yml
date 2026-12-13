@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/**', 'src/platform/thread_identity_posix.c', 'tests/fiber_contract.c', 'tests/intr_contract.c', 'tests/signal_context_contract.c', 'tests/thread_identity_contract.c', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
+    paths: ['src/experimental/**', 'src/platform/thread_identity_posix.c', 'tests/fiber_contract.c', 'tests/intr_contract.c', 'tests/intr_redirect_x86_64.S', 'tests/signal_context_contract.c', 'tests/thread_identity_contract.c', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
 permissions:
   contents: read
 jobs:

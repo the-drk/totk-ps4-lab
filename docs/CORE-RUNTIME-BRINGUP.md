@@ -8,8 +8,8 @@ labeled console-verified without execution on PS4. No deployment is authorized.
 
 - Native CPU accounting: pthread CPU-clock registration keyed by real thread ID,
   lifetime-gated cross-thread queries and exit retirement. Unknown returns zero.
-  Contract plus real SDK executable/EBOOT build; awaiting hosted and hardware
-  execution. See `THREAD-IDENTITY.md`.
+   Contract plus real SDK executable/EBOOT build; hosted matrix passed, awaiting
+   hardware execution. See `THREAD-IDENTITY.md`.
 - Experimental SysV fiber switches: original assembly preserves callee-saved
   GPRs, stack, MXCSR and x87 control. No TLS base is transferred. Native thread
   state is queried anew after migration. Owned stacks have inaccessible guards
@@ -28,8 +28,18 @@ labeled console-verified without execution on PS4. No deployment is authorized.
   lock-free state transitions, cancellation on stop timeout, resume acknowledgement
   and duplicate-operation rejection. It refuses an already-owned signal. The
   test checks 100 stable stops, blocked delivery timeout and late delivery. SDK
-  EBOOT builds pass; hosted execution is pending for this candidate. RIP
-  redirection exists but is not tested and must not be enabled in production.
+  EBOOT builds pass. The four-contract ASan/UBSan matrix passed at `0d08276`,
+  optimization 0/2/3, 20 repetitions each:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49123983530 .
+- The signal probe now measures machine RSP rather than an address-taken local,
+  which ASan may move to its fake stack. Sanitizer instrumentation remains on;
+  both handler-stack and interrupted-stack assertions remain enforced.
+- A subsequent interruption hardening adds an exclusive capture state before
+  writing context, closing timeout cancellation/re-request payload races. A
+  controlled assembly fixture tests redirection between matching untouched SysV
+  frames, and a foreign-signal test checks ownership refusal. SDK and hosted
+  validation of these additions are recorded separately; they do not validate
+  arbitrary production redirection targets.
 
 The signal handshake currently uses the thread's existing alternate stack when
 one is installed, otherwise its native stack. It does not own/install an alternate

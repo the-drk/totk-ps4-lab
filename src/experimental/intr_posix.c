@@ -11,7 +11,7 @@
 #include <ucontext.h>
 #include <stddef.h>
 
-enum { IDLE, REQUEST, STOPPED, GO };
+enum { IDLE, REQUEST, CAPTURING, STOPPED, GO };
 struct PlatIntr { pthread_t thread; int state; uint64_t rip, rsp, target; };
 static _Thread_local PlatIntr *mine;
 static pthread_mutex_t install_gate = PTHREAD_MUTEX_INITIALIZER;
@@ -24,7 +24,13 @@ _Static_assert(offsetof(ucontext_t, uc_mcontext.mc_rip) == 0xe0, "PS4 RIP overla
 static void handler(int signal, siginfo_t *info, void *raw) {
     (void)signal; (void)info;
     PlatIntr *self = mine;
-    if (!self || __atomic_load_n(&self->state, __ATOMIC_ACQUIRE) != REQUEST) return;
+    if (!self) return;
+    // Claim the request before touching its payload. Otherwise a timeout may
+    // cancel REQUEST and publish a new one while this handler still writes the
+    // old capture, racing the next controller's reads.
+    int expected = REQUEST;
+    if (!__atomic_compare_exchange_n(&self->state, &expected, CAPTURING, 0,
+            __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) return;
     ucontext_t *context = raw;
 #if defined(__ORBIS__)
     self->rip = context->uc_mcontext.mc_rip;
@@ -33,8 +39,7 @@ static void handler(int signal, siginfo_t *info, void *raw) {
     self->rip = context->uc_mcontext.gregs[REG_RIP];
     self->rsp = context->uc_mcontext.gregs[REG_RSP];
 #endif
-    int expected = REQUEST;
-    if (!__atomic_compare_exchange_n(&self->state, &expected, STOPPED, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED)) return;
+    __atomic_store_n(&self->state, STOPPED, __ATOMIC_RELEASE);
     while (__atomic_load_n(&self->state, __ATOMIC_ACQUIRE) != GO) __asm__ volatile("pause");
     if (self->target) {
 #if defined(__ORBIS__)
