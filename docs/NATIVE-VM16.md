@@ -64,6 +64,19 @@ metadata/mmap/mprotect failure injection and a single unaligned SSE store across
 two native units. Expected-fatal child controls restore SIGSEGV default only in
 the child; parent sanitizer instrumentation remains enabled.
 
+Packed bitmap and boundary tests passed at `52abb21`, ASan/UBSan optimization
+0/2/3, 20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49127284015 .
+
+`vm_epoch.{h,c}` adds an explicit bounded-task rendezvous: pointer users enter
+once per task and leave only after their last pointer access/handler. A
+coordinator closes admission and waits for active users before reset/mutation.
+No signal-handler locks are involved. Coordinator must hold no lease, and users
+must not wait on it while leased; violating that rule deadlocks. The helper is
+optional and not automatically applied to unrelated native threads. A four-writer
+contract checks ordinary-data publication and exact dirty reporting across 200
+reset epochs. SDK EBOOT builds pass; hosted epoch validation pending.
+
 Still required: hosted validation of expanded controls, measured dirty-scan/reset overhead, native
 address reservation/backing verification, signal router integration and explicit
 16 KiB-aware loader/memory/patch/plugin consumers. No game-generated layout is
