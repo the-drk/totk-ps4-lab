@@ -160,3 +160,10 @@ Epoch admission closure/publication and five invalid-lifecycle controls passed
 at `000669a`: TSan for normal synchronization and ASan/UBSan child controls,
 20 repetitions each:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49129702479 .
+
+At `7ad73b3`, the 5,000-layout occupancy oracle and expanded core hashes passed
+O0/O2/O3 ASan/UBSan, 20 repetitions:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49130505300 .
+The separate race/lifecycle evidence recorder also passed with exact coverage,
+clean pinned/source revisions and input/binary hashes:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49130505204 .

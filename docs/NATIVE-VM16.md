@@ -157,7 +157,9 @@ return the required count without resetting source dirtiness. Tests include
 5,000 independent bitmap/range/capacity oracle cases. This helper is not connected
 to renderer consumers and owns no epoch. Callers must retain/report all source
 entries until downstream invalidation completes. SDK EBOOT passes; hosted
-validation pending. The exact core evidence set now requires twelve contracts.
+validation passed as part of the twelve-contract O0/O2/O3 ASan/UBSan matrix,
+20 repetitions, at `dda99d6`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49130782058 .
 The IO contract additionally drains three dirty native pages through a one-entry
 report buffer inside one closed epoch. It expands and applies all logical
 invalidations **before** resetting each source report, checking exactly twelve

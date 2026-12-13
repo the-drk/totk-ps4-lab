@@ -30,7 +30,7 @@ static void model_contract(void) {
     for (unsigned step = 0; step < STEPS; ++step) {
         size_t first = next_random() % COUNT;
         size_t length = 1 + next_random() % (COUNT - first);
-        unsigned operation = next_random() % 5;
+        unsigned operation = next_random() % 6;
         if (operation == 0) {
             int valid = 1;
             for (size_t i = first; i < first + length; ++i)
@@ -53,7 +53,7 @@ static void model_contract(void) {
                 value[i] = (unsigned char)next_random();
                 *(volatile unsigned char *)(base + i * LAB_VM16_PAGE) = value[i]; dirty[i] = 1;
             }
-        } else {
+        } else if (operation == 4) {
             uintptr_t pages[COUNT];
             size_t capacity = next_random() % (COUNT + 1), expected = 0;
             int reset = next_random() & 1;
@@ -64,6 +64,16 @@ static void model_contract(void) {
                 if (reset) dirty[i] = 0;
             }
             REQUIRE(found == expected);
+        } else {
+            size_t byte_first = first * LAB_VM16_PAGE + next_random() % LAB_VM16_PAGE;
+            size_t byte_end = (first + length) * LAB_VM16_PAGE - next_random() % LAB_VM16_PAGE;
+            if (byte_end <= byte_first) byte_end = byte_first + 1;
+            int valid = 1;
+            for (size_t i = byte_first / LAB_VM16_PAGE; i <= (byte_end - 1) / LAB_VM16_PAGE; ++i)
+                if (permission[i] != LAB_VM16_RW) valid = 0;
+            REQUIRE(lab_vm16_prepare_write(watched, byte_first, byte_end - byte_first) == valid);
+            if (valid) for (size_t i = byte_first / LAB_VM16_PAGE; i <= (byte_end - 1) / LAB_VM16_PAGE; ++i)
+                dirty[i] = 1;
         }
         // Independent run oracle after every operation, including rejected
         // mixed-range mutations; inspect ordinary bytes only when accessible.
