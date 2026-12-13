@@ -1,0 +1,66 @@
+name: Real runtime dispatcher slice
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['src/platform/memory_alloc_posix.c', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tools/check_runtime_dispatch.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
+permissions:
+  contents: read
+concurrency:
+  group: runtime-dispatch-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  execute:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        optimization: [0, 2, 3]
+        sanitizer: [none, address-undefined]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch pc-recomp
+      - name: Build unmodified pinned dispatcher with native memory adapters
+        env:
+          OPT: ${{ matrix.optimization }}
+          SAN: ${{ matrix.sanitizer }}
+        run: |
+          FLAGS="-O$OPT -g -fno-omit-frame-pointer -fno-pie"
+          if [ "$SAN" != none ]; then FLAGS="$FLAGS -fsanitize=address,undefined"; fi
+          cmake -S . -B build/dispatch -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS=-no-pie
+          cmake --build build/dispatch --target runtime_dispatch_contract runtime_dispatch_reject memory_alloc_contract --parallel 2
+      - name: Repeat executable contracts and isolated native faults
+        run: |
+          ctest --test-dir build/dispatch -R 'upstream_(runtime_dispatch|memory_alloc)' \
+            --repeat until-fail:10 --output-on-failure --output-junit dispatch.xml
+          (ulimit -s 256; build/dispatch/runtime_dispatch_contract 0)
+          git diff --exit-code -- refs/pc-recomp
+          git -C refs/pc-recomp status --porcelain > build/dispatch/reference-status.txt
+          test ! -s build/dispatch/reference-status.txt
+          git rev-parse HEAD > build/dispatch/source-commit.txt
+          git -C refs/pc-recomp rev-parse HEAD > build/dispatch/reference-commit.txt
+          clang --version > build/dispatch/compiler.txt
+          sha256sum refs/pc-recomp/runtime/dispatch.c src/platform/memory_alloc_posix.c tests/runtime_dispatch*.c \
+            build/dispatch/runtime_dispatch_contract build/dispatch/runtime_dispatch_reject build/dispatch/memory_alloc_contract > build/dispatch/sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: runtime-dispatch-O${{ matrix.optimization }}-${{ matrix.sanitizer }}
+          path: |
+            build/dispatch/dispatch.xml
+            build/dispatch/*-commit.txt
+            build/dispatch/compiler.txt
+            build/dispatch/sha256.txt
+            build/dispatch/dispatch-fatal-controls/
+            build/dispatch/Testing/Temporary/LastTest.log
+          retention-days: 14
+  analysis:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch pc-recomp
+      - run: |
+          clang --analyze -Wall -Wextra -Werror -Xanalyzer -analyzer-werror \
+            -I refs/pc-recomp/runtime/platform src/platform/memory_alloc_posix.c -o memory.plist

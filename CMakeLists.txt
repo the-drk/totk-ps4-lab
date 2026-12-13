@@ -128,6 +128,7 @@ if(TOTK_PC_SOURCE)
             src/platform/lab_guest_memory.c src/platform/lab_stream.c src/platform/lab_io_queue.c
             src/platform/rmutex_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/fs_query_posix.c)
+        target_sources(ps4_adapter_compile PRIVATE src/platform/memory_alloc_posix.c)
         target_include_directories(ps4_adapter_compile PRIVATE
             "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(ps4_adapter_compile PRIVATE -Wall -Wextra -Werror
@@ -161,6 +162,33 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
+        add_executable(memory_alloc_contract tests/memory_alloc_contract.c src/platform/memory_alloc_posix.c)
+        target_include_directories(memory_alloc_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(memory_alloc_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        target_link_libraries(memory_alloc_contract PRIVATE Threads::Threads)
+        add_test(NAME upstream_memory_alloc_contract COMMAND memory_alloc_contract)
+        set_tests_properties(upstream_memory_alloc_contract PROPERTIES TIMEOUT 45)
+        if(CMAKE_C_COMPILER_ID MATCHES "Clang")
+            find_package(Python3 REQUIRED COMPONENTS Interpreter)
+            foreach(target runtime_dispatch_contract runtime_dispatch_reject)
+                add_executable(${target} tests/${target}.c tests/runtime_dispatch_support.c
+                    src/platform/memory_alloc_posix.c "${TOTK_PC_SOURCE}/runtime/dispatch.c")
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+                target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+                target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                    -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+                target_link_libraries(${target} PRIVATE Threads::Threads)
+            endforeach()
+            foreach(mode 0 1 2)
+                add_test(NAME upstream_runtime_dispatch_mode_${mode} COMMAND runtime_dispatch_contract ${mode})
+                set_tests_properties(upstream_runtime_dispatch_mode_${mode} PROPERTIES TIMEOUT 60)
+            endforeach()
+            add_test(NAME upstream_runtime_dispatch_reject COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_dispatch.py"
+                --executable $<TARGET_FILE:runtime_dispatch_reject>
+                --output "${CMAKE_CURRENT_BINARY_DIR}/dispatch-fatal-controls")
+            set_tests_properties(upstream_runtime_dispatch_reject PROPERTIES TIMEOUT 120)
+        endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)
             target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")

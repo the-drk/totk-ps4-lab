@@ -2,6 +2,7 @@
   "schema": 1,
   "required_definitions": [
     "plat_aligned_alloc", "plat_aligned_free",
+    "plat_mem_alloc", "plat_mem_protect", "plat_commit_info",
     "plat_cond_broadcast", "plat_cond_init", "plat_cond_signal", "plat_cond_wait", "plat_cond_wait_ns",
     "plat_counter", "plat_counter_hz",
     "plat_event_init", "plat_event_reset", "plat_event_set", "plat_event_wait", "plat_event_wait_ns",
