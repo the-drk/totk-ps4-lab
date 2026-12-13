@@ -13,7 +13,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
-enum { IDLE, REQUEST, CAPTURING, STOPPED, GO };
+enum { IDLE, PREPARING, REQUEST, CAPTURING, STOPPED, RESUMING, GO };
 struct PlatIntr {
     pthread_t thread;
     int state, alive;
@@ -21,6 +21,8 @@ struct PlatIntr {
     stack_t old_stack;
     void *mapping;
     size_t mapped_bytes;
+    int controller_set;
+    pthread_t controller;
 };
 static _Thread_local PlatIntr *mine;
 static pthread_mutex_t install_gate = PTHREAD_MUTEX_INITIALIZER;
@@ -136,7 +138,16 @@ int plat_intr_stop(PlatIntr *self, uint64_t *rip, uint64_t *rsp) {
     if (!self || !rip || !rsp || !__atomic_load_n(&self->alive, __ATOMIC_ACQUIRE)
         || pthread_equal(self->thread, pthread_self())) return 0;
     int expected = IDLE;
-    if (!__atomic_compare_exchange_n(&self->state, &expected, REQUEST, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
+    if (!__atomic_compare_exchange_n(&self->state, &expected, PREPARING, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
+    // Single controlling native thread per handle. Bind only after exclusive
+    // request acquisition, so competing callers cannot race controller fields.
+    if (self->controller_set && !pthread_equal(self->controller, pthread_self())) {
+        __atomic_store_n(&self->state, IDLE, __ATOMIC_RELEASE); return 0;
+    }
+    if (!self->controller_set) {
+        self->controller = pthread_self(); self->controller_set = 1;
+    }
+    __atomic_store_n(&self->state, REQUEST, __ATOMIC_RELEASE);
     if (pthread_kill(self->thread, SIGUSR2)) {
         __atomic_store_n(&self->state, IDLE, __ATOMIC_RELEASE); return 0;
     }
@@ -153,7 +164,11 @@ int plat_intr_stop(PlatIntr *self, uint64_t *rip, uint64_t *rsp) {
     }
 }
 int plat_intr_resume(PlatIntr *self, uint64_t target) {
-    if (!self || __atomic_load_n(&self->state, __ATOMIC_ACQUIRE) != STOPPED) return 0;
+    if (!self || __atomic_load_n(&self->state, __ATOMIC_ACQUIRE) != STOPPED
+        || !self->controller_set || !pthread_equal(self->controller, pthread_self())) return 0;
+    int expected = STOPPED;
+    if (!__atomic_compare_exchange_n(&self->state, &expected, RESUMING, 0,
+            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return 0;
     self->target = target;
     __atomic_store_n(&self->state, GO, __ATOMIC_RELEASE);
     // No locks, allocation or target-owned resources may be used here.

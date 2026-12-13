@@ -128,3 +128,14 @@ eventual-stop assertions, retain the intentional blocked-signal timeout check an
 print failure line numbers. The backend's 10 ms timeout is unchanged. Scheduling
 is a plausible cause of that silent failure, not a proven diagnosis; further
 matrix/stress results must be retained rather than deleting the failed evidence.
+
+Bounded eventual-stop tests and exact nine-contract evidence passed at `436a41d`,
+ASan/UBSan optimization 0/2/3, 20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49128400568 .
+
+The next interruption hardening binds one controlling native thread per handle
+under an exclusive preparation state and claims resume before publishing its
+redirect payload. A competing controller is tested while a target is stopped.
+This rejects unsupported ownership instead of allowing racing resume writers.
+SDK builds pass; hosted validation pending. Process signal restoration remains
+open because pending cancelled signals must not be released to SIG_DFL.

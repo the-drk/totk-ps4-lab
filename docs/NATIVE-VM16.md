@@ -97,6 +97,22 @@ A wrapped-call control checks 63-page and 65-page runs each use one syscall.
 Post-change validation and costs are tracked separately; no cross-run speedup
 claim is made without accounting for runner differences.
 
+The paired same-runner experiment at `4be1fa2` completed:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49128316416 .
+Median reset costs, five alternating-order samples per variant:
+
+| Region / dirtiness | Single-page baseline | Batched | Baseline / batched |
+| --- | ---: | ---: | ---: |
+| 4 MiB / 4 isolated pages | 17.6 us | 19.0 us | 0.93x |
+| 4 MiB / fully dirty | 837 us | 24.3 us | 34.4x |
+| 64 MiB / 64 isolated pages | 221 us | 223 us | 0.99x |
+| 64 MiB / fully dirty | 13.9 ms | 438 us | 31.7x |
+
+This supports batching **dense reset operations on that Linux runner**. Sparse
+resets did not improve and slightly regressed; first-write trapping remains the
+dominant cost for many workloads. It does not establish total-frame improvement
+or PS4 performance. Raw JSONL, binary hashes and machine details remain artifacts.
+
 Still required: hosted validation of expanded controls, measured dirty-scan/reset overhead, native
 address reservation/backing verification, signal router integration and explicit
 16 KiB-aware loader/memory/patch/plugin consumers. No game-generated layout is

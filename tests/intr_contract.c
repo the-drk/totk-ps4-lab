@@ -27,6 +27,12 @@ static unsigned redirect_ready;
 extern void lab_intr_redirect_wait(unsigned *ready);
 extern void lab_intr_redirect_return(void);
 static void foreign_handler(int signal) { (void)signal; }
+static void *foreign_controller(void *unused) {
+    (void)unused;
+    uint64_t rip, rsp;
+    if (plat_intr_resume(handle, 0) || plat_intr_stop(handle, &rip, &rsp)) abort();
+    return NULL;
+}
 static void *redirect_worker(void *unused) {
     (void)unused;
     handle = plat_intr_self();
@@ -72,6 +78,10 @@ int main(void) {
     for (unsigned i = 0; i < 100; ++i) {
         if (!stop_eventually(handle, &rip, &rsp) || !rip || !rsp) abort();
         uint64_t before = __atomic_load_n(&progress, __ATOMIC_RELAXED);
+        if (i == 0) {
+            pthread_t other;
+            if (pthread_create(&other, NULL, foreign_controller, NULL) || pthread_join(other, NULL)) abort();
+        }
         plat_sleep_ns(100000);
         if (__atomic_load_n(&progress, __ATOMIC_RELAXED) != before) abort();
         if (plat_intr_stop(handle, &rip, &rsp) || !plat_intr_resume(handle, 0)
