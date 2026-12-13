@@ -182,6 +182,8 @@ if(TOTK_PC_SOURCE)
             # its intentional boolean SIMD bitwise operations without editing it.
             set_source_files_properties("${TOTK_PC_SOURCE}/runtime/dispatch.c" PROPERTIES
                 COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical")
+            set_source_files_properties("${TOTK_PC_SOURCE}/runtime/hostfn.c" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical")
             find_package(Python3 REQUIRED COMPONENTS Interpreter)
             foreach(target runtime_dispatch_contract runtime_dispatch_reject)
                 add_executable(${target} tests/${target}.c tests/runtime_dispatch_support.c
@@ -201,6 +203,24 @@ if(TOTK_PC_SOURCE)
                 --executable $<TARGET_FILE:runtime_dispatch_reject>
                 --output "${CMAKE_CURRENT_BINARY_DIR}/dispatch-fatal-controls")
             set_tests_properties(upstream_runtime_dispatch_reject PROPERTIES TIMEOUT 120)
+            foreach(target runtime_hostfn_contract runtime_hostfn_reject)
+                add_executable(${target} tests/${target}.c tests/runtime_hostfn_support.c
+                    tests/runtime_dispatch_support.c src/platform/memory_alloc_posix.c
+                    "${TOTK_PC_SOURCE}/runtime/dispatch.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+                target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                    -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+                target_link_libraries(${target} PRIVATE Threads::Threads)
+            endforeach()
+            foreach(mode 0 1 2)
+                add_test(NAME upstream_runtime_hostfn_mode_${mode} COMMAND runtime_hostfn_contract ${mode})
+                set_tests_properties(upstream_runtime_hostfn_mode_${mode} PROPERTIES TIMEOUT 60)
+            endforeach()
+            add_test(NAME upstream_runtime_hostfn_reject COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_hostfn.py"
+                --executable $<TARGET_FILE:runtime_hostfn_reject>
+                --output "${CMAKE_CURRENT_BINARY_DIR}/hostfn-fatal-controls")
+            set_tests_properties(upstream_runtime_hostfn_reject PROPERTIES TIMEOUT 120)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)
