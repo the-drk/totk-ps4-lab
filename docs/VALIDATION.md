@@ -2,6 +2,43 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Diagnostic package journal readiness (2026-12-13)
+
+Final implementation revision `5278669` passed all six journal sanitizer jobs:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49097743572 .
+Clang and GCC each exercised `-O0`, `-O2` and `-O3` with ASan/UBSan, repeating
+the contract 25 times per lane (150 successful executions). Downloaded artifacts
+from all six lanes contain the expected passing JUnit case; hosted logs confirm
+25 repetitions in each lane. The Clang `-O3` JUnit output was inspected directly.
+
+The extracted bounded journal uses checked `fsync` checkpoints at begin, suite
+entry/exit, summary and close. Writes handle short counts and EINTR; flushes
+retry EINTR, errors remain sticky, and native close is never retried. Contracts
+inject zero writes, ENOSPC, failed flush and failed close, enforce the 1 MiB cap,
+reject oversized records, and reject final symlinks, FIFO and directory targets.
+A child flushes a suite-entry record and calls `_exit(23)` without cleanup; the
+parent verifies the record is readable afterward. This demonstrates process-exit
+recovery on hosted Linux, not power-loss or directory-entry durability on PS4.
+
+The eleven-suite runner now reports persistence failures explicitly and returns
+failure even when the final flush/close fails after its summary. Its initial
+flush checkpoint is covered by the watchdog. Successful schema-4 record ordering
+is unchanged. No rotation or automatic deletion is implemented; a full journal
+fails visibly. The console path remains `/data/totk-ps4-lab/diagnostic.jsonl`.
+
+All six final bring-up jobs and repository checks passed at `5278669`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49097743591 and
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49097743593 .
+Filesystem regressions passed at `dabedd6`, and I/O regressions at `4ac7017`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49097509486 and
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49097630338 .
+
+No local C compilation, SDK installation, fresh SDK cross-build, package creation
+or console deployment occurred in this pass. Toolchain inputs remain unpinned;
+console storage behavior and package identity/artwork remain unvalidated. See
+`FIRST-PACKAGE.md` for ordered approval/build/console gates and the conditional
+1–3 focused working day estimate for an asset-free diagnostic PKG, not game boot.
+
 ## Real host registry plus dispatcher integration (2026-12-13)
 
 The two-unit executable slice links unmodified pinned `hostfn.c` and `dispatch.c`
