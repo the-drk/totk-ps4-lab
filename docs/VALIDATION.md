@@ -2,6 +2,59 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Read-only runtime filesystem query increment (2026-12-13)
+
+The six-query backend and three original host suites were implemented through
+`9022fcb`; evidence configuration was finalized in `978d13d`. Verification was
+performed in GitHub Actions, not by local compilation or SDK execution.
+
+- Final query matrix at `978d13d` passed all seven jobs:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49094147258
+  Six Clang/GCC `-O0/-O2/-O3` ASan/UBSan lanes each repeated three suites 25 times
+  (450 suite executions). TSan repeated two suites ten times; static analysis
+  passed without suppressions. JUnit, selected CMake flags and binary hashes are
+  retained in artifacts.
+- The complete bring-up regression and new reference-rejection controls passed
+  at `978d13d`:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49094147259
+  The new query/descriptor suites are included in its repeated sanitizer gates.
+- All seven existing I/O optimization/static-analysis jobs passed at `978d13d`:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49094147207
+- Final repository checks at `978d13d` passed 27 Python tests, the tracked-path
+  guard and both original host checks:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49094147211
+
+The required external platform baseline is 49 definitions. Actual unmodified
+`fs_host.c` object imports for kind, link count, enumeration, mtime, volume space
+and last OS error now resolve to original adapters; missing-service negative
+controls protect that gate. Runtime audit schema 3 fingerprints selected source
+inputs, adapter/runtime objects and both partial links, records compiler/flags,
+and rejects modified references even with the expected HEAD. Hosted disposable
+clones verify rejection of tracked edits, untracked headers and wrong revisions
+without mutating `refs/` or fetching more history.
+
+The query tests use 4000 concurrent listings per suite execution, independent TLS
+errors, recursive and early-stop callbacks, final-component symlink rejection,
+hard links, dangling links, timestamps and space-output preservation. A 128-entry
+oracle replaces a directory pathname inside a callback and verifies subsequent
+metadata still comes from the open original tree. Fault tests exercise EINTR,
+native errors, overflow, primary-vs-close error precedence and 2000 mixed cleanup
+iterations with a process-local descriptor limit of at most 64.
+
+The `3450441` GCC `-O3` query evidence and `8eea666` runtime audit artifacts were
+downloaded and inspected; final `978d13d` Clang `-O3` query evidence was also
+downloaded. No C suites, SDK builds or sanitizer tests were run
+locally during this increment. An exploratory local read-only kit search failed
+because of shell quoting; it supplied no evidence and was not retried. No kit or
+reference files were modified.
+
+PS4 API availability for the new backend has not been SDK-validated; source
+inclusion in the compile-only archive is not a successful cross-build claim.
+Writable/save operations, fibers/interruption, runtime direct-pointer VM and
+graphics/audio/input remain missing. Final-component nofollow is not a sandbox,
+and directory enumeration is not a snapshot. See `FILESYSTEM-QUERIES.md` for
+deliberately strict special-file, metadata-failure and symlink semantics.
+
 ## Asynchronous I/O, scatter commits and native lock bring-up
 
 Final implementation commit `44c319ad0d5ef961917ff20f4a6fa6f53f24e489`
