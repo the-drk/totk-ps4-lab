@@ -12,10 +12,11 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
-static int fault, retries, opened, closed;
+static int fault, retries, opened, closed, open_error;
 int __real_open(const char *, int, ...);
 int __wrap_open(const char *path, int flags, ...) {
     if (fault == 1) { errno = EACCES; return -1; }
+    if (fault == 19) { errno = open_error; return -1; }
     if (fault == 2 && !retries++) { errno = EINTR; return -1; }
     int fd = __real_open(path, flags);
     if (fd >= 0) ++opened;
@@ -121,6 +122,15 @@ int main(int argc, char **argv) {
         if (!fault) REQUIRE(result == PLAT_FS_OK && calls > 0);
         else REQUIRE(result == PLAT_FS_ERROR && !calls);
         REQUIRE(opened == closed);
+    }
+    fault = 19;
+    const int native_errors[] = {ENOENT, ENOTDIR, EEXIST, ENOTEMPTY, EBUSY, EPERM};
+    const int platform_errors[] = {PLAT_FS_NOT_FOUND, PLAT_FS_NOT_FOUND, PLAT_FS_EXISTS,
+        PLAT_FS_NOT_EMPTY, PLAT_FS_BUSY, PLAT_FS_ERROR};
+    for (unsigned i = 0; i < sizeof(native_errors) / sizeof(native_errors[0]); ++i) {
+        open_error = native_errors[i];
+        REQUIRE(plat_fs_list(path, count, &calls) == platform_errors[i]
+            && plat_fs_os_error() == open_error && opened == closed);
     }
     puts("PASS filesystem query native faults, EINTR retries, output preservation, overflow and descriptor balance");
     return 0;
