@@ -28,6 +28,11 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
+    # Positive control for the weak ELF bounds when no linker sections exist.
+    empty = subprocess.run([str(args.executable.resolve()), "empty-linker-tables"],
+                           capture_output=True, text=True, timeout=15)
+    if empty.returncode != 0:
+        raise SystemExit(f"FAIL absent ELF section bounds: {empty.returncode}\n{empty.stderr}")
     results = []
     for name, diagnostic in CASES.items():
         process = subprocess.run([str(args.executable.resolve()), name], capture_output=True, text=True, timeout=15)

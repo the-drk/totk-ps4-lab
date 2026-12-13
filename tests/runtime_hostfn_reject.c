@@ -16,6 +16,13 @@ int main(int argc, char **argv) {
     if (argc != 2) return 90;
     Cpu cpu = {0};
     const char *mode = argv[1];
+    if (!strcmp(mode, "empty-linker-tables")) {
+        // This executable deliberately links no section-contributing fixtures.
+        if (hostfn_table_size(0) || hostfn_table_size(1)
+            || hostfn_table_name(0, 0) || hostfn_table_name(1, 0)
+            || hostfn_override("missing") || hostfn_observer("missing")) return 93;
+        return 0;
+    }
     if (!strcmp(mode, "null-name")) hostfn_register(NULL, target);
     else if (!strcmp(mode, "null-function")) hostfn_register("test", NULL);
     else if (!strcmp(mode, "late-register")) { hostfn_seal(); hostfn_register("late", target); }
