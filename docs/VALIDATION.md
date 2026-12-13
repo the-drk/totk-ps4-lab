@@ -2,6 +2,52 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Executable real dispatcher slice (2026-12-13)
+
+Implementation/evidence revision `dd0a0f0` passed the complete eight-job dispatcher
+workflow: https://github.com/the-drk/totk-ps4-lab/actions/runs/49095446995
+The executable links the unmodified pinned `dispatch.c` to original native
+allocation/protection adapters, synthetic target functions and explicitly
+test-only scheduler/log/loading fixtures. This is the first executable proof
+for this selected runtime unit, not a full game runtime link.
+
+- Six Clang lanes (`-O0/-O2/-O3`, each unsanitized and ASan/UBSan) repeated six
+  suites ten times: 360 suite executions, including 180 million-call chains,
+  14.4 million concurrent dispatch calls and 1320 isolated fatal controls.
+- Each lane additionally completed a million-call chain with a 256 KiB native
+  stack. Modes 0/1/2 and both AB routing branches passed.
+- TSan repeated all three dispatcher modes ten times without intentional native
+  fault probes. Native allocator/protection static analysis passed.
+- Native memory suites observed real SIGSEGV/SIGBUS denied-access signals,
+  neighboring-page independence, concurrent allocation publication, deterministic
+  failure rollback, and modeled 16 KiB rejection of 4 KiB permission requests.
+- Exact JUnit coverage, all 22 fatal-control identities/exit codes, effective
+  CMake flags and selected source/executable hashes were retained. The `-O3`
+  ASan/UBSan artifact was downloaded and inspected.
+
+Existing regressions also passed at `dd0a0f0`:
+bring-up https://github.com/the-drk/totk-ps4-lab/actions/runs/49095447017 ;
+I/O https://github.com/the-drk/totk-ps4-lab/actions/runs/49095447057 ;
+repository checks https://github.com/the-drk/totk-ps4-lab/actions/runs/49095447022 .
+
+Initial hosted attempts correctly failed on a pinned SIMD warning policy and a
+test replacement function linked below the dispatcher's anchor window. The
+reference remained unchanged: a source-specific warning exception and rerouting
+to an already registered synthetic function corrected the laboratory build and
+fixture. No local C compilation, SDK build or console execution was performed.
+
+The required adapter baseline is now 52 definitions. The real-object audit also
+requires all three dispatcher memory imports to resolve, with missing-service
+negative controls. `plat_commit_info` reports documented unknown values, not
+invented commit statistics. Allocations are intentionally process-lifetime.
+The final import gate at `4421b1d` passed all six bring-up jobs:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49095856768 ; repository checks
+also passed: https://github.com/the-drk/totk-ps4-lab/actions/runs/49095856848 .
+The pinned reroute implementation requests 4 KiB protection transitions and is
+therefore unsupported on a 16 KiB native-page system by this strict backend.
+See `RUNTIME-DISPATCH.md` for the complete production/test boundary and remaining
+VM, scheduler, generated-header, graphics and console integration limitations.
+
 ## Read-only runtime filesystem query increment (2026-12-13)
 
 The six-query backend and three original host suites were implemented through
