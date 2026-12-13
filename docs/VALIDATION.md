@@ -2,6 +2,52 @@
 
 Date: 2026-12-06. No console tests performed.
 
+## Real host registry plus dispatcher integration (2026-12-13)
+
+The two-unit executable slice links unmodified pinned `hostfn.c` and `dispatch.c`
+with original native memory adapters. All eight hosted jobs passed at `1862871`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49096673942 .
+Cross-object ELF section coverage also passed all eight jobs at `7d615e0`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49096780467 .
+The final absent-section control at `432088b` passed all eight jobs:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49096869643 .
+Repository checks passed at the same revision:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49096869629 .
+All six final bring-up regression jobs passed at `432088b`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49096869669 .
+The unchanged filesystem-query and I/O regressions passed at `7d615e0`:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49096780410 and
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49096780396 .
+
+Each six-lane Clang optimization/sanitizer matrix now repeats ten suites ten
+times (600 suite executions). Added host-registry coverage includes 180 positive
+suite executions with 14.4 million exactly counted concurrent host calls and
+780 isolated host-registry fatal controls, in addition to existing dispatcher
+and native memory contracts. TSan repeats six positive mode tests ten times;
+intentional native faults/fatal children stay outside that lane.
+
+The real registry discovers linked overrides/observers across two translation
+units, honors dynamic override precedence, deduplicates identical registrations,
+seals automatically at the first call, transports eight arguments, and restores
+PC/LR across nested host calls and observer/original calls. Synthetic callee-saved
+state and zero-argument calls are checked. Exact TLS-backed counting, disabled
+counting, trace-only counting and quiescent reporting are exercised. Test-only
+callbacks check the real registry's host-depth and blocking branches without
+pretending to implement virtual-core scheduling.
+
+Fatal controls require exact exit 70 plus diagnostic substrings for invalid
+registration, argument bounds, observer misuse, capacity, late calls, direct bad
+entry and return sentinel paths. The rejection executable has no linked tables;
+an additional positive control checks absent weak ELF sections.
+
+The `1862871` Clang `-O3` ASan/UBSan evidence artifact was downloaded and inspected:
+all ten expected JUnit cases and source/reference identities were present.
+Initial fixture builds failed until platform include paths and the loader-private
+observer-registration declaration were supplied; the reference was never edited.
+No C compilation, SDK build, game data processing or console execution occurred
+locally. The platform-definition baseline remains 52: this increment supplies
+no fabricated production loader or scheduler APIs. See `RUNTIME-HOST-CALLS.md`.
+
 ## Executable real dispatcher slice (2026-12-13)
 
 Implementation/evidence revision `dd0a0f0` passed the complete eight-job dispatcher
