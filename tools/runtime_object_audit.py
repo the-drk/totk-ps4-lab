@@ -85,6 +85,11 @@ def main():
             item["weak_unresolved"] = sorted(weak)
         units.append(item)
     check_compilation_gate(units)
+    fs = next(unit for unit in units if unit["source"] == "fs_host.c")
+    query_services = {"plat_fs_kind", "plat_fs_links", "plat_fs_list", "plat_fs_mtime",
+                      "plat_fs_os_error", "plat_fs_space"}
+    if not query_services <= set(fs["adapter_satisfied"]):
+        raise SystemExit("Real fs_host object no longer resolves every read-only query service")
     subprocess.run(["python3", str(args.reference / "tools/check_isa.py"),
                     "--objdump", "/usr/bin/objdump", *map(str, objects)], check=True)
     # A relocatable link resolves actual inter-object references while preserving

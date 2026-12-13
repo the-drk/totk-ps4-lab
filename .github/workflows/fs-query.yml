@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/platform/fs_query_posix.c', 'tests/fs_query*', 'CMakeLists.txt', '.github/workflows/fs-query.yml']
+    paths: ['src/platform/fs_query_posix.c', 'tests/fs_query*', 'tests/fs_directory*', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/fs-query.yml']
 permissions:
   contents: read
 concurrency:
@@ -31,23 +31,20 @@ jobs:
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DCMAKE_C_FLAGS="-O$OPT -g -fsanitize=address,undefined -fno-omit-frame-pointer -fno-pie" \
             -DCMAKE_EXE_LINKER_FLAGS=-no-pie
-          cmake --build build/query --target fs_query_contract fs_query_failure_contract --parallel 2
+          cmake --build build/query --target fs_query_contract fs_query_failure_contract fs_directory_contract --parallel 2
       - name: Repeat query, callback, TLS and rollback contracts
         run: |
-          ctest --test-dir build/query -R 'upstream_fs_query(_failure)?_contract' \
-            --repeat until-fail:25 --output-on-failure --output-junit query.xml
-          git rev-parse HEAD > build/query/source-commit.txt
-          '${{ matrix.compiler }}' --version > build/query/compiler.txt
-          sha256sum build/query/fs_query_contract build/query/fs_query_failure_contract > build/query/executables.sha256
+          ctest --test-dir build/query -R 'upstream_fs_(query|query_failure|directory)_contract' \
+            --repeat until-fail:25 --output-on-failure --output-junit stress.xml
+          python3 tools/hosted_evidence.py --build build/query --compiler '${{ matrix.compiler }}' \
+            --optimization '${{ matrix.optimization }}' --repetitions 25 --profile fs-query --output build/query/evidence.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: fs-query-${{ matrix.compiler }}-O${{ matrix.optimization }}
           path: |
-            build/query/query.xml
-            build/query/source-commit.txt
-            build/query/compiler.txt
-            build/query/executables.sha256
+            build/query/stress.xml
+            build/query/evidence.json
             build/query/Testing/Temporary/LastTest.log
           retention-days: 14
   races-and-analysis:
@@ -60,8 +57,8 @@ jobs:
         run: |
           cmake -S . -B build/query-tsan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS='-O2 -g -fsanitize=thread -fno-omit-frame-pointer'
-          cmake --build build/query-tsan --target fs_query_contract --parallel 2
-          ctest --test-dir build/query-tsan -R '^upstream_fs_query_contract$' \
+          cmake --build build/query-tsan --target fs_query_contract fs_directory_contract --parallel 2
+          ctest --test-dir build/query-tsan -R '^upstream_fs_(query|directory)_contract$' \
             --repeat until-fail:10 --output-on-failure --output-junit races.xml
       - name: Static analysis without suppressed diagnostics
         run: |

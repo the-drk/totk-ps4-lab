@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -43,13 +44,17 @@ int __real_fstatat(int, const char *, struct stat *, int);
 int __wrap_fstatat(int fd, const char *name, struct stat *out, int flags) {
     if (fault == 7) { errno = ENOENT; return -1; }
     if (fault == 8 && !retries++) { errno = EINTR; return -1; }
-    return __real_fstatat(fd, name, out, flags);
+    int rc = __real_fstatat(fd, name, out, flags);
+    if (!rc && fault == 16) out->st_size = -1;
+    return rc;
 }
 int __real_lstat(const char *, struct stat *);
 int __wrap_lstat(const char *path, struct stat *out) {
     if (fault == 9) { errno = EACCES; return -1; }
     if (fault == 10 && !retries++) { errno = EINTR; return -1; }
-    return __real_lstat(path, out);
+    int rc = __real_lstat(path, out);
+    if (!rc && fault == 17) out->st_nlink = (uint64_t)INT_MAX + 1;
+    return rc;
 }
 int __real_statvfs(const char *, struct statvfs *);
 int __wrap_statvfs(const char *path, struct statvfs *out) {
@@ -93,6 +98,12 @@ int main(int argc, char **argv) {
         else REQUIRE(!ok && available == 123 && total == 456
             && plat_fs_os_error() == (fault == 11 ? ENOSPC : EOVERFLOW));
     }
+    fault = 16;
+    int calls = 0;
+    REQUIRE(plat_fs_list(path, count, &calls) == PLAT_FS_ERROR && !calls
+        && plat_fs_os_error() == EOVERFLOW && opened == closed);
+    fault = 17;
+    REQUIRE(!plat_fs_links(path) && plat_fs_os_error() == EOVERFLOW);
     puts("PASS filesystem query native faults, EINTR retries, output preservation, overflow and descriptor balance");
     return 0;
 }

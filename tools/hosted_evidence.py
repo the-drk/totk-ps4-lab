@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 
 IO_TESTS = {f"upstream_{name}_contract" for name in (
     "file", "file_metadata", "file_failure", "stream", "scatter", "io_queue", "io_queue_failure", "rmutex", "rmutex_failure", "once", "vector_atomic")}
+QUERY_TESTS = {f"upstream_fs_{name}_contract" for name in ("query", "query_failure", "directory")}
 
 
 def junit_summary(path, required):
@@ -55,15 +56,17 @@ def main():
     parser.add_argument("--optimization", choices=("0", "2", "3"), required=True)
     parser.add_argument("--repetitions", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--profile", choices=("io", "fs-query"), default="io")
     args = parser.parse_args()
     if not 1 <= args.repetitions <= 1000:
         parser.error("Repetitions must be bounded")
-    tests = junit_summary(args.build / "stress.xml", IO_TESTS)
+    required = IO_TESTS if args.profile == "io" else QUERY_TESTS
+    tests = junit_summary(args.build / "stress.xml", required)
     root = Path(__file__).resolve().parents[1]
-    binaries = [artifact(args.build / name.removeprefix("upstream_")) for name in sorted(IO_TESTS)]
+    binaries = [artifact(args.build / name.removeprefix("upstream_")) for name in sorted(required)]
     lock = json.loads((root / "sources.lock.json").read_text())
     report = {
-        "schema": 1, "source_commit": command("git", "rev-parse", "HEAD"),
+        "schema": 1, "profile": args.profile, "source_commit": command("git", "rev-parse", "HEAD"),
         "source_dirty": bool(command("git", "status", "--porcelain", "--untracked-files=no")),
         "reference_commit": lock["sources"]["pc-recomp"]["commit"],
         "compiler": command(args.compiler, "--version").splitlines()[0],
