@@ -40,6 +40,15 @@ labeled console-verified without execution on PS4. No deployment is authorized.
   frames, and a foreign-signal test checks ownership refusal. SDK and hosted
   validation of these additions are recorded separately; they do not validate
   arbitrary production redirection targets.
+- Capture-state and controlled-redirection matrix passed at `2ce1a64`, with
+  ASan/UBSan at optimization 0/2/3, 20 repetitions each:
+  https://github.com/the-drk/totk-ps4-lab/actions/runs/49124190664 .
+  The original O0 signal failure is no longer reproduced with machine-RSP
+  measurement. An ASan fake-stack local was a plausible cause, not conclusively
+  established by the old silent failure; new probes retain both measurements.
+- Fiber ABI fixture now explicitly seeds/checks RBX, RBP and R12-R15 over real
+  suspension and migration, with independent x87 rounding-control checks in the
+  fiber and both native threads. SDK EBOOT build passes; hosted matrix pending.
 
 The signal handshake currently uses the thread's existing alternate stack when
 one is installed, otherwise its native stack. It does not own/install an alternate
@@ -56,8 +65,8 @@ open; do not enable the guest scheduler on this candidate.
 
 ## Still required
 
-1. Validate migration at optimization levels 0/2/3 and with ASan; add ABI register
-   and guard/failure controls. Then define reviewed growth and TSan support.
+1. Extend the passing optimization 0/2/3 ASan migration matrix with explicit ABI
+   register and guard/failure controls. Then define reviewed growth and TSan support.
 2. Native guest mappings must reserve exact addresses without replacing foreign
    mappings, commit/decommit with zero-on-recommit, query state and retain direct
    pointer semantics. Resolve the 4 KiB guest/16 KiB native permission mismatch

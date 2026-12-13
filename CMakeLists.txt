@@ -131,7 +131,7 @@ if(TOTK_PC_SOURCE)
     target_compile_options(thread_identity_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     # Experimental fibers stay out of the production adapter archive until
     # stack-growth, migration and interruption interactions are validated.
-    add_executable(fiber_contract tests/fiber_contract.c src/experimental/fiber_posix.c
+    add_executable(fiber_contract tests/fiber_contract.c tests/fiber_abi_x86_64.S src/experimental/fiber_posix.c
         src/experimental/fiber_switch_x86_64.S src/platform/thread_identity_posix.c)
     target_include_directories(fiber_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_options(fiber_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
