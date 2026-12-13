@@ -20,6 +20,7 @@
     "plat_file_pwrite", "plat_file_fsync", "plat_fs_mkdir", "plat_fs_unlink",
     "plat_fs_rmdir", "plat_fs_link", "plat_fs_sync_dir", "plat_fs_rename", "plat_fs_busy_reason",
     "plat_fs_open", "plat_fs_create", "plat_file_set_size", "plat_file_write", "plat_file_set_readonly",
-    "plat_exit", "plat_setenv", "plat_process_id", "plat_process_cpu_ns"
+    "plat_exit", "plat_setenv", "plat_process_id", "plat_process_cpu_ns",
+    "plat_file_sync", "plat_file_flush", "plat_file_truncate"
   ]
 }

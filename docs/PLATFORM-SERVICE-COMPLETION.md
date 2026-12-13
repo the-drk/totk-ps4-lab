@@ -144,7 +144,34 @@ Output: `/root/totk-ps4-lab-build/process-image-runtime-audit` and
 `/root/totk-ps4-lab-build/process-image-adapters/coverage.json`. The selected audit
 records its conservative x86-64-v2 flags; SDK/contract builds keep Jaguar flags.
 
-## Native consumer failure-control follow-up
+## Public hosted verification restored
+
+At the owner's explicit request the repository was made public after a bounded
+review of 666 reachable historical blobs across 212 paths found no restricted
+paths, binary payloads or common credential patterns. This is not a comprehensive
+secrets or legal audit. Ignored game inputs, external references and SDK files
+were not added. Standard public hosted runners now execute successfully.
+
+Exact revision `f114d02` passed the 17-contract core O0/O2/O3 ASan/UBSan matrix,
+20 repetitions per contract (1,020 executions), including the previously unrun
+image/dispatch failure controls. The five service contracts passed the same
+matrix/repetition setup (300 executions). Native consumer static analysis passed.
+Evidence: core run `49157776003`, services `49157775925`, analysis `49157775802`.
+These supersede the earlier billing-blocked execution status for that revision.
+They do not establish console correctness or full-runtime integration.
+
+Follow-up implements `plat_file_sync` (fflush before fsync), `plat_file_flush`
+and `plat_file_truncate`. Path operations pin a regular inode, refuse final
+symlinks/non-regular objects, retry EINTR and report close failures. Truncation
+does not create absent files and rejects unrepresentable lengths. These are
+file-data barriers, not claims of directory/namespace crash durability.
+Contracts cover extension zero fill, stream writes, missing paths, symlinks,
+directories, overflow and fsync error/retry. Local hosted compilation, SDK
+production archive and 57 tooling tests passed. No standalone mutation EBOOT
+target exists; no EBOOT execution is claimed. Symbol audit: 82/165 external
+APIs defined, 83 absent; the selected partial link still has 16 missing imports.
+
+## Native consumer failure-control follow-up (historical compile-only checkpoint)
 
 Added VM-boundary image-construction fault injection for reservation failure,
 each of the two commits and each final permission seal. It checks exact cleanup

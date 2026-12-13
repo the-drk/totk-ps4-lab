@@ -41,6 +41,13 @@ int main(void) {
     fault = 1; check(!plat_file_fsync(file));
     fault = 2; check(plat_file_fsync(file) && !fault);
     plat_file_close(file);
+    fault = 1; check(!plat_file_flush(from));
+    fault = 2; check(plat_file_flush(from) && !fault);
+    FILE *stream = fopen(from, "r+b"); check(stream != NULL);
+    check(fwrite("safe", 1, 4, stream) == 4);
+    fault = 1; check(!plat_file_sync(stream));
+    fault = 2; check(plat_file_sync(stream) && !fault);
+    check(!fclose(stream));
     fault = 1;
     // Rename may have happened even when the durability barrier fails. Never retry
     // blindly or report success; the caller must reconcile the actual namespace.

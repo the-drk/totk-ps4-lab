@@ -97,6 +97,48 @@ static int path_info(const char *path, struct stat *info) {
     return result == 0;
 }
 
+int plat_file_sync(FILE *file) {
+    if (!file || fflush(file)) return 0;
+    int fd = fileno(file), result;
+    if (fd < 0) return 0;
+    do { result = fsync(fd); } while (result < 0 && errno == EINTR);
+    return result == 0;
+}
+
+// Refuse links and non-regular objects before changing contents or flushing.
+static int open_regular(const char *path, int flags) {
+    char normalized[PLAT_PATH_MAX];
+    if (!normalize(path, normalized)) return -1;
+    int fd, result;
+    do { fd = open(normalized, flags | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK); }
+    while (fd < 0 && errno == EINTR);
+    if (fd < 0) return -1;
+    struct stat info;
+    do { result = fstat(fd, &info); } while (result < 0 && errno == EINTR);
+    if (result || !S_ISREG(info.st_mode)) { close(fd); return -1; }
+    return fd;
+}
+
+int plat_file_flush(const char *path) {
+    int fd = open_regular(path, O_WRONLY), result;
+    if (fd < 0) return 0;
+    do { result = fsync(fd); } while (result < 0 && errno == EINTR);
+    int ok = result == 0;
+    if (close(fd)) ok = 0;
+    return ok;
+}
+
+int plat_file_truncate(const char *path, uint64_t bytes) {
+    _Static_assert(sizeof(off_t) == 8, "64-bit file offsets required");
+    if (bytes > INT64_MAX) return 0;
+    int fd = open_regular(path, O_WRONLY), result;
+    if (fd < 0) return 0;
+    do { result = ftruncate(fd, (off_t)bytes); } while (result < 0 && errno == EINTR);
+    int ok = result == 0;
+    if (close(fd)) ok = 0;
+    return ok;
+}
+
 int plat_file_exists(const char *path) {
     struct stat info;
     return path_info(path, &info) && S_ISREG(info.st_mode);
