@@ -7,6 +7,13 @@ No SDK, game input, private save, generated game code or game shader is used.
 
 ## Current checks
 
+- Read-only runtime filesystem queries add six real imports and a 49-definition
+  baseline. A separate seven-job workflow repeats three query suites under
+  Clang/GCC ASan/UBSan optimization matrices plus TSan/static analysis. Tests
+  include descriptor-anchored directory replacement, error isolation and native
+  resource limits; see [filesystem queries](FILESYSTEM-QUERIES.md). No new local
+  SDK execution or provisioning is claimed for this increment.
+
 - Bounded asynchronous I/O/scatter commits, blocking once publication and native
   recursive locks now have dedicated tests. Clang/GCC `-O0/-O2/-O3` hosted lanes
   repeat eleven I/O/lock suites 25 times, preserve JUnit/compiler/source/binary-hash

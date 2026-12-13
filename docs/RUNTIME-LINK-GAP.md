@@ -7,6 +7,14 @@ inventories are retained in private Actions artifacts. No source is copied into
 the laboratory or modified under `refs/`, and no generated game layout or RomFS
 configuration is invented.
 
+Schema 3 audit evidence additionally records compiler identity, exact compile
+flags and SHA-256 hashes of selected source inputs, adapter objects, compiled
+runtime objects and both partial links. A reference with tracked modifications
+or nonignored untracked files is rejected even if its HEAD matches the lock.
+These selected hashes are not a complete transitive-header manifest; ignored
+files remain outside the cleanliness check and generated-header gates remain
+necessary. The six-query resolution gate has missing-service negative controls.
+
 At pinned reference `a08476d1d70f9b88148bf60b630d14201d849fcb`, these units compile
 as host objects: `kernel.c`, `ipc.c`, `fs_host.c`, `dispatch.c`, `hostfn.c`.
 The object audit uses the conservative x86-64-v2 baseline and pinned ISA checker;

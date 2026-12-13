@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Compile selected pinned runtime units without stubs; report real unresolved dependencies."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -9,6 +10,22 @@ import subprocess
 UNITS = ("kernel.c", "ipc.c", "fs_host.c", "memory.c", "loader.c", "romfs.c", "dispatch.c", "hostfn.c")
 REQUIRED_OBJECTS = {"kernel.c", "ipc.c", "fs_host.c", "dispatch.c", "hostfn.c"}
 BLOCKED_HEADERS = {"memory.c": ["layout.h"], "loader.c": ["layout.h"], "romfs.c": ["romfs_config.h"]}
+QUERY_SERVICES = {"plat_fs_kind", "plat_fs_links", "plat_fs_list", "plat_fs_mtime",
+                  "plat_fs_os_error", "plat_fs_space"}
+
+
+def fingerprint(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return {"name": path.name, "bytes": path.stat().st_size, "sha256": digest.hexdigest()}
+
+
+def check_query_resolution(units):
+    fs = next(unit for unit in units if unit["source"] == "fs_host.c")
+    if not QUERY_SERVICES <= set(fs.get("adapter_satisfied", [])):
+        raise ValueError("Real fs_host object no longer resolves every read-only query service")
 
 
 def undefined_symbols(text):
@@ -58,6 +75,12 @@ def main():
     actual = subprocess.check_output(["git", "-C", str(args.reference), "rev-parse", "HEAD"], text=True).strip()
     if actual != expected:
         raise SystemExit("Reference commit does not match source lock")
+    # A matching HEAD does not prove that the compiler saw pinned source bytes.
+    # Reject tracked edits and untracked nonignored include candidates rather
+    # than accepting a locally altered reference under the same commit identity.
+    dirty = subprocess.check_output(["git", "-C", str(args.reference), "status", "--porcelain"], text=True)
+    if dirty:
+        raise SystemExit("Reference contains modifications; refusing unpinned runtime evidence")
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     available = definitions(subprocess.check_output(
@@ -85,11 +108,7 @@ def main():
             item["weak_unresolved"] = sorted(weak)
         units.append(item)
     check_compilation_gate(units)
-    fs = next(unit for unit in units if unit["source"] == "fs_host.c")
-    query_services = {"plat_fs_kind", "plat_fs_links", "plat_fs_list", "plat_fs_mtime",
-                      "plat_fs_os_error", "plat_fs_space"}
-    if not query_services <= set(fs["adapter_satisfied"]):
-        raise SystemExit("Real fs_host object no longer resolves every read-only query service")
+    check_query_resolution(units)
     subprocess.run(["python3", str(args.reference / "tools/check_isa.py"),
                     "--objdump", "/usr/bin/objdump", *map(str, objects)], check=True)
     # A relocatable link resolves actual inter-object references while preserving
@@ -113,7 +132,14 @@ def main():
     adapted_strong, _ = undefined_symbols(adapted_raw)
     if {name for name in adapted_strong if name.startswith("plat_")} != set(partial["missing_platform"]):
         raise SystemExit("Adapter partial link changed unresolved platform inventory unexpectedly")
-    report = {"schema": 2, "reference_commit": actual, "units": units, "partial_link": partial,
+    source_inputs = [args.reference / "runtime" / unit for unit in UNITS]
+    source_inputs += [args.reference / "runtime/platform/platform.h", args.reference / "tools/check_isa.py"]
+    report = {"schema": 3, "reference_commit": actual, "units": units, "partial_link": partial,
+              "compiler": subprocess.check_output([args.compiler, "--version"], text=True).splitlines()[0],
+              "compile_flags": flags, "source_inputs": [fingerprint(path) for path in source_inputs],
+              "adapter_inputs": [fingerprint(path) for path in args.adapter_objects],
+              "runtime_objects": [fingerprint(path) for path in objects],
+              "partial_link_objects": [fingerprint(combined), fingerprint(adapted)],
               "runtime_object_isa_check": "passed pinned conservative checker",
               "adapter_definition_count": len(available),
               "limitations": "Selected standalone object compilation only. Missing generated headers are not "
