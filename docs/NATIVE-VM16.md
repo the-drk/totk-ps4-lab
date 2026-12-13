@@ -118,11 +118,23 @@ The contract now includes a deterministic 3,000-operation reference model over
 query/reset, checking independent permission runs and readable bytes after every
 operation. Failure controls additionally require abort on ambiguous protect/reset/
 decommit failures and preserve the VM object when unmap fails so release can be
-retried. Expanded hosted validation is pending.
+retried.
 
 The expanded model/failure controls passed at `06f83a2`, O0/O2/O3 ASan/UBSan,
 20 repetitions of each of the nine contracts:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49129374024 .
+
+`lab_vm16_prepare_write` prepares byte-granular kernel/IO destinations without
+relying on a user-space write fault from inside the kernel. It validates every
+intersecting native page as logically RW before mutation, conservatively marks
+all destination pages dirty, then unprotects the contiguous span. Short/failed IO
+does not clear that conservative report. The caller holds a task lease through
+actual completion, including asynchronous work. Invalid ranges/permissions fail
+without mutation; native protection failure after publication aborts. A pipe-read
+contract covers cross-page destination bytes, short reads, permission refusal
+and a worker lease that extends through blocking IO. The core evidence set now
+requires exactly ten contracts. Hosted validation of this extension is pending;
+SDK compilation alone does not establish PS4 IO semantics.
 
 Still required: native address reservation/backing verification, production
 signal router integration and explicit

@@ -40,7 +40,7 @@ int __wrap_mprotect(void *at, size_t bytes, int prot) {
     return __real_mprotect(at, bytes, prot);
 }
 static void fatal_mutations(void) {
-    for (unsigned mode = 0; mode < 3; ++mode) {
+    for (unsigned mode = 0; mode < 4; ++mode) {
         pid_t pid = fork();
         REQUIRE(pid >= 0);
         if (!pid) {
@@ -56,9 +56,12 @@ static void fatal_mutations(void) {
             } else if (mode == 1) {
                 fail_protection = 1;
                 (void)lab_vm16_written(vm, 0, 2 * LAB_VM16_PAGE, pages, 2, 1);
-            } else {
+            } else if (mode == 2) {
                 fail_mapping = 1;
                 (void)lab_vm16_decommit(vm, 0, LAB_VM16_PAGE);
+            } else {
+                fail_protection = 1;
+                (void)lab_vm16_prepare_write(vm, 0, LAB_VM16_PAGE);
             }
             _Exit(50); // Ambiguous mutation failure must never return normally.
         }

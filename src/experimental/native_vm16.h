@@ -18,6 +18,12 @@ int lab_vm16_state(const LabNativeVm16 *vm, size_t offset, size_t *end);
 // Called by a separately owned fault router; no allocation, locks or logging.
 // A handled write fault is retried. Never handles reads or logical READ/NONE.
 int lab_vm16_write_fault(LabNativeVm16 *vm, uintptr_t address, int is_write);
+// Before a kernel/IO write, which may return EFAULT rather than invoke the
+// user-space fault router. Byte range must lie wholly in logical RW pages.
+// Conservatively dirties every intersecting native page, even on short/failed
+// IO. Hold a pointer-user lease through completion, not merely submission.
+// May coexist with other pointer users; not with mapping/reset mutations.
+int lab_vm16_prepare_write(LabNativeVm16 *vm, size_t offset, size_t bytes);
 // Addresses are native 16 KiB units, sorted. Reset only reported entries.
 // UINT64_MAX for invalid range/unwatched. max=0 never resets anything.
 uint64_t lab_vm16_written(LabNativeVm16 *vm, size_t offset, size_t bytes,

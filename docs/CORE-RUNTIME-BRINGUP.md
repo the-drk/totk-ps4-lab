@@ -155,3 +155,8 @@ Synchronization-only epochs (four writers/two coordinators, 1,000 checkpoints)
 and retirement passed O2 ThreadSanitizer, 20 repetitions, at `3bc3ef9`:
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49129097176 .
 TSan does not cover signal handlers, fiber switches or the VM fault path.
+
+Epoch admission closure/publication and five invalid-lifecycle controls passed
+at `000669a`: TSan for normal synchronization and ASan/UBSan child controls,
+20 repetitions each:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49129702479 .

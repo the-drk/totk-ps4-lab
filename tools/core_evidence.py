@@ -8,6 +8,7 @@ from hosted_evidence import artifact, build_configuration, command, junit_summar
 BINARIES = {
     "experimental_native_vm16_contract": "native_vm16_contract",
     "experimental_native_vm16_epoch_contract": "native_vm16_epoch_contract",
+    "experimental_native_vm16_io_contract": "native_vm16_io_contract",
     "experimental_native_vm16_fault_control": "native_vm16_fault_control",
     "experimental_native_vm16_failure_contract": "native_vm16_failure_contract",
     "experimental_fiber_contract": "fiber_contract",

@@ -194,6 +194,14 @@ int main(void) {
     REQUIRE(pages[0] == (uintptr_t)base + 64 * LAB_VM16_PAGE
         && pages[3] == (uintptr_t)base + 129 * LAB_VM16_PAGE);
     REQUIRE(lab_vm16_written(watched, 0, 130 * LAB_VM16_PAGE, pages, 8, 0) == 0);
+    REQUIRE(lab_vm16_prepare_write(watched, 64 * LAB_VM16_PAGE - 1, 2));
+    REQUIRE(lab_vm16_written(watched, 0, 130 * LAB_VM16_PAGE, pages, 8, 1) == 2);
+    REQUIRE(pages[0] == (uintptr_t)base + 63 * LAB_VM16_PAGE
+        && pages[1] == (uintptr_t)base + 64 * LAB_VM16_PAGE);
+    REQUIRE(lab_vm16_prepare_write(watched, 128 * LAB_VM16_PAGE, 2 * LAB_VM16_PAGE));
+    REQUIRE(lab_vm16_written(watched, 0, 130 * LAB_VM16_PAGE, pages, 8, 1) == 2);
+    REQUIRE(pages[0] == (uintptr_t)base + 128 * LAB_VM16_PAGE
+        && pages[1] == (uintptr_t)base + 129 * LAB_VM16_PAGE);
     REQUIRE(lab_vm16_free(watched));
     watched = NULL;
     model_contract();

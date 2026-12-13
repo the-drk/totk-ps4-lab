@@ -17,7 +17,7 @@ class CoreCoverage(unittest.TestCase):
             return junit_summary(path, BINARIES)
 
     def test_exact_coverage(self):
-        self.assertEqual(len(self.check_cases(BINARIES)), 9)
+        self.assertEqual(len(self.check_cases(BINARIES)), 10)
 
     def test_missing_case_rejected(self):
         with self.assertRaises(ValueError):
