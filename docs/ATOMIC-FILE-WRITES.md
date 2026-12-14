@@ -11,6 +11,10 @@ to the opened source inode. Directory descriptors pin parents, not child names.
 Cross-filesystem rename fails without a copy fallback. Tests cover missing and
 non-regular sources, replacement, file/destination-directory/source-directory
 sync errors and rename failure. Power-loss and console behavior remain untested.
+At `c025db8`, the eleven-contract service matrix passed all O0/O2/O3 ASan/UBSan
+jobs with 20 repetitions (660 executions), run `49240494321`. Follow-up controls
+also exercise cross-parent replacement and replacing destination symlinks without
+mutating their former targets.
 
 `src/platform/file_atomic_posix.c` implements the pinned
 `plat_file_write_atomic` interface without importing upstream implementation code.

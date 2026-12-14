@@ -69,6 +69,26 @@ int main(void) {
     check(!symlink(target, stale));
     check(!plat_file_replace(stale, target));
     check(!unlink(stale));
+    // Cross-parent replace must publish the source and retire its old name.
+    char other[PLAT_PATH_MAX], moved[PLAT_PATH_MAX];
+    check(snprintf(other, sizeof(other), "%s/other", root) > 0 && !mkdir(other, 0700));
+    check(snprintf(moved, sizeof(moved), "%s/source", other) > 0);
+    check(plat_file_write_atomic(moved, "cross-parent", 12));
+    check(plat_file_replace(moved, target) && stat(moved, &info) < 0);
+    check(!stat(target, &info) && info.st_size == 12 && !rmdir(other));
+    // Destination symlink is replaced rather than changing its target inode.
+    check(plat_file_write_atomic(stale, "keep", 4));
+    check(!unlink(target) && !symlink(stale, target));
+    check(plat_file_write_atomic(moved, "new", 3) == 0); // removed parent never recreated
+    check(plat_file_write_atomic(target, "new", 3));
+    check(!lstat(target, &info) && S_ISREG(info.st_mode) && info.st_size == 3);
+    check(!stat(stale, &info) && info.st_size == 4 && !unlink(stale));
+    check(!symlink(target, stale));
+    check(snprintf(moved, sizeof(moved), "%s/source", root) > 0);
+    check(plat_file_write_atomic(moved, "replace-link", 12));
+    check(plat_file_replace(moved, stale));
+    check(!lstat(stale, &info) && S_ISREG(info.st_mode) && info.st_size == 12);
+    check(!stat(target, &info) && info.st_size == 3 && !unlink(stale));
     check(!unlink(target));
     DIR *dir = opendir(root); check(dir != NULL);
     struct dirent *entry;

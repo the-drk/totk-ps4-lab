@@ -146,6 +146,15 @@ records its conservative x86-64-v2 flags; SDK/contract builds keep Jaguar flags.
 
 ## Path and append services checkpoint
 
+`plat_file_replace` now syncs a regular source, pins both parents, performs
+replace-rename, and attempts both parent barriers. `c025db8` passed eleven service
+contracts × 20 × O0/O2/O3 ASan/UBSan (660 executions), run `49240494321`, including
+expanded getcwd/mkdir failure and EEXIST creation-race controls. Coverage is now
+90/165 external APIs defined, 75 absent. The selected partial link still has 16
+missing platform imports; no full link or console execution is claimed.
+All nine workflows at `1715215` also passed, including bring-up/census and core
+regressions. Follow-up cross-parent/destination-symlink controls are separate.
+
 Original `path_posix.c` implements lexical absolute paths, descriptor-relative
 recursive directory creation, suffix-filtered regular-file listing and unlink
 deletion. Original `append_posix.c` supplies unbuffered process-lifetime append
