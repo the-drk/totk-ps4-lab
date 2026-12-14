@@ -25,3 +25,11 @@ SDK archive and hosted-target compilation plus 61 tooling tests pass locally.
 The service matrix now demands exactly thirteen contracts and retains clean
 input hashes, binary identities and build flags. Console execution and hosted
 execution of new mapping controls must be recorded separately.
+
+At `1ccc225`, all thirteen service contracts passed 20 repetitions at O0/O2/O3
+ASan/UBSan (780 executions), run `49242510750`; all nine triggered workflows
+passed. This includes the expanded append-open/truncate failure controls.
+Follow-up integration exercises atomic publication over a live mapped reader:
+the old mapping must retain its inode/pattern while newly opened mappings see
+each of twenty complete replacement images. This composes real adapter services,
+not the pinned game loader or guest memory layer.
