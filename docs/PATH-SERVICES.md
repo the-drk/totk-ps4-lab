@@ -28,8 +28,10 @@ Contracts cover capacity/in-place/lexical paths, recursive idempotent creation,
 symlink-component refusal, regular/symlink/FIFO/directory filtering, callback
 stop/errno changes and parent-path replacement during enumeration. Failure tests
 repeat 1,200 iterations under a process-local 64-descriptor limit, injecting
-fdopendir/readdir/fstatat/closedir faults and EINTR retries. They do not yet inject
-mkdir/open/getcwd/close failures in every path-construction branch.
+fdopendir/readdir/fstatat/closedir faults and EINTR retries. Additional controls
+cover getcwd failure preserving output, mkdir ENOSPC/EINTR and a deterministic
+concurrent component-creation EEXIST race. Open/close failures in every
+path-construction branch are not yet injected.
 
 Local Jaguar-target compilation, SDK archive compilation, static analysis and 61
 tooling tests passed. At `3da7127`, all nine service contracts passed 20 repeats

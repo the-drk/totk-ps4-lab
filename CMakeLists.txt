@@ -327,7 +327,7 @@ if(TOTK_PC_SOURCE)
             set_tests_properties(upstream_${target} PROPERTIES TIMEOUT 30)
         endforeach()
         target_link_options(path_failure_contract PRIVATE -Wl,--wrap=fdopendir -Wl,--wrap=readdir
-            -Wl,--wrap=fstatat -Wl,--wrap=closedir)
+            -Wl,--wrap=fstatat -Wl,--wrap=closedir -Wl,--wrap=getcwd -Wl,--wrap=mkdirat)
         foreach(target append_contract append_failure_contract)
             add_executable(${target} tests/${target}.c src/platform/append_posix.c)
             target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")

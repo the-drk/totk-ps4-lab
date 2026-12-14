@@ -144,7 +144,24 @@ Output: `/root/totk-ps4-lab-build/process-image-runtime-audit` and
 `/root/totk-ps4-lab-build/process-image-adapters/coverage.json`. The selected audit
 records its conservative x86-64-v2 flags; SDK/contract builds keep Jaguar flags.
 
-## Atomic file publication checkpoint
+## Path and append services checkpoint
+
+Original `path_posix.c` implements lexical absolute paths, descriptor-relative
+recursive directory creation, suffix-filtered regular-file listing and unlink
+deletion. Original `append_posix.c` supplies unbuffered process-lifetime append
+handles and serialized complete writes through each shared handle. See
+`PATH-SERVICES.md` and `APPEND-SERVICES.md` for lifetime and failure limits.
+
+At `3da7127`, all nine triggered workflows passed, including full bring-up/census,
+core sanitizer/TSan, dispatcher and I/O stress. The nine-service matrix passed
+540 ASan/UBSan executions. At `1715215`, the expanded eleven-service matrix passed
+660 executions, including 24,000 concurrent 4 KiB append records across repetitions.
+SDK archive, static analysis, 61 tooling tests, path/diff guards and local partial
+links/ISA checks passed. Symbol coverage is now 89/165 external APIs defined,
+76 absent; 16 imports still remain in the selected runtime slice. These services
+do not solve native guest-memory integration or generated-input link blockers.
+
+## Atomic file publication checkpoint (earlier)
 
 `plat_file_write_atomic` now has an original descriptor-anchored implementation,
 explicit pre/post-rename failure semantics, concurrent reader contracts and

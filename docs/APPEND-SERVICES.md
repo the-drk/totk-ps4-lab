@@ -25,5 +25,8 @@ and ENOSPC after a prefix; a subsequent write proves unlock recovery. These are
 process-crash controls, not power-loss tests. Open/allocation/mutex failure paths
 are not comprehensively injected yet.
 
-Local hosted-target/SDK archive compilation and tooling tests passed; exact
-hosted execution evidence is recorded after CI. No console execution is claimed.
+Local hosted-target/SDK archive compilation, static analysis and 61 tooling tests
+passed. At `1715215`, all eleven service contracts passed O0/O2/O3 ASan/UBSan
+with 20 repetitions (660 executions), run `49239664213`. Each append execution
+checks 400 records, totaling 24,000 complete concurrent records across the matrix.
+No console execution is claimed.
