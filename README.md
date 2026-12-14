@@ -20,8 +20,11 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
 - A small original CPU/memory/thread probe, built natively or through ps4-kit to EBOOT.
 - Asset-free unit tests, CI, and a tracked-path guard against common private/game outputs.
 
-There is **no game runtime integration, Vulkan probe, PKG packaging, or console deployment**
-in this starter. The path guard is a safety net, not a complete content or license scanner.
+There is **no game runtime integration, Vulkan probe, or validated console run**.
+The asset-free diagnostic now has an original CPU-rendered VideoOut status screen
+and a local package script; the first PKG passed tool-level validation, not hardware
+acceptance. See [console diagnostic](docs/CONSOLE-DIAGNOSTIC-RUN.md).
+The path guard is a safety net, not a complete content or license scanner.
 
 ## Start in WSL
 

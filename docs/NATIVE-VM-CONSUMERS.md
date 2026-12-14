@@ -43,6 +43,22 @@ port or console performance is established by this map.
 
 ## Isolated progress after this audit
 
+`native_io16` now composes the production `plat_file_pread` adapter with explicit
+native write preparation and a completion-scoped task lease. It refuses invalid
+file offsets, zero-byte requests and denied destination spans, returns native
+short reads/EOF, and leaves conservative dirty coverage even for EOF or IO errors.
+It acquires its own lease: callers must not nest it inside another lease or a
+closed coordinator epoch. The caller owns handle/VM/epoch lifetime and excludes
+concurrent file close. It does not stage/roll back partially read bytes and is
+not wired into pinned fs_host/romfs or async submission/completion plumbing.
+
+The expanded IO contract uses an unlinked, still-open real file, rejects a
+cross-native-page mixed-permission request without dirtying either page, checks
+short-read bytes and unchanged tail, checks EOF's conservative dirtiness, and
+resets reports only under a closed epoch. The existing blocking pipe completion
+lease and bounded cache invalidation controls remain required. Compilation alone
+is not hosted execution evidence for this follow-up.
+
 - `native_layout16` now rejects incompatible/overlapping/holey synthetic layouts
   before mapping. It does not prove generated module compatibility.
 - `native_vm16_prepare_write` and the pipe-read contract exercise conservative

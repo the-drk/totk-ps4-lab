@@ -1,0 +1,46 @@
+# Visible diagnostic 00.01
+
+The user authorized local packaging and console work on 2026-12-14. Identity:
+Recomp Platform Lab, `RPLB00001`, version `00.01`, content ID
+`IV0001-RPLB00001_00-PLATFORMLAB00001`. The earlier proposal's label had seventeen
+characters; the packaging tool rejected it, and the label is now sixteen.
+This does not establish uniqueness: check installed titles before installation.
+
+## Implemented
+
+Original CPU-drawn 1920x1080 status screen using two linear VideoOut buffers in
+slots 12/13. No Mesa/Vulkan archive or game assets. A bounded flip-completion wait
+precedes reuse of the offscreen buffer; SFENCE precedes flip submission. Buffers
+remain owned until shell-managed exit; no display memory is released while it
+may be scanned. Display failures contribute to diagnostic failure. The screen
+shows current suite, completed count, failures and journal status, and holds the
+final screen for twenty seconds before kit-managed exit. A hung/aborting suite
+can still prevent final results; the existing watchdog/journal identifies entry.
+
+Fresh SDK build: `/root/totk-ps4-lab-build/readiness-screen-20261214`.
+The selected 5,924-file toolchain manifest verified before and after the build;
+90 original compile commands passed Jaguar flag checks, both executables passed
+linked wrapper/image-guard checks, and EBOOT OELF segment checks passed.
+This is selected-input provenance, not a hermetic SDK or hardware validation.
+
+Local package: `/root/totk-ps4-lab-build/diagnostic-package-0001-verified/out/`.
+`scripts/package-diagnostic.sh` creates a fresh stage, original generated icon,
+and package using existing reviewed kit tools. It never uploads or deploys.
+The package contains the diagnostic and toolchain runtime modules only; it is
+not redistributable game content or a playable port. Keep it local, out of Git.
+
+## Actual hardware acceptance (not yet performed)
+
+1. Record console model/firmware and the user's existing install/launch method;
+   check `RPLB00001` is not an unrelated installed title. No network scanning.
+2. Transfer/install the local diagnostic through that known method, launch once.
+3. Record whether splash disappears, text is readable, suite/counts update, final
+   result appears for twenty seconds, and shell-managed exit returns normally.
+4. Retrieve `/data/totk-ps4-lab/diagnostic.jsonl` and any kit crash output using
+   the user's known retrieval method. Preserve failed runs; do not erase journals.
+5. Relaunch and verify a second complete run appends a separate begin/summary.
+6. Screen output is not renderer correctness. Controller/audio, fifteen-minute
+   session, native guest VM, production scheduler and game boot remain open.
+
+No reachable console/address or deployment method is presently established in
+this session. Package validity and successful linking do not close this gate.

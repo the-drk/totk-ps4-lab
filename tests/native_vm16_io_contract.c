@@ -4,7 +4,9 @@
 #include "native_vm16.h"
 #include "vm_epoch.h"
 #include "native_dirty16.h"
+#include "native_io16.h"
 #include <pthread.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,6 +16,13 @@ static LabNativeVm16 *vm;
 static LabVmEpoch *epoch;
 static int descriptors[2];
 static unsigned submitted;
+static int read_failure, read_retries;
+ssize_t __real_pread(int, void *, size_t, off_t);
+ssize_t __wrap_pread(int fd, void *buffer, size_t bytes, off_t offset) {
+    if (read_failure == 1) { errno = EIO; return -1; }
+    if (read_failure == 2 && !read_retries++) { errno = EINTR; return -1; }
+    return __real_pread(fd, buffer, bytes, offset);
+}
 static void *io_worker(void *unused) {
     (void)unused;
     lab_vm_epoch_enter(epoch);
@@ -79,6 +88,50 @@ int main(void) {
     REQUIRE(drained == 3);
     for (size_t i = 0; i < 12; ++i) REQUIRE(invalidated[i] == 1);
     lab_vm_epoch_end(epoch);
+    // Exercise the real platform positional reader through the explicit native
+    // consumer, not a synthetic memcpy or a silent widening of plat_mem APIs.
+    char path[] = "/tmp/rpl-native-io-XXXXXX";
+    int fd = mkstemp(path);
+    REQUIRE(fd >= 0 && write(fd, source, sizeof(source)) == (ssize_t)sizeof(source) && !close(fd));
+    PlatFile *file = plat_file_open(path);
+    REQUIRE(file && !unlink(path));
+    REQUIRE(lab_vm16_protect(vm, LAB_VM16_PAGE, LAB_VM16_PAGE, LAB_VM16_READ));
+    REQUIRE(lab_native_io16_read(file, 0, vm, epoch, LAB_VM16_PAGE - 3, 9) == -1);
+    REQUIRE(!lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, pages, 3, 0));
+    REQUIRE(lab_vm16_protect(vm, LAB_VM16_PAGE, LAB_VM16_PAGE, LAB_VM16_RW));
+    REQUIRE(lab_native_io16_read(file, UINT64_MAX, vm, epoch, 0, 1) == -1);
+    REQUIRE(lab_native_io16_read(file, 0, vm, epoch, SIZE_MAX, 1) == -1);
+    REQUIRE(lab_native_io16_read(file, 0, vm, epoch, 0, 0) == -1);
+    REQUIRE(!lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, pages, 3, 0));
+    lab_vm_epoch_enter(epoch);
+    // Read-only inspection holds a lease until comparison is complete.
+    unsigned char before[9];
+    memcpy(before, (unsigned char *)lab_vm16_base(vm) + LAB_VM16_PAGE - 3, 9);
+    lab_vm_epoch_leave(epoch);
+    REQUIRE(lab_native_io16_read(file, 2, vm, epoch, LAB_VM16_PAGE - 3, 9) == 7);
+    lab_vm_epoch_begin(epoch);
+    unsigned char *destination = (unsigned char *)lab_vm16_base(vm) + LAB_VM16_PAGE - 3;
+    REQUIRE(!memcmp(destination, source + 2, 7) && !memcmp(destination + 7, before + 7, 2));
+    REQUIRE(lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, pages, 3, 1) == 2);
+    lab_vm_epoch_end(epoch);
+    REQUIRE(lab_native_io16_read(file, sizeof(source), vm, epoch, 0, 1) == 0);
+    lab_vm_epoch_begin(epoch);
+    REQUIRE(lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, pages, 3, 1) == 1);
+    lab_vm_epoch_end(epoch);
+    read_failure = 1;
+    REQUIRE(lab_native_io16_read(file, 0, vm, epoch, 2 * LAB_VM16_PAGE, 9) == -1);
+    lab_vm_epoch_begin(epoch); // Failure must release the task lease too.
+    REQUIRE(lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, pages, 3, 1) == 1
+        && pages[0] == (uintptr_t)lab_vm16_base(vm) + 2 * LAB_VM16_PAGE);
+    lab_vm_epoch_end(epoch);
+    read_failure = 2;
+    REQUIRE(lab_native_io16_read(file, 0, vm, epoch, 2 * LAB_VM16_PAGE, 9) == 9 && read_retries > 0);
+    read_failure = 0;
+    lab_vm_epoch_begin(epoch);
+    REQUIRE(!memcmp((unsigned char *)lab_vm16_base(vm) + 2 * LAB_VM16_PAGE, source, 9));
+    REQUIRE(lab_vm16_written(vm, 0, 3 * LAB_VM16_PAGE, pages, 3, 1) == 1);
+    lab_vm_epoch_end(epoch);
+    plat_file_close(file);
     REQUIRE(!close(descriptors[0]) && !close(descriptors[1]));
     REQUIRE(lab_vm16_free(vm)); lab_vm_epoch_free(epoch);
     puts("PASS VM16 kernel IO: pipe read into watched native pointers, cross-page preparation, full-range permission refusal, completion lease and short-read conservative dirtiness");

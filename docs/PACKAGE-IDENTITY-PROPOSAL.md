@@ -1,5 +1,11 @@
 # Diagnostic identity and screen specification
 
+2026-12-14: user granted full authorization. The original screen/icon and local
+package are implemented; see `CONSOLE-DIAGNOSTIC-RUN.md`. The content label below
+is corrected to sixteen characters after the packaging tool rejected the earlier
+seventeen-character proposal. Historical unimplemented/pending notes below no
+longer describe the current local build; console acceptance remains open.
+
 The user delegated package naming on 2026-12-13. The selected laboratory name is
 **Recomp Platform Lab**, with the candidate IDs below. This does not authorize
 console deployment, assert ID uniqueness or approve unimplemented display code.
@@ -12,7 +18,7 @@ screenshots or generated game code are used.
 
 - Display name: **Recomp Platform Lab**
 - Title ID: **RPLB00001** (candidate only; user must check installed-title conflicts)
-- Content ID: **IV0001-RPLB00001_00-PLATFORMLAB000001**
+- Content ID: **IV0001-RPLB00001_00-PLATFORMLAB00001**
 - Initial version: **00.01**
 - Purpose: original asset-free platform diagnostics, not a game.
 - Existing journal path stays `/data/totk-ps4-lab/diagnostic.jsonl`; renaming it

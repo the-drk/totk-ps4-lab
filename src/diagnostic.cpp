@@ -12,6 +12,7 @@
 #include "diagnostic_journal.h"
 #ifdef TOTK_LAB_PS4
 #include "ps4_kit.h"
+#include "diagnostic_screen.h"
 extern "C" int sceKernelDebugOutText(int channel, const char *text);
 #endif
 
@@ -75,10 +76,12 @@ void *watchdog(void *) {
 
 int main(int argc, char **argv) {
     bool negative = false;
+    bool screen_failed = false;
     const char *path = nullptr;
 #ifdef TOTK_LAB_PS4
     (void)argc;
     (void)argv;
+    screen_failed = !lab_screen_open();
     // Distinct laboratory path only; no game/save directories or arbitrary paths.
     if (mkdir("/data/totk-ps4-lab", 0700) && errno != EEXIST) journal_failed = true;
     struct stat directory{};
@@ -94,6 +97,7 @@ int main(int argc, char **argv) {
 #endif
     if (path && !lab_journal_open(&journal, path)) journal_failed = true;
     emit("{\"schema\":4,\"event\":\"begin\",\"app\":\"totk-ps4-lab\",\"game_runtime\":false}");
+    if (screen_failed) emit("{\"event\":\"error\",\"reason\":\"display_open\"}");
     pthread_t guard;
     if (pthread_create(&guard, nullptr, watchdog, nullptr)) {
         emit("{\"event\":\"error\",\"reason\":\"watchdog_start\"}");
@@ -110,13 +114,22 @@ int main(int argc, char **argv) {
         {"checked_guest_memory", lab_guest_memory_test}, {"memory_tracking", lab_memory_tracking_test},
         {"recursive_mutex", lab_rmutex_test}
     };
-    unsigned failures = 0;
+    unsigned failures = screen_failed ? 1 : 0;
+    unsigned completed = 0;
     char line[256];
     for (const Suite &suite : suites) {
         std::snprintf(line, sizeof(line), "{\"event\":\"suite_begin\",\"name\":\"%s\"}", suite.name);
         emit(line);
         checkpoint(); // Persist which suite was entered before calling it.
+#ifdef TOTK_LAB_PS4
+        if (!screen_failed && !lab_screen_update(suite.name, completed, failures, journal_failed)) {
+            screen_failed = true;
+            ++failures;
+            emit("{\"event\":\"error\",\"reason\":\"display_update\"}");
+        }
+#endif
         const int result = suite.run();
+        ++completed;
         failures += result != 0;
         std::snprintf(line, sizeof(line),
             "{\"event\":\"suite_end\",\"name\":\"%s\",\"result\":%d}", suite.name, result);
@@ -125,8 +138,8 @@ int main(int argc, char **argv) {
     }
     if (negative) ++failures;
     std::snprintf(line, sizeof(line),
-        "{\"event\":\"summary\",\"suites\":11,\"failures\":%u,\"negative_control\":%s,\"journal_error\":%s}",
-        failures, negative ? "true" : "false", journal_failed ? "true" : "false");
+        "{\"event\":\"summary\",\"suites\":%u,\"failures\":%u,\"negative_control\":%s,\"journal_error\":%s}",
+        completed, failures, negative ? "true" : "false", journal_failed ? "true" : "false");
     emit(line);
     checkpoint();
     finished.store(true, std::memory_order_release);
@@ -138,6 +151,13 @@ int main(int argc, char **argv) {
     }
     const int status = failures || journal_failed ? 1 : 0;
 #ifdef TOTK_LAB_PS4
+    if (!screen_failed) {
+        if (!lab_screen_update("FINISHED - EXITING IN 20 SECONDS", completed, failures, journal_failed)) {
+            emit("{\"event\":\"error\",\"reason\":\"display_final\"}");
+            ps4_kit_exit(1);
+        }
+        sleep(20);
+    }
     ps4_kit_exit(status);
 #else
     return status;

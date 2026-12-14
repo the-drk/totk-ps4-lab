@@ -6,6 +6,12 @@ evidence does not establish installability, display output or console correctnes
 
 ## Current state
 
+**2026-12-14 update:** full user authorization received for asset-free packaging
+and console work. The visible CPU-rendered status screen and original geometric
+icon are implemented. A fresh manifest-verified SDK build and local diagnostic
+PKG pass EBOOT/safeguard and package hash/signature checks. No hardware run yet.
+See `CONSOLE-DIAGNOSTIC-RUN.md`; earlier pending-approval notes below are historical.
+
 - Original probe and the current eleven-suite diagnostic now freshly link and
   convert to EBOOT using the existing WSL SDK (2026-12-13). The complete adapter
   archive also cross-builds. This is not console validation.

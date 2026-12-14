@@ -20,5 +20,9 @@ but not sufficient for real scheduler cancellation, redirected unwinding, guest
 SVC handling, loader integration or console correctness. No arbitrary interrupted
 C frame is redirected by this control. Quiescence and lifetime rules still apply.
 
-The strengthened control compiles with Jaguar flags locally. Hosted sanitizer
-execution is recorded only after the exact committed revision passes CI.
+At `333a4e2`, the strengthened control passed the full seventeen-contract
+O0/O2/O3 ASan/UBSan matrix with twenty repetitions (1,020 executions), run
+`49244598084`. Across its sixty executions, the fiber contract required 2,400
+actual in-fiber captures, split equally between the two migration owners. Local
+Jaguar compilation, 61 tooling tests and tracked-path/diff guards also passed.
+This remains hosted evidence, not console execution or production integration.
