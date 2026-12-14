@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include "file_internal.h"
@@ -208,6 +209,19 @@ int plat_file_id(PlatFile *file, PlatFileId *out) {
         (uint64_t)info.st_ctim.tv_sec * UINT64_C(1000000000) + (uint64_t)info.st_ctim.tv_nsec};
     *out = value;
     return 1;
+}
+
+const void *plat_file_map(PlatFile *file) {
+    if (!file) return NULL;
+    struct stat info;
+    int result;
+    do { result = fstat(file->fd, &info); } while (result < 0 && errno == EINTR);
+    if (result || !S_ISREG(info.st_mode) || info.st_size <= 0
+        || (uintmax_t)info.st_size > SIZE_MAX) return NULL;
+    // POSIX accepts a byte length; native mapping rounds the final page. Only
+    // [base, base + file size) is owned by the caller. No 4 KiB policy is implied.
+    void *view = mmap(NULL, (size_t)info.st_size, PROT_READ, MAP_PRIVATE, file->fd, 0);
+    return view == MAP_FAILED ? NULL : view;
 }
 
 uint8_t *plat_file_read(const char *path, uint64_t *size) {

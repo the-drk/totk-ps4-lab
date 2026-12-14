@@ -8,7 +8,7 @@ from hosted_evidence import artifact, build_configuration, command, junit_summar
 BINARIES = {f"upstream_{name}_contract": f"{name}_contract" for name in (
     "file_atomic", "file_atomic_failure", "process_service", "clock_conversion",
     "clock_failure", "fs_mutation", "fs_mutation_failure", "path_service", "path_failure",
-    "append", "append_failure")}
+    "append", "append_failure", "file_map", "file_map_failure")}
 
 
 def main():
