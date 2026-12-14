@@ -29,7 +29,7 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
 
 | Area | Evidence | What it does not establish |
 | --- | --- | --- |
-| Core candidates at `da8d570` | [17 contracts × 20 repeats × O0/O2/O3 ASan/UBSan](https://github.com/the-drk/totk-ps4-lab/actions/runs/49247561075), 1,020 executions | Production scheduler, console signal ABI or game boot |
+| Core candidates at `937e859` | [17 contracts × 20 repeats × O0/O2/O3 ASan/UBSan, plus 60 composed VM/fiber runs](https://github.com/the-drk/totk-ps4-lab/actions/runs/49250290561) | Production scheduler, console signal ABI or game boot |
 | Platform services | 91/165 external APIs defined; [13-contract hosted matrix](https://github.com/the-drk/totk-ps4-lab/actions/runs/49244001743) | Complete platform implementation or full runtime link |
 | Visible diagnostic | SDK link/EBOOT checks, selected 5,924-file toolchain manifest verified before/after, local PKG hash/signature validation | Successful installation, visible output or correctness on hardware |
 
@@ -45,9 +45,11 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
 
 No console FPS, fifteen-minute hardware session, game boot or delivery date is claimed.
 
-The separate `totk_lab_native_diagnostic` EBOOT composes direct-pointer VM and
-migrating-fiber/interruption checks with display, watchdog and a distinct journal.
-The opt-in SDK readiness path checks all three executables and 99 original
+The separate `totk_lab_native_diagnostic` EBOOT composes direct-pointer VM,
+data-image construction and migrating-fiber/interruption checks with display,
+watchdog and a distinct journal. Image construction validates copy/zero-fill,
+permission sealing and collision refusal; it does not parse or relocate NSOs.
+The opt-in SDK readiness path checks all three executables and 101 original
 compile commands against Jaguar flags and linked safeguards. Enable it with
 `TOTK_LAB_NATIVE_CANDIDATES=1`; this does not change the basic package contents.
 It is **not** in the first/basic PKG; run the basic diagnostic before testing

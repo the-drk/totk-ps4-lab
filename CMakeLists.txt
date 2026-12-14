@@ -183,16 +183,20 @@ if(TOTK_PC_SOURCE)
     target_compile_options(native_image16_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     # Separate opt-in hardware runner; never part of the basic package.
     add_executable(totk_lab_native_diagnostic src/native_diagnostic.cpp src/diagnostic_journal.c
-        src/experimental/native_vm16.c src/experimental/fiber_posix.c
+        src/experimental/native_vm16.c src/experimental/native_image16.c
+        src/experimental/native_layout16.c src/experimental/fiber_posix.c
         src/experimental/fiber_switch_x86_64.S src/experimental/intr_posix.c
         src/platform/time_posix.c src/platform/thread_identity_posix.c tests/fiber_abi_x86_64.S)
     target_include_directories(totk_lab_native_diagnostic PRIVATE src src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_features(totk_lab_native_diagnostic PRIVATE cxx_std_17)
     target_compile_options(totk_lab_native_diagnostic PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
-    foreach(pair native_vm fiber)
+    foreach(pair native_vm image fiber)
         if(pair STREQUAL "native_vm")
             set(candidate_source tests/native_vm16_contract.c)
             set(candidate_entry lab_native_vm_test)
+        elseif(pair STREQUAL "image")
+            set(candidate_source tests/native_image16_contract.c)
+            set(candidate_entry lab_native_image_test)
         else()
             set(candidate_source tests/fiber_contract.c)
             set(candidate_entry lab_native_fiber_test)

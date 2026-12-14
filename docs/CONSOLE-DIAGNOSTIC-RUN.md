@@ -48,8 +48,8 @@ this session. Package validity and successful linking do not close this gate.
 ## Separate native-candidate diagnostic
 
 `totk_lab_native_diagnostic` is a separate executable/EBOOT, not included in the
-basic diagnostic PKG. It runs the native direct-pointer VM contract followed by
-the migrating-fiber/interruption contract in one process, with visible progress,
+basic diagnostic PKG. It runs the native direct-pointer VM, data-image construction
+and migrating-fiber/interruption contracts in one process, with visible progress,
 a two-minute watchdog and checked suite-entry persistence to
 `/data/totk-ps4-lab/native-diagnostic.jsonl`. VM dirty faults, native protection
 changes and signal ABI assumptions make this higher risk than the basic runner.
@@ -73,3 +73,10 @@ build report, with the 5,924 selected inputs verified before and after building.
 Core CI at `5a940f5` passed the individual contracts but failed to link the C++
 composition because only C compiler flags enabled sanitizer runtimes. The
 follow-up applies identical ASan/UBSan flags to C and C++; no checks are disabled.
+
+At `937e859`, all seventeen individual contracts passed twenty repeats at each
+of O0/O2/O3 ASan/UBSan, and the VM/fiber composition passed sixty runs:
+https://github.com/the-drk/totk-ps4-lab/actions/runs/49250290561 .
+The subsequent image-suite addition passes SDK EBOOT/readiness checks (101 original
+compile commands, three executables); its hosted execution is a separate gate.
+This is data-image construction, not NSO parsing, relocation or loader integration.

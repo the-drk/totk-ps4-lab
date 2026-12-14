@@ -14,6 +14,7 @@
 #endif
 extern "C" int lab_native_vm_test(void);
 extern "C" int lab_native_fiber_test(void);
+extern "C" int lab_native_image_test(void);
 namespace {
 std::atomic<bool> done{false};
 void *watchdog(void *) {
@@ -58,15 +59,17 @@ int main() {
     };
     record("{\"event\":\"begin\",\"app\":\"native-candidates\",\"experimental\":true,\"game_runtime\":false}");
     const struct { const char *name; int (*run)(); } suites[] = {
-        {"native_vm16", lab_native_vm_test}, {"migrating_fibers", lab_native_fiber_test}
+        {"native_vm16", lab_native_vm_test}, {"native_image16", lab_native_image_test},
+        {"migrating_fibers", lab_native_fiber_test}
     };
+    constexpr unsigned total = sizeof(suites) / sizeof(suites[0]);
     unsigned completed = 0, failures = display_ok ? 0 : 1;
     char line[192];
     for (const auto &suite : suites) {
         std::snprintf(line, sizeof(line), "{\"event\":\"suite_begin\",\"name\":\"%s\"}", suite.name);
         record(line);
 #ifdef TOTK_LAB_PS4
-        if (display_ok && !lab_screen_update(suite.name, completed, failures, persistence_error, 2)) {
+        if (display_ok && !lab_screen_update(suite.name, completed, failures, persistence_error, total)) {
             display_ok = false;
             ++failures;
         }
@@ -77,12 +80,12 @@ int main() {
         std::snprintf(line, sizeof(line), "{\"event\":\"suite_end\",\"name\":\"%s\",\"result\":%d}", suite.name, result);
         record(line);
     }
-    std::snprintf(line, sizeof(line), "{\"event\":\"summary\",\"suites\":%u,\"failures\":%u,\"journal_error\":%s}",
-        completed, failures, persistence_error ? "true" : "false");
+    std::snprintf(line, sizeof(line), "{\"event\":\"summary\",\"suites\":%u,\"expected_suites\":%u,\"failures\":%u,\"journal_error\":%s}",
+        completed, total, failures, persistence_error ? "true" : "false");
     record(line);
     if (!lab_journal_close(&journal)) persistence_error = true;
 #ifdef TOTK_LAB_PS4
-    if (display_ok && !lab_screen_update("NATIVE CANDIDATES FINISHED", completed, failures, persistence_error, 2)) ++failures;
+    if (display_ok && !lab_screen_update("NATIVE CANDIDATES FINISHED", completed, failures, persistence_error, total)) ++failures;
     if (display_ok) sleep(20);
 #endif
     done.store(true, std::memory_order_release);
