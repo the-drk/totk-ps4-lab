@@ -39,7 +39,10 @@ Jaguar-targeted compilation, SDK production archive compilation, static analysis
 61 tooling tests and path guard passed locally. Exact revision `6f07ce4` passed
 all seven service contracts at O0/O2/O3 under ASan/UBSan, 20 repetitions each
 (420 executions), with exact input/binary evidence in run `49236704928`.
-The simultaneous-writer extension is a follow-up requiring its own run.
+The simultaneous-writer extension at `1c81378` passed the same exact seven-case
+matrix (420 executions), run `49237128655`. Each atomic success execution includes
+100 serial and 100 simultaneous-writer publications while four readers verify
+complete snapshots: 12,000 publications across the 60 matrix repetitions.
 All game-derived inputs remain
 ignored; no packages, SDK binaries or console execution are involved.
 

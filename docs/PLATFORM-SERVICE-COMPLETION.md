@@ -155,6 +155,18 @@ SDK archive compilation, static analysis, 61 tooling tests and partial-link/ISA
 checks passed locally. Coverage is 83/165 external APIs defined, 82 absent;
 the selected runtime partial link still has the same 16 missing imports.
 
+The simultaneous-writer follow-up at `1c81378` passed all seven service contracts
+again (420 ASan/UBSan executions), run `49237128655`. The broader bring-up run
+`49236910307` passed CPU flags/atomic/SIMD, platform sanitizer execution and thread
+TSan. Its adapter job passed compilation, ISA rejection control, symbol inventory,
+partial links and reference-tampering controls, but the census step was marked
+failed with `The operation was canceled` after writing its report. Do not count
+that workflow as fully passed or assume the cancellation cause. Retained census
+still reports 55 compiled / 9 generated-header / 49 third-party-header /
+6 Windows-header / 1 other compiler failure, matching the prior known blockers.
+Local retained artifacts: `atomic-services-49236704928` and
+`atomic-bringup-49236910307` under the approved OpenCode temporary directory.
+
 ## Public hosted verification restored (earlier checkpoint)
 
 At the owner's explicit request the repository was made public after a bounded
