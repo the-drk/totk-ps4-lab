@@ -21,6 +21,9 @@ static unsigned ready, finish;
 static unsigned growth_faults;
 static LabNativeVm16 *guest;
 static unsigned guest_faults;
+static unsigned in_fiber, release_fiber;
+static uintptr_t fiber_bottom, fiber_top;
+static uint64_t fiber_progress;
 static int stop_eventually(PlatIntr *target, uint64_t *rip, uint64_t *rsp) {
     uint64_t start = plat_now_ns();
     do {
@@ -68,10 +71,21 @@ static void body(void *arg) {
     lab_fiber_probe_growth();
     consume_stack(31);
     if (lab_fiber_committed_bytes() <= 65536 || lab_fiber_committed_bytes() > 256 * 1024) abort();
+    if (!lab_fiber_stack_bounds(&fiber_bottom, &fiber_top)) abort();
+    __atomic_store_n(&in_fiber, 1, __ATOMIC_RELEASE);
+    // Remain on the fiber stack until the controller has captured it. Native
+    // owner registration alone does not prove that a stop interrupted a fiber.
+    while (!__atomic_load_n(&release_fiber, __ATOMIC_ACQUIRE))
+        __atomic_add_fetch(&fiber_progress, 1, __ATOMIC_RELAXED);
     plat_fp_set((plat_fp_get() & ~PLAT_FP_RC_MASK) | 0x6000u);
     x87_set((x87_get() & ~0x0c00u) | 0x0c00u);
     for (;;) {
         unsigned turn = __atomic_load_n(&turns, __ATOMIC_RELAXED);
+        if (turn == 1) {
+            __atomic_store_n(&in_fiber, 2, __ATOMIC_RELEASE);
+            while (__atomic_load_n(&release_fiber, __ATOMIC_ACQUIRE) != 2)
+                __atomic_add_fetch(&fiber_progress, 1, __ATOMIC_RELAXED);
+        }
         seen[turn & 1] = plat_thread_id();
         volatile uint64_t *slot = (volatile uint64_t *)((unsigned char *)lab_vm16_base(guest)
             + (turn & 1) * LAB_VM16_PAGE);
@@ -126,6 +140,19 @@ int main(void) {
     pthread_t threads[2];
     for (uintptr_t i = 0; i < 2; ++i) if (pthread_create(&threads[i], NULL, worker, (void *)i)) abort();
     while (__atomic_load_n(&ready, __ATOMIC_ACQUIRE) != 2) plat_yield();
+    for (unsigned id = 0; id < 2; ++id) {
+        while (__atomic_load_n(&in_fiber, __ATOMIC_ACQUIRE) != id + 1) plat_yield();
+        for (unsigned i = 0; i < 20; ++i) {
+            uint64_t rip, rsp;
+            if (!stop_eventually(interrupts[id], &rip, &rsp) || !rip
+                || rsp < fiber_bottom || rsp >= fiber_top) abort();
+            uint64_t before = __atomic_load_n(&fiber_progress, __ATOMIC_RELAXED);
+            plat_sleep_ns(100000);
+            if (__atomic_load_n(&fiber_progress, __ATOMIC_RELAXED) != before
+                || !plat_intr_resume(interrupts[id], 0)) abort();
+        }
+        __atomic_store_n(&release_fiber, id + 1, __ATOMIC_RELEASE);
+    }
     for (unsigned i = 0; i < 100; ++i) {
         for (unsigned id = 0; id < 2; ++id) {
             uint64_t rip, rsp;
@@ -145,6 +172,6 @@ int main(void) {
     if (turns != 2000 || !seen[0] || !seen[1] || seen[0] == seen[1]) abort();
     plat_fiber_free(fiber);
     if (!growth_faults || sigaction(SIGSEGV, &old, NULL)) abort();
-    puts("PASS experimental SysV fibers: 2000 cross-thread resumptions, all six callee-saved GPRs, preserved stack/MXCSR/x87 control, native TLS identity, 200 native-owner interruptions (not guaranteed in-fiber captures)");
+    puts("PASS experimental SysV fibers: 2000 cross-thread resumptions, all six callee-saved GPRs, preserved stack/MXCSR/x87 control, native TLS identity, 40 proven in-fiber captures across migration and 200 native-owner interruptions");
     return 0;
 }

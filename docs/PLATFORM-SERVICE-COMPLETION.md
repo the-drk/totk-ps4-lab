@@ -146,6 +146,14 @@ records its conservative x86-64-v2 flags; SDK/contract builds keep Jaguar flags.
 
 ## Path and append services checkpoint
 
+Latest mapping checkpoint: production adapters define 91/165 external APIs;
+74 remain absent. `plat_file_map` supplies native read-only process-lifetime
+views, not guest mappings or snapshots. At `2cd9706`, live mapped readers plus
+atomic replacement passed thirteen contracts × twenty × O0/O2/O3 ASan/UBSan
+(780 executions), service run `49244001743`; all nine workflows passed. See
+`FILE-MAPPING.md`. This does not change the sixteen selected missing imports or
+close the full executable link.
+
 `plat_file_replace` now syncs a regular source, pins both parents, performs
 replace-rename, and attempts both parent barriers. `c025db8` passed eleven service
 contracts × 20 × O0/O2/O3 ASan/UBSan (660 executions), run `49240494321`, including

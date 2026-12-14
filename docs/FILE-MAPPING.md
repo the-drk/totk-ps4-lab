@@ -33,3 +33,9 @@ Follow-up integration exercises atomic publication over a live mapped reader:
 the old mapping must retain its inode/pattern while newly opened mappings see
 each of twenty complete replacement images. This composes real adapter services,
 not the pinned game loader or guest memory layer.
+
+At `2cd9706`, this live-reader/atomic-publication composition passed the exact
+thirteen-contract O0/O2/O3 ASan/UBSan matrix with twenty repetitions (780
+executions), run `49244001743`. All nine triggered workflows passed, including
+bring-up/census (`49244001728`). The mapping contract performs 1,200 replacement
+publications across that matrix while retaining its original mapped inode.
