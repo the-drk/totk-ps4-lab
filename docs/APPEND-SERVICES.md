@@ -22,8 +22,10 @@ no interleaving through the shared handle, truncation of old contents, rejection
 of symlinks/directories, empty/invalid requests and availability after immediate
 child exit. Failure controls inject EINTR, one-byte writes, zero writes, ENOSPC,
 and ENOSPC after a prefix; a subsequent write proves unlock recovery. These are
-process-crash controls, not power-loss tests. Open/allocation/mutex failure paths
-are not comprehensively injected yet.
+process-crash controls, not power-loss tests. Additional controls inject open
+EMFILE/EINTR and ftruncate ENOSPC/EINTR, verifying failures preserve old contents
+and successful retries truncate before writing. Allocation/mutex failures are
+not comprehensively injected yet.
 
 Local hosted-target/SDK archive compilation, static analysis and 61 tooling tests
 passed. At `1715215`, all eleven service contracts passed O0/O2/O3 ASan/UBSan

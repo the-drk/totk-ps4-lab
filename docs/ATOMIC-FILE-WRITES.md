@@ -15,6 +15,11 @@ At `c025db8`, the eleven-contract service matrix passed all O0/O2/O3 ASan/UBSan
 jobs with 20 repetitions (660 executions), run `49240494321`. Follow-up controls
 also exercise cross-parent replacement and replacing destination symlinks without
 mutating their former targets.
+The added fixture initially reused the intentionally reserved temporary pathname:
+run `49241101880` correctly failed when atomic output refused the collision.
+`6e8fd04` separates auxiliary and reserved-temp names and adds source-line failure
+diagnostics; all eleven contracts passed 20 repetitions at O0/O2/O3 ASan/UBSan
+(660 executions), run `49241454195`. Production collision refusal was retained.
 
 `src/platform/file_atomic_posix.c` implements the pinned
 `plat_file_write_atomic` interface without importing upstream implementation code.
