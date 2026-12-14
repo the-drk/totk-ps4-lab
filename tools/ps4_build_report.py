@@ -22,7 +22,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--nm", default="llvm-nm-21")
-    parser.add_argument("--targets", nargs="+", choices=("totk_lab_probe",) + TARGETS,
+    parser.add_argument("--targets", nargs="+", choices=("totk_lab_probe", "totk_lab_native_diagnostic") + TARGETS,
                         default=TARGETS, help="Explicit known asset-free targets only")
     args = parser.parse_args()
     root = args.build.resolve()

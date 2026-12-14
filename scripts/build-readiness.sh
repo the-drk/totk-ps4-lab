@@ -24,10 +24,15 @@ env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u LIBS \
     -DTOTK_PC_SOURCE="$ROOT/refs/pc-recomp"
 cmake --build "$TOTK_LAB_BUILD" --target totk_lab_probe_eboot \
     totk_lab_diagnostic_eboot ps4_adapter_compile --parallel "${TOTK_LAB_JOBS:-2}"
+targets=(totk_lab_probe totk_lab_diagnostic)
+if [[ "${TOTK_LAB_NATIVE_CANDIDATES:-0}" == 1 ]]; then
+    cmake --build "$TOTK_LAB_BUILD" --target totk_lab_native_diagnostic_eboot --parallel "${TOTK_LAB_JOBS:-2}"
+    targets+=(totk_lab_native_diagnostic)
+fi
 verify
 python3 "$ROOT/tools/lab.py" provenance --kit "$PS4_KIT" --output "$TOTK_LAB_BUILD/provenance.json"
 cp "$TOTK_LAB_MANIFEST" "$TOTK_LAB_BUILD/toolchain-manifest.json"
 python3 "$ROOT/tools/ps4_build_report.py" --build "$TOTK_LAB_BUILD" \
-    --targets totk_lab_probe totk_lab_diagnostic
-python3 "$ROOT/tools/check_readiness_build.py" --build "$TOTK_LAB_BUILD"
+    --targets "${targets[@]}"
+python3 "$ROOT/tools/check_readiness_build.py" --build "$TOTK_LAB_BUILD" --targets "${targets[@]}"
 printf 'Asset-free EBOOTs only. No package or console validation: %s\n' "$TOTK_LAB_BUILD"

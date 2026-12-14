@@ -11,6 +11,8 @@ import subprocess
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build", type=Path, required=True)
+    parser.add_argument("--targets", nargs="+", default=["totk_lab_probe", "totk_lab_diagnostic"],
+                        choices=["totk_lab_probe", "totk_lab_diagnostic", "totk_lab_native_diagnostic"])
     args = parser.parse_args()
     build = args.build.resolve()
     commands = json.loads((build / "compile_commands.json").read_text())
@@ -25,7 +27,7 @@ def main():
         if any(flag in flags for flag in ("-mavx2", "-mfma", "-march=native")):
             raise ValueError("Unsupported CPU flags")
     targets = []
-    for name in ("totk_lab_probe", "totk_lab_diagnostic"):
+    for name in args.targets:
         defined = subprocess.check_output(["llvm-nm-21", "--defined-only", str(build / name)], text=True)
         names = {line.split()[-1] for line in defined.splitlines() if line.split()}
         required = {"__wrap_" + fn for fn in ("printf", "fflush", "fwrite", "mprotect", "munmap", "malloc", "pthread_create")}
@@ -41,7 +43,7 @@ def main():
               "toolchain_manifest_sha256": hashlib.sha256((build / "toolchain-manifest.json").read_bytes()).hexdigest(),
               "limitations": "Flags and selected linked symbol checks only; not instruction audit, import ABI validation, screen presentation or console execution."}
     (build / "readiness-checks.json").write_text(json.dumps(report, indent=2) + "\n")
-    print(f"PASS {len(original)} original compile commands and two linked safeguard/import checks")
+    print(f"PASS {len(original)} original compile commands and {len(targets)} linked safeguard/import checks")
 
 
 if __name__ == "__main__":

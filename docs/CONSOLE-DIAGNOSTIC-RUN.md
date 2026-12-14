@@ -61,3 +61,15 @@ Hosted repeated sanitizer execution of this composition is tracked separately
 from the seventeen individual core contracts. It is not a production guest
 memory system or scheduler: it makes actual native candidates runnable with
 hardware-facing progress/crash attribution instead of leaving them host-only.
+
+Set `TOTK_LAB_NATIVE_CANDIDATES=1` when running `scripts/build-readiness.sh` to
+include the separate native EBOOT in selected-input provenance and linked
+safeguard/import checks. At `5a940f5`, the SDK native EBOOT segment gate passed;
+the expanded readiness checker also passed all three executables and 99 original
+compile commands. These checks do not prove handler-time native mprotect works.
+
+The complete opt-in readiness script now also records all three targets in the
+build report, with the 5,924 selected inputs verified before and after building.
+Core CI at `5a940f5` passed the individual contracts but failed to link the C++
+composition because only C compiler flags enabled sanitizer runtimes. The
+follow-up applies identical ASan/UBSan flags to C and C++; no checks are disabled.

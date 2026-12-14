@@ -47,6 +47,9 @@ No console FPS, fifteen-minute hardware session, game boot or delivery date is c
 
 The separate `totk_lab_native_diagnostic` EBOOT composes direct-pointer VM and
 migrating-fiber/interruption checks with display, watchdog and a distinct journal.
+The opt-in SDK readiness path checks all three executables and 99 original
+compile commands against Jaguar flags and linked safeguards. Enable it with
+`TOTK_LAB_NATIVE_CANDIDATES=1`; this does not change the basic package contents.
 It is **not** in the first/basic PKG; run the basic diagnostic before testing
 fault-handling candidates. See [hardware run order](docs/CONSOLE-DIAGNOSTIC-RUN.md).
 
