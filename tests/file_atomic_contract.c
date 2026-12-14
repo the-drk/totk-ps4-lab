@@ -61,6 +61,14 @@ int main(void) {
     check(!plat_file_write_atomic("/", data, sizeof(data)));
     check(plat_file_write_atomic(target, NULL, 0));
     struct stat info; check(!stat(target, &info) && info.st_size == 0);
+    check(plat_file_write_atomic(stale, "replacement", 11));
+    check(plat_file_replace(stale, target));
+    check(stat(stale, &info) < 0 && !stat(target, &info) && info.st_size == 11);
+    check(!plat_file_replace(stale, target));
+    check(!plat_file_replace(root, target) && !plat_file_replace(NULL, target));
+    check(!symlink(target, stale));
+    check(!plat_file_replace(stale, target));
+    check(!unlink(stale));
     check(!unlink(target));
     DIR *dir = opendir(root); check(dir != NULL);
     struct dirent *entry;

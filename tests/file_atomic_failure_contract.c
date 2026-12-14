@@ -18,7 +18,8 @@ ssize_t __wrap_write(int fd, const void *data, size_t count) {
 int __real_fsync(int);
 int __wrap_fsync(int fd) {
     if ((fault == 9 && ++calls == 1) || (fault == 10 && ++calls == 2)) _Exit(73);
-    if ((fault == 5 && ++calls == 1) || (fault == 6 && ++calls == 2)) { errno = EIO; return -1; }
+    if ((fault == 5 && ++calls == 1) || (fault == 6 && ++calls == 2)
+        || (fault == 11 && ++calls == 3)) { errno = EIO; return -1; }
     if (fault == 7 && !calls++) { errno = EINTR; return -1; }
     return __real_fsync(fd);
 }
@@ -70,6 +71,23 @@ int main(void) {
             check(!unlink(temporary)); ++leftovers;
         }
         check(leftovers == (scenario == 9) && !closedir(dir));
+    }
+    char from[PLAT_PATH_MAX]; check(snprintf(from, sizeof(from), "%s/source", root) > 0);
+    const unsigned failures[] = {5, 6, 7, 8, 11};
+    for (unsigned i = 0; i < sizeof(failures) / sizeof(failures[0]); ++i) {
+        fault = 0;
+        FILE *file = fopen(from, "wb"); check(file && fwrite("new", 1, 3, file) == 3 && !fclose(file));
+        file = fopen(path, "wb"); check(file && fwrite("old", 1, 3, file) == 3 && !fclose(file));
+        calls = 0; fault = failures[i];
+        int result = plat_file_replace(from, path);
+        check(result == (fault == 7));
+        int published = fault == 6 || fault == 7 || fault == 11;
+        fault = 0;
+        char actual[4] = {0}; file = fopen(path, "rb");
+        check(file && fread(actual, 1, 3, file) == 3 && !fclose(file));
+        check(!strcmp(actual, published ? "new" : "old"));
+        if (!published) check(!unlink(from));
+        else check(access(from, F_OK) < 0);
     }
     check(!unlink(path) && !rmdir(root));
     puts("PASS atomic failures: write/flush/rename faults, cleanup and abrupt exit before/after publication");

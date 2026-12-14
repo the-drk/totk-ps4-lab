@@ -1,5 +1,17 @@
 # Atomic whole-file publication
 
+## Replacement of an existing source file
+
+`plat_file_replace` pins both parent directories, opens a regular non-symlink
+source, syncs its data, closes it, performs descriptor-relative replace-rename,
+then attempts barriers for both directories. Errors after rename do not imply
+rollback. The source pathname must not be concurrently replaced by another
+writer between its data sync and rename; POSIX renameat cannot bind publication
+to the opened source inode. Directory descriptors pin parents, not child names.
+Cross-filesystem rename fails without a copy fallback. Tests cover missing and
+non-regular sources, replacement, file/destination-directory/source-directory
+sync errors and rename failure. Power-loss and console behavior remain untested.
+
 `src/platform/file_atomic_posix.c` implements the pinned
 `plat_file_write_atomic` interface without importing upstream implementation code.
 It pins the parent directory, exclusively creates `name.<pid>.<tid>.tmp`, handles
