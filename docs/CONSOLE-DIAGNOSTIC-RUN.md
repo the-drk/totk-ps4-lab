@@ -44,3 +44,20 @@ not redistributable game content or a playable port. Keep it local, out of Git.
 
 No reachable console/address or deployment method is presently established in
 this session. Package validity and successful linking do not close this gate.
+
+## Separate native-candidate diagnostic
+
+`totk_lab_native_diagnostic` is a separate executable/EBOOT, not included in the
+basic diagnostic PKG. It runs the native direct-pointer VM contract followed by
+the migrating-fiber/interruption contract in one process, with visible progress,
+a two-minute watchdog and checked suite-entry persistence to
+`/data/totk-ps4-lab/native-diagnostic.jsonl`. VM dirty faults, native protection
+changes and signal ABI assumptions make this higher risk than the basic runner.
+Run the basic diagnostic first. Do not substitute this EBOOT into its package
+without clearly labeling the candidate build and preserving the basic artifact.
+
+Both hosted and SDK builds compile/link; its EBOOT passes the kit segment gate.
+Hosted repeated sanitizer execution of this composition is tracked separately
+from the seventeen individual core contracts. It is not a production guest
+memory system or scheduler: it makes actual native candidates runnable with
+hardware-facing progress/crash attribution instead of leaving them host-only.

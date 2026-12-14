@@ -84,18 +84,18 @@ bool lab_screen_open() {
     return lab_screen_update("STARTING", 0, 0, false);
 }
 
-bool lab_screen_update(const char *suite, unsigned completed, unsigned failures, bool persistence_error) {
+bool lab_screen_update(const char *suite, unsigned completed, unsigned failures, bool persistence_error, unsigned total) {
     if (video < 0 || !buffers[0] || !wait_flip()) return false;
     uint32_t *pixels = buffers[next_buffer];
     for (unsigned i = 0; i < width * height; ++i) pixels[i] = 0xff241408;
     constexpr uint32_t white = 0xffeeeeee, cyan = 0xffeedd44;
     text(pixels, 192, 108, "RECOMP PLATFORM LAB", white, 7);
     text(pixels, 192, 200, "ASSET-FREE DIAGNOSTIC 00.01 - NO GAME RUNTIME", cyan);
-    const char *state = failures || persistence_error ? "FAILED" : completed == 11 ? "COMPLETED" : "RUNNING";
+    const char *state = failures || persistence_error ? "FAILED" : completed == total ? "COMPLETED" : "RUNNING";
     text(pixels, 192, 340, state, failures || persistence_error ? 0xff6666ff : cyan, 6);
     text(pixels, 192, 440, suite, white);
     char counts[96];
-    std::snprintf(counts, sizeof(counts), "RESULTS: %u / 11    FAILURES: %u", completed, failures);
+    std::snprintf(counts, sizeof(counts), "RESULTS: %u / %u    FAILURES: %u", completed, total, failures);
     text(pixels, 192, 520, counts, white);
     text(pixels, 192, 600, persistence_error ? "PERSISTENCE: ERROR" : "PERSISTENCE: NO ERROR REPORTED", white);
     text(pixels, 192, 760, "RESULTS: /DATA/TOTK-PS4-LAB/DIAGNOSTIC.JSONL", white, 3);

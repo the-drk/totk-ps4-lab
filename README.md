@@ -19,6 +19,36 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
 - Toolchain diagnostics and build-provenance recording, including dirty-kit detection.
 - A small original CPU/memory/thread probe, built natively or through ps4-kit to EBOOT.
 - Asset-free unit tests, CI, and a tracked-path guard against common private/game outputs.
+- Eleven-suite diagnostic with a native CPU-rendered status screen, persistent
+  journal, watchdog and shell-managed exit; a local diagnostic PKG validates.
+- Explicit direct-pointer 16 KiB VM candidates, dirty tracking, task epochs,
+  native file-read integration and migratable fibers/interruption candidates.
+- Real pinned dispatcher/host-call slices, not a complete linked game runtime.
+
+### Latest verified checkpoints
+
+| Area | Evidence | What it does not establish |
+| --- | --- | --- |
+| Core candidates at `da8d570` | [17 contracts × 20 repeats × O0/O2/O3 ASan/UBSan](https://github.com/the-drk/totk-ps4-lab/actions/runs/49247561075), 1,020 executions | Production scheduler, console signal ABI or game boot |
+| Platform services | 91/165 external APIs defined; [13-contract hosted matrix](https://github.com/the-drk/totk-ps4-lab/actions/runs/49244001743) | Complete platform implementation or full runtime link |
+| Visible diagnostic | SDK link/EBOOT checks, selected 5,924-file toolchain manifest verified before/after, local PKG hash/signature validation | Successful installation, visible output or correctness on hardware |
+
+### Boot-critical work still open
+
+1. Run the visible asset-free diagnostic on the console; record exit/relaunch and
+   retrieve its journal. Console model/firmware and transfer method are still needed.
+2. Integrate direct-pointer guest memory, dirty tracking and scheduler/interruption
+   into actual runtime consumers. Isolated candidates are not production systems.
+3. Close generated-header/dependency provenance and full executable link gates.
+4. Connect and validate graphics/shader translation, audio and controller input.
+5. Only then attempt private game boot using user-authorized, locally held inputs.
+
+No console FPS, fifteen-minute hardware session, game boot or delivery date is claimed.
+
+The separate `totk_lab_native_diagnostic` EBOOT composes direct-pointer VM and
+migrating-fiber/interruption checks with display, watchdog and a distinct journal.
+It is **not** in the first/basic PKG; run the basic diagnostic before testing
+fault-handling candidates. See [hardware run order](docs/CONSOLE-DIAGNOSTIC-RUN.md).
 
 There is **no game runtime integration, Vulkan probe, or validated console run**.
 The asset-free diagnostic now has an original CPU-rendered VideoOut status screen
@@ -50,26 +80,44 @@ PS4_KIT=/root/ps4-kit bash scripts/build-probe.sh
 
 Default cross-build output: `~/totk-ps4-lab-build/probe/`:
 `totk_lab_probe`, `totk_lab_probe_eboot/eboot.bin`, OELF and `provenance.json`.
-The probe uses stdout, then the kit's shell-managed exit. No persistent result
-capture or onscreen UI is implemented yet; do not treat it as a console acceptance test.
+The small probe uses stdout, then the kit's shell-managed exit. For a visible
+screen and persistent results, use the separate diagnostic described below.
 
 For the adapter SDK compile check (existing SDK/kit only):
 
 ```bash
 bash scripts/build-adapters.sh
-# Optional: link/convert twelve synthetic EBOOTs, still no package/deploy.
+# Optional: link/convert synthetic EBOOTs, still no package/deploy.
 TOTK_LAB_EBOOTS=1 bash scripts/build-adapters.sh
 ```
 
-Default output: `~/totk-ps4-lab-build/adapters/`. All six upstream-API adapter
-sources and separate memory experiments have cross-compiled locally; twelve
-synthetic EBOOTs passed the kit's OELF segment checks.
+Default output: `~/totk-ps4-lab-build/adapters/`. Current production adapters and
+separate memory experiments have cross-compiled locally. Synthetic EBOOT segment
+checks and selected-input readiness builds are documented separately.
 They have not run on hardware. See [validation evidence](docs/VALIDATION.md).
 
 The optional EBOOT build now also includes a **unified eleven-suite diagnostic**
 and a bounded VM experiment. The diagnostic links pinned CPU helpers with the
-adapters, records structured results and has a watchdog; it has no graphics/UI.
-See [diagnostic design, commands and limitations](docs/DIAGNOSTIC.md).
+adapters, records structured results and has a watchdog. Its PS4 build now has a
+CPU-rendered VideoOut screen; this is not a Vulkan renderer or game UI.
+See [current console diagnostic](docs/CONSOLE-DIAGNOSTIC-RUN.md) and the earlier
+[diagnostic design](docs/DIAGNOSTIC.md).
+
+For local diagnostic packaging with the already provisioned, reviewed toolchain:
+
+```bash
+TOTK_LAB_MANIFEST="$PWD/private/toolchain-20261213.json" \
+  TOTK_LAB_BUILD="$HOME/totk-ps4-lab-build/readiness-screen" \
+  bash scripts/build-readiness.sh
+TOTK_LAB_BUILD="$HOME/totk-ps4-lab-build/readiness-screen" \
+  TOTK_LAB_PACKAGE="$HOME/totk-ps4-lab-build/diagnostic-package-new" \
+  bash scripts/package-diagnostic.sh
+```
+
+Use your reviewed manifest, not an unverified replacement. Packaging refuses an
+existing output directory and never installs/uploads/deploys. Packages and SDK
+modules remain local and out of Git. Identity: **Recomp Platform Lab**, `RPLB00001`,
+`00.01`; check installed-title conflicts before installation.
 Thread ownership/timed joins and instrumented 4 KiB memory permissions are
 described in [lifecycle and memory bring-up](docs/LIFECYCLE-AND-MEMORY.md).
 Instrumented dirty-page snapshots and generation-based exclusive operations are
@@ -84,12 +132,13 @@ locks and hosted compiler/optimization stress are documented in
 [object/link gap](docs/RUNTIME-LINK-GAP.md) is now audited in Actions without
 fabricating missing generated headers or unsupported platform services.
 The later [read-only filesystem query backend](docs/FILESYSTEM-QUERIES.md)
-resolves six more real filesystem imports (49 required platform definitions),
+provides descriptor-anchored enumeration and metadata queries,
 with hosted sanitizer/compiler matrices and descriptor-anchored enumeration.
-This does not implement save mutations or establish console filesystem support.
+Later [platform services](docs/PLATFORM-SERVICE-COMPLETION.md) add atomic writes,
+replacement, append streams and file mappings; none establish console durability.
 The [executable pinned dispatcher slice](docs/RUNTIME-DISPATCH.md) exercises
 real indirect dispatch with original native allocation/protection adapters and
-synthetic functions. The baseline is 52 definitions; scheduler fixtures remain
+synthetic functions. Scheduler fixtures remain
 test-only, and this is not a full runtime or game boot.
 The [real host-call integration](docs/RUNTIME-HOST-CALLS.md) extends that slice
 to the unmodified host registry, nested calls and observer/original routing.
