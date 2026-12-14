@@ -16,7 +16,7 @@ class ServiceCoverage(unittest.TestCase):
             return junit_summary(path, BINARIES)
 
     def test_exact(self):
-        self.assertEqual(len(self.check_cases(BINARIES)), 9)
+        self.assertEqual(len(self.check_cases(BINARIES)), 11)
 
     def test_missing(self):
         with self.assertRaises(ValueError):

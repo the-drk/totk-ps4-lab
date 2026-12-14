@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/platform/path_posix.c', 'src/platform/process_posix.c', 'src/platform/clock_posix.c', 'src/platform/file*', 'src/platform/fs_query_posix.c', 'tests/path_*', 'tests/file_atomic*', 'tests/process_service*', 'tests/clock_*', 'tests/fs_mutation*', 'tools/service_evidence.py', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/platform-services.yml']
+    paths: ['src/platform/append_posix.c', 'src/platform/path_posix.c', 'src/platform/process_posix.c', 'src/platform/clock_posix.c', 'src/platform/file*', 'src/platform/fs_query_posix.c', 'tests/append*', 'tests/path_*', 'tests/file_atomic*', 'tests/process_service*', 'tests/clock_*', 'tests/fs_mutation*', 'tools/service_evidence.py', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/platform-services.yml']
 permissions:
   contents: read
 jobs:
@@ -23,8 +23,8 @@ jobs:
           cmake -S . -B build/services -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DCMAKE_C_FLAGS='-O${{ matrix.optimization }} -g -fsanitize=address,undefined -fno-omit-frame-pointer'
-          cmake --build build/services --target path_service_contract path_failure_contract file_atomic_contract file_atomic_failure_contract process_service_contract clock_conversion_contract clock_failure_contract fs_mutation_contract fs_mutation_failure_contract --parallel 2
-          ctest --test-dir build/services -R '^upstream_(path_(service|failure)|file_atomic(_failure)?|process_service|clock_(conversion|failure)|fs_mutation(_failure)?)_contract$' \
+          cmake --build build/services --target append_contract append_failure_contract path_service_contract path_failure_contract file_atomic_contract file_atomic_failure_contract process_service_contract clock_conversion_contract clock_failure_contract fs_mutation_contract fs_mutation_failure_contract --parallel 2
+          ctest --test-dir build/services -R '^upstream_(append(_failure)?|path_(service|failure)|file_atomic(_failure)?|process_service|clock_(conversion|failure)|fs_mutation(_failure)?)_contract$' \
             --repeat until-fail:20 --output-on-failure --output-junit services.xml
           python3 tools/service_evidence.py --build build/services
       - uses: actions/upload-artifact@v4

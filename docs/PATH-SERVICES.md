@@ -31,7 +31,11 @@ repeat 1,200 iterations under a process-local 64-descriptor limit, injecting
 fdopendir/readdir/fstatat/closedir faults and EINTR retries. They do not yet inject
 mkdir/open/getcwd/close failures in every path-construction branch.
 
-Local Jaguar-target compilation, SDK archive compilation and 61 tooling tests
-passed. Hosted execution is tracked separately; compilation is not execution.
+Local Jaguar-target compilation, SDK archive compilation, static analysis and 61
+tooling tests passed. At `3da7127`, all nine service contracts passed 20 repeats
+at O0/O2/O3 ASan/UBSan (540 executions), run `49238944181`. All nine triggered
+workflows passed, including complete bring-up/census (`49238944098`), dispatcher,
+core candidates, core TSan races, filesystem and I/O stress. The prior census
+cancellation does not recur in this run; no policy was weakened to obtain green.
 The service evidence inventory now requires exactly nine contracts with clean
 pinned input identities. No game data, generated inputs or SDK files are added.

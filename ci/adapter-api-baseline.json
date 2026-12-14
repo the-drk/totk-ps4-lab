@@ -22,6 +22,7 @@
     "plat_fs_open", "plat_fs_create", "plat_file_set_size", "plat_file_write", "plat_file_set_readonly",
     "plat_exit", "plat_setenv", "plat_process_id", "plat_process_cpu_ns",
     "plat_file_sync", "plat_file_flush", "plat_file_truncate", "plat_file_write_atomic",
-    "plat_full_path", "plat_file_mkdir_p", "plat_file_delete", "plat_file_list"
+    "plat_full_path", "plat_file_mkdir_p", "plat_file_delete", "plat_file_list",
+    "plat_append_open", "plat_append_write"
   ]
 }
