@@ -24,6 +24,13 @@ static void *reader(void *unused) {
     }
     return NULL;
 }
+static void *writer(void *raw) {
+    unsigned char data[BYTES];
+    memset(data, *(const unsigned char *)raw, sizeof(data));
+    for (unsigned round = 0; round < ROUNDS / 2; ++round)
+        check(plat_file_write_atomic(target, data, sizeof(data)));
+    return NULL;
+}
 int main(void) {
     char root[] = "/tmp/rpl-atomic-XXXXXX"; check(mkdtemp(root) != NULL);
     check(snprintf(target, sizeof(target), "%s/data", root) > 0);
@@ -35,6 +42,10 @@ int main(void) {
         memset(data, round % 2 ? 'A' : 'B', sizeof(data));
         check(plat_file_write_atomic(target, data, sizeof(data)));
     }
+    pthread_t writers[2];
+    const unsigned char values[] = {'A', 'B'};
+    for (unsigned i = 0; i < 2; ++i) check(!pthread_create(&writers[i], NULL, writer, (void *)&values[i]));
+    for (unsigned i = 0; i < 2; ++i) check(!pthread_join(writers[i], NULL));
     atomic_store(&stop, 1);
     for (unsigned i = 0; i < 4; ++i) check(!pthread_join(readers[i], NULL));
     check(atomic_load(&observations) > 0);

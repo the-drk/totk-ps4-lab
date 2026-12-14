@@ -144,7 +144,18 @@ Output: `/root/totk-ps4-lab-build/process-image-runtime-audit` and
 `/root/totk-ps4-lab-build/process-image-adapters/coverage.json`. The selected audit
 records its conservative x86-64-v2 flags; SDK/contract builds keep Jaguar flags.
 
-## Public hosted verification restored
+## Atomic file publication checkpoint
+
+`plat_file_write_atomic` now has an original descriptor-anchored implementation,
+explicit pre/post-rename failure semantics, concurrent reader contracts and
+process-exit controls. See `ATOMIC-FILE-WRITES.md`. At `6f07ce4`, all seven service
+contracts passed 20 repetitions at O0/O2/O3 ASan/UBSan (420 executions), run
+`49236704928`; clean pinned inputs/build options/binary identities are retained.
+SDK archive compilation, static analysis, 61 tooling tests and partial-link/ISA
+checks passed locally. Coverage is 83/165 external APIs defined, 82 absent;
+the selected runtime partial link still has the same 16 missing imports.
+
+## Public hosted verification restored (earlier checkpoint)
 
 At the owner's explicit request the repository was made public after a bounded
 review of 666 reachable historical blobs across 212 paths found no restricted

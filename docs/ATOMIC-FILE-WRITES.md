@@ -25,7 +25,8 @@ failure but can leave a temporary for explicit recovery.
 
 ## Verification scope
 
-Two hosted contracts cover four concurrent readers during 100 replacements,
+Two hosted contracts cover four concurrent readers during 100 serial replacements
+and another 100 replacements from two simultaneous writers,
 complete old/new snapshots, empty output, stale-temp refusal, normal cleanup,
 short/EINTR/zero writes, ENOSPC, file-sync failure, directory-sync failure,
 rename failure, and abrupt child exit immediately before and after rename.
@@ -35,8 +36,11 @@ correctness is inferred. Allocator, open/close/unlink failure injection and
 adversarial parent-directory mutation are not covered yet.
 
 Jaguar-targeted compilation, SDK production archive compilation, static analysis,
-61 tooling tests and path guard passed locally. Hosted execution is required
-before claiming these new C contracts passed. All game-derived inputs remain
+61 tooling tests and path guard passed locally. Exact revision `6f07ce4` passed
+all seven service contracts at O0/O2/O3 under ASan/UBSan, 20 repetitions each
+(420 executions), with exact input/binary evidence in run `49236704928`.
+The simultaneous-writer extension is a follow-up requiring its own run.
+All game-derived inputs remain
 ignored; no packages, SDK binaries or console execution are involved.
 
 `tools/service_evidence.py` requires exact seven-contract coverage, clean pinned
