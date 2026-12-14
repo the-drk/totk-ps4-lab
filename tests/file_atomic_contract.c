@@ -7,7 +7,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-static void check(int ok) { if (!ok) abort(); }
+#define check(ok) do { if (!(ok)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #ok); abort(); } } while (0)
 static char target[PLAT_PATH_MAX];
 static _Atomic int stop, observations;
 enum { BYTES = 32768, ROUNDS = 100 };
@@ -61,6 +61,8 @@ int main(void) {
     check(!plat_file_write_atomic("/", data, sizeof(data)));
     check(plat_file_write_atomic(target, NULL, 0));
     struct stat info; check(!stat(target, &info) && info.st_size == 0);
+    // Subsequent fixtures must not occupy target's reserved temporary name.
+    check(snprintf(stale, sizeof(stale), "%s/auxiliary", root) > 0);
     check(plat_file_write_atomic(stale, "replacement", 11));
     check(plat_file_replace(stale, target));
     check(stat(stale, &info) < 0 && !stat(target, &info) && info.st_size == 11);
