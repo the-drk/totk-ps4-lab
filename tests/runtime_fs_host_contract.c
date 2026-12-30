@@ -129,13 +129,17 @@ static int commit_sync(const char *mount) {
 
 enum { BEFORE_READY = 1, AFTER_READY, AFTER_OLD, AFTER_INSTALL, AFTER_BACKUP };
 static int interrupt_commit;
+// Returned (not fatal) rename errors: one commit point, or every durable rename
+// as the PS4 adapter currently behaves (ENOTSUP).
+enum { FAIL_EVERY_RENAME = 9 };
+static int fail_commit, failed_renames;
 
 int __real_plat_fs_rename(const char *from, const char *to, int durable);
 int __wrap_plat_fs_rename(const char *from, const char *to, int durable) {
     const char *source = strrchr(from, '/');
     const char *destination = strrchr(to, '/');
     int phase = 0;
-    if (interrupt_commit && durable && source && destination) {
+    if ((interrupt_commit || fail_commit) && durable && source && destination) {
         if (!strcmp(source, "/new") && !strncmp(destination, "/ready-", 7))
             phase = AFTER_READY;
         else if (!strcmp(destination, "/old"))
@@ -146,6 +150,10 @@ int __wrap_plat_fs_rename(const char *from, const char *to, int durable) {
             phase = AFTER_BACKUP;
     }
     if (phase == AFTER_READY && interrupt_commit == BEFORE_READY) _Exit(80 + BEFORE_READY);
+    if (durable && fail_commit && (fail_commit == FAIL_EVERY_RENAME || phase == fail_commit)) {
+        failed_renames++;
+        return PLAT_FS_ERROR;
+    }
     int result = __real_plat_fs_rename(from, to, durable);
     if (phase && phase == interrupt_commit && result == PLAT_FS_OK) _Exit(80 + phase);
     return result;
@@ -163,8 +171,9 @@ static int recovery_command(const char *command, const char *argument) {
         for (size_t i = 0; i < 2; ++i)
             REQUIRE(RES(S_WRITE_AT_ONCE, U(paths[i]), U(initial[i]), 5) == 0);
         REQUIRE(commit_sync("save") && !fs_save_busy());
-    } else if (!strcmp(command, "interrupt")) {
-        REQUIRE(argument[1] == '\0' && argument[0] >= '1' && argument[0] <= '5');
+    } else if (!strcmp(command, "interrupt") || !strcmp(command, "fail")) {
+        int fail = !strcmp(command, "fail");
+        REQUIRE(argument[1] == '\0' && argument[0] >= '1' && argument[0] <= (fail ? '9' : '5'));
         int32_t flush = 1;
         for (size_t i = 0; i < 2; ++i) {
             uint64_t handle = 0;
@@ -173,8 +182,17 @@ static int recovery_command(const char *command, const char *argument) {
             CALL(S_CLOSE_FILE, handle);
         }
         // Published to the commit worker through the runtime's thread launch.
-        interrupt_commit = argument[0] - '0';
+        if (fail) fail_commit = argument[0] - '0';
+        else interrupt_commit = argument[0] - '0';
         REQUIRE(commit_sync("save"));
+        if (fail) {
+            // The guest was told Commit succeeded even though a rename failed.
+            // Only a failure before the ready rename leaves the save dirty.
+            REQUIRE(failed_renames > 0);
+            REQUIRE(!!fs_save_busy() == (fail_commit == AFTER_READY || fail_commit == FAIL_EVERY_RENAME));
+            CALL(S_UNMOUNT, U("save"));
+            return 0;
+        }
         fprintf(stderr, "save interruption point %d was not reached\n", interrupt_commit);
         return 1;
     } else {

@@ -123,6 +123,26 @@ hardware validation.
 ctest --test-dir build/fs16 -R '^upstream_runtime_fs_host_recovery$' --output-on-failure
 ```
 
+## Returned rename errors
+
+The same CTest case also returns `PLAT_FS_ERROR` from one commit rename at a
+time. In every case the pinned Commit call had already reported success to the
+guest, and its background thread only logged the failure.
+
+| Failing rename | Generation loaded after restart |
+| --- | --- |
+| Staging directory to ready | Previous (the new save is lost) |
+| Previous save aside | Updated |
+| Ready save into place | Updated |
+| Previous save into backup | Updated, but the previous save is deleted |
+| Every durable rename | Previous (the new save is lost) |
+
+The last row models the current `__ORBIS__` branch of `plat_fs_rename`, which
+returns `ENOTSUP` unconditionally. With that adapter, a console build would
+accept saves and keep none of them. A verified no-replace directory rename on
+PS4 is therefore required before any gameplay with persistence. The injection
+runs on Linux; it does not test a PS4 system call.
+
 ## Intentional policy boundary (`plat_file_set_readonly`)
 
 Upstream `fs_host.c`'s own internal `probe_fs()` / `probe_save_tx()` calls

@@ -19,6 +19,22 @@ def run(executable, profile, command, argument, status=0):
         )
 
 
+def verify(executable, directory, label, generation, backup_lost=False):
+    profile = Path(directory) / "profile"
+    for _ in range(2):
+        run(executable, directory, "verify", generation)
+        tx = profile / "save-tx"
+        if any(tx.iterdir()):
+            raise RuntimeError(f"{label} left transaction entries in {tx}")
+        if generation == "new":
+            backups = (profile / "save-backup").glob("*/slot_00")
+            pairs = [(slot.joinpath("a.bin").read_bytes(),
+                      slot.joinpath("b.bin").read_bytes()) for slot in backups]
+            expected = [] if backup_lost else [(b"old-a", b"old-b")]
+            if pairs != expected:
+                raise RuntimeError(f"{label}: previous-save backups {pairs}, expected {expected}")
+
+
 def check(executable):
     cases = (
         ("before ready publication", "old"),
@@ -31,19 +47,24 @@ def check(executable):
         with TemporaryDirectory(prefix="lab-save-recovery-") as directory:
             run(executable, directory, "seed", "-")
             run(executable, directory, "interrupt", str(phase), 80 + phase)
-            profile = Path(directory) / "profile"
-            for _ in range(2):
-                run(executable, directory, "verify", generation)
-                tx = profile / "save-tx"
-                if any(tx.iterdir()):
-                    raise RuntimeError(f"{label} left transaction entries in {tx}")
-                if generation == "new":
-                    backups = (profile / "save-backup").glob("*/slot_00")
-                    pairs = [(slot.joinpath("a.bin").read_bytes(),
-                              slot.joinpath("b.bin").read_bytes()) for slot in backups]
-                    if pairs != [(b"old-a", b"old-b")]:
-                        raise RuntimeError(f"{label} did not retain exactly one complete previous save")
+            verify(executable, directory, label, generation)
             print(f"PASS {label}, recovered {generation} generation twice")
+
+    # A returned error rather than process death. The guest still sees success.
+    failures = (
+        (2, "staging rename error", "old"),
+        (3, "move-aside rename error", "new"),
+        (4, "install rename error", "new"),
+        (5, "backup rename error", "new"),
+        (9, "every rename failing, as on the current PS4 adapter", "old"),
+    )
+    for point, label, generation in failures:
+        with TemporaryDirectory(prefix="lab-save-failure-") as directory:
+            run(executable, directory, "seed", "-")
+            run(executable, directory, "fail", str(point))
+            # Upstream deletes the replaced save when it cannot move it to backup.
+            verify(executable, directory, label, generation, backup_lost=point == 5)
+            print(f"PASS {label}, restart loads {generation} generation twice")
 
 
 def main():
