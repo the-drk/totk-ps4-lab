@@ -105,7 +105,14 @@ PlatFiber *plat_fiber_new(size_t bytes, void (*fn)(void *), void *arg) {
     if (!fn || native <= 0) return NULL;
     size_t page = (size_t)native;
     if (page < 16384) page = 16384;
-    if ((page & (page - 1)) || bytes < 65536 || bytes > 64u * 1024 * 1024
+    // Pinned kernel.c requests a 256 MiB virtual range per fiber.
+    // Keep the smaller console bound until sparse backing is measured.
+#if defined(__linux__) && !defined(__ORBIS__)
+    const size_t limit = 256u * 1024 * 1024;
+#else
+    const size_t limit = 64u * 1024 * 1024;
+#endif
+    if ((page & (page - 1)) || bytes < 65536 || bytes > limit
         || bytes > SIZE_MAX - (page - 1)) return NULL;
     bytes = (bytes + page - 1) & ~(page - 1);
     if (bytes > SIZE_MAX - 2 * page) return NULL;

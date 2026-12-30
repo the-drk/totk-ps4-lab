@@ -13,7 +13,8 @@ labeled console-verified without execution on PS4. No deployment is authorized.
 - Experimental SysV fiber switches: original assembly preserves callee-saved
   GPRs, stack, MXCSR and x87 control. No TLS base is transferred. Native thread
   state is queried anew after migration. Owned stacks have inaccessible guards
-  and a bounded 64 MiB maximum. ASan switch hooks are present. A two-worker
+  and a 64 MiB console limit. The [pinned kernel test](RUNTIME-DISPATCH.md#hosted-kernel)
+  needs a 256 MiB Linux reservation with 64 KiB initially writable. ASan switch hooks are present. A two-worker
   migration contract alternates a single fiber 2,000 times and checks stack/FP
   preservation and native identity. Both SDK EBOOT and hosted builds compile.
 - Hosted fiber/accounting matrix passed at `78f2654`, optimization 0/2/3 with

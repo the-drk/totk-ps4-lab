@@ -181,14 +181,16 @@ of the whole runner. Synchronization suites repeat five times under TSan and ten
 additional times under ASan/UBSan. This increases coverage, not proof of all schedules.
 
 `sync_posix.c` implements zero-initialized reader/writer locks and condition
-variables with a private POSIX mutex/condition gate. Waiting writers block new
-readers. Condition waits atomically release that same gate and reacquire public
-exclusive ownership before returning, including on timeout. Timed waits require
-monotonic condition-clock support; unavailable support aborts instead of silently
-using a different clock. Orbis availability remains unverified.
+variables. Waiting writers block new readers. Each condition has a FIFO of
+stack-owned native waits. A shared queue mutex serializes enrollment,
+notification and timeout removal. Waiters enroll before giving up exclusive
+ownership, atomically drop the queue mutex on sleep and reacquire exclusive
+ownership before returning. A selection racing the timeout wins. Monotonic
+condition-clock support is required. Orbis behavior remains unverified.
 
-Storage is process-lifetime because the pinned interface has no destroy operation;
-do not create unbounded temporary locks. POSIX cancellation, recursive locking,
+The pinned interface has no destroy operation. Mutex backing has process
+lifetime, so avoid unbounded temporary locks. The last condition waiter leaves
+no allocated storage. POSIX cancellation, recursive locking,
 ownership diagnostics, priority inheritance and fairness guarantees are not
 implemented. Signal/broadcast callers must use the associated lock and predicate
 discipline. Tests exercise exclusive contention, overlapping readers, exclusion,

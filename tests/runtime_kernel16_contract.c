@@ -1,0 +1,282 @@
+// Synthetic guest entry points, unmodified pinned scheduler, registry and dispatch.
+#include "kernel.h"
+#include "fiber_fault.h"
+#include "platform.h"
+#include "prof.h"
+#include "native_arena16.h"
+#include "native_reroute16.h"
+#include "native_vm16.h"
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "kernel16 line %d: %s\n", __LINE__, #x); abort(); } } while (0)
+#define BOUND UINT64_C(5000000000)
+extern LabArena16 *kernel_arena;
+extern LabNativeVm16 *kernel_stack;
+extern int lab_dispatch_mode;
+enum { ENTRY = 0x100000, FIBER = ENTRY + 4, STACK = 65536, WORKERS = 6 };
+enum { EVENT, LOCK, EXIT_FIBER };
+typedef struct {
+    uint32_t handle, core, kind, priority, tid;
+    uintptr_t stack, tls, tlr;
+} Worker;
+typedef struct {
+    Worker workers[WORKERS];
+    uint32_t owner, readable, lock;
+    atomic_uint entered, proceed, handoffs;
+    uintptr_t fiber_stack;
+    unsigned char fiber[512];
+} Shared;
+
+static Shared *shared;
+static uint64_t blocking;
+static uint32_t main_handle;
+static void worker_entry(Cpu *c);
+static void fiber_entry(Cpu *c);
+int rt_linked_modules(RtModule *out, int max) {
+    static const uint64_t addresses[] = {ENTRY, FIBER};
+    static const GuestFn functions[] = {worker_entry, fiber_entry};
+    CHECK(max > 0);
+    out[0] = (RtModule){"scheduler", ENTRY, 4096, addresses, functions, 2};
+    return 1;
+}
+
+static uint64_t svc(Cpu *c, unsigned code, uint64_t a, uint64_t b, uint64_t d, uint64_t e) {
+    c->x[0] = a; c->x[1] = b; c->x[2] = d; c->x[3] = e;
+    rt_svc(c, code, c->pc);
+    return c->x[0];
+}
+static uint64_t wait_one(Cpu *c, uint32_t *handle, uint64_t timeout) {
+    uint64_t result = svc(c, 0x18, 0, (uintptr_t)handle, 1, timeout);
+    if (!result) CHECK(c->x[1] == 0);
+    return result;
+}
+static void until_state(Cpu *c, Worker *w, int state) {
+    uint64_t start = plat_now_ns();
+    while (kern_thread_state(w->handle) != state) {
+        CHECK(plat_now_ns() - start < BOUND);
+        svc(c, 0x0b, 1000000, 0, 0, 0);
+    }
+}
+static void close_checked(Cpu *c, uint32_t handle) {
+    CHECK(!svc(c, 0x16, handle, 0, 0, 0));
+    CHECK(svc(c, 0x16, handle, 0, 0, 0) == KERN_R_BAD_HANDLE);
+}
+static void check_context(Cpu *c) {
+    CHECK(kern_cpu() == c && !(c->sp & 15));
+    CHECK(!(c->tpidrro & 511) && !(c->tpidr & 15));
+    CHECK(*(uint64_t *)(c->tpidrro + 0x1f8) == c->tpidrro + 0x200);
+    CHECK(*(uint64_t *)c->tpidr == 0);
+    *(uint64_t *)c->tpidr = c->tpidrro;
+    *(uint64_t *)(c->sp - 8) = c->tpidr;
+}
+static void host_wait(Cpu *c) {
+    // Registry must already have released the core for the blocking prefix.
+    CHECK(kern_cpu() == c && !kern_core_away());
+    c->x[0] += 17;
+}
+static void fiber_entry(Cpu *c) {
+    Worker *w = (Worker *)c->x[0];
+    CHECK(kern_cpu() == c && c->sp == shared->fiber_stack + STACK);
+    CHECK(c->tpidr == w->tls && c->tpidrro == w->tlr && plat_thread_id() == w->tid);
+    uintptr_t low, high;
+    CHECK(lab_fiber_stack_bounds(&low, &high) && high - low == (256u << 20));
+    CHECK(lab_fiber_committed_bytes() == 65536);
+    kern_fiber_current(c);
+    CHECK(c->x[0] == (uintptr_t)shared->fiber);
+    svc(c, 0x0a, 0, 0, 0, 0);
+    abort();
+}
+static void worker_entry(Cpu *c) {
+    Worker *w = (Worker *)c->x[0];
+    CHECK(c->sp == w->stack + STACK);
+    check_context(c);
+    w->tid = plat_thread_id();
+    w->tls = c->tpidr;
+    w->tlr = c->tpidrro;
+    CHECK(w->tid && w->tid != prof_main_tid);
+    CHECK(svc(c, 0x10, 0, 0, 0, 0) == w->core);
+    CHECK(rt_call(c, blocking, 1, UINT64_C(25)) == 42);
+    int away = kern_core_away();
+    CHECK(away);
+    kern_core_back(&away);
+    CHECK(!away && svc(c, 0x10, 0, 0, 0, 0) == w->core);
+    if (w->kind == EVENT) {
+        if (w < shared->workers + 2) {
+            atomic_fetch_add(&shared->entered, 1);
+            uint64_t start = plat_now_ns();
+            while (!atomic_load(&shared->proceed)) {
+                CHECK(plat_now_ns() - start < BOUND);
+                plat_yield();
+            }
+        }
+        uint64_t expected = w == shared->workers ? KERN_R_CANCELLED : 0;
+        CHECK(wait_one(c, &shared->readable, BOUND) == expected);
+    } else if (w->kind == LOCK) {
+        uintptr_t addr = (uintptr_t)&shared->lock;
+        CHECK(!svc(c, 0x1a, shared->owner, addr, w->handle, 0));
+        unsigned rank = atomic_fetch_add(&shared->handoffs, 1);
+        CHECK(rank < 3 && w->priority == 30 + rank);
+        uint32_t expected = w->handle | (rank < 2 ? KERN_WAITERS_BIT : 0);
+        CHECK(__atomic_load_n(&shared->lock, __ATOMIC_ACQUIRE) == expected);
+        CHECK(!svc(c, 0x1b, addr, 0, 0, 0));
+    } else {
+        c->x[0] = (uintptr_t)shared->fiber;
+        kern_fiber_switch(c);
+        abort(); // ExitThread must unwind through the native base context.
+    }
+    CHECK(c->tpidr == w->tls && c->tpidrro == w->tlr && plat_thread_id() == w->tid);
+    CHECK(*(uint64_t *)w->tls == w->tlr && *(uint64_t *)(c->sp - 8) == w->tls);
+    svc(c, 0x0a, 0, 0, 0, 0);
+    abort();
+}
+
+static void start_worker(Cpu *c, unsigned index, unsigned kind) {
+    Worker *w = &shared->workers[index];
+    *w = (Worker){.kind = kind, .core = (index + 1) % 3,
+                  .priority = kind == LOCK ? 32 - index : 40,
+                  .stack = (uintptr_t)mem_kernel_alloc(STACK, STACK)};
+    c->x[4] = 40; c->x[5] = UINT64_MAX;
+    CHECK(!svc(c, 0x08, 0, ENTRY, (uintptr_t)w, w->stack + STACK));
+    w->handle = c->x[1];
+    CHECK(kern_thread_state(w->handle) == KERN_WAIT_NONE);
+    CHECK(svc(c, 0x0d, w->handle, 60, 0, 0) == KERN_R_BAD_STATE);
+    CHECK(!svc(c, 0x0d, w->handle, w->priority, 0, 0));
+    CHECK(!svc(c, 0x0c, 0, w->handle, 0, 0) && c->x[1] == w->priority);
+    CHECK(!svc(c, 0x0f, w->handle, w->core, 1u << w->core, 0));
+    CHECK(!svc(c, 0x0e, 0, 0, w->handle, 0));
+    CHECK(c->x[1] == w->core && c->x[2] == (1u << w->core));
+    CHECK(!svc(c, 0x09, w->handle, 0, 0, 0));
+}
+static void retire(Cpu *c, unsigned index) {
+    Worker *w = &shared->workers[index];
+    CHECK(!wait_one(c, &w->handle, BOUND));
+    CHECK(kern_thread_state(w->handle) == KERN_THREAD_EXITED);
+    close_checked(c, w->handle);
+    CHECK(kern_thread_state(w->handle) == -1);
+    CHECK(svc(c, 0x09, w->handle, 0, 0, 0) == KERN_R_BAD_HANDLE);
+    mem_kernel_free((void *)w->stack, STACK);
+}
+static void event_round(Cpu *c) {
+    uint32_t write = kern_event_new();
+    shared->readable = kern_event_readable(write);
+    CHECK(wait_one(c, &shared->readable, 1000000) == KERN_R_TIMEOUT);
+    CHECK(!svc(c, 0x19, main_handle, 0, 0, 0));
+    CHECK(wait_one(c, &shared->readable, 0) == KERN_R_TIMEOUT);
+    CHECK(wait_one(c, &shared->readable, BOUND) == KERN_R_CANCELLED);
+    atomic_store(&shared->entered, 0);
+    atomic_store(&shared->proceed, 0);
+    start_worker(c, 0, EVENT);
+    start_worker(c, 1, EVENT);
+    uint64_t start = plat_now_ns();
+    while (atomic_load(&shared->entered) != 2) {
+        CHECK(plat_now_ns() - start < BOUND);
+        plat_yield();
+    }
+    int held, peak;
+    kern_core_stats(&held, &peak);
+    CHECK(held == 3 && peak == 3);
+    atomic_store(&shared->proceed, 1);
+    for (unsigned i = 2; i < WORKERS; ++i) start_worker(c, i, EVENT);
+    for (unsigned i = 0; i < WORKERS; ++i) until_state(c, &shared->workers[i], KERN_WAIT_SYNC);
+    CHECK(!svc(c, 0x19, shared->workers[0].handle, 0, 0, 0));
+    kern_event_signal(write);
+    for (unsigned i = 0; i < WORKERS; ++i) retire(c, i);
+    CHECK(!wait_one(c, &shared->readable, 0));
+    CHECK(!svc(c, 0x17, shared->readable, 0, 0, 0));
+    CHECK(wait_one(c, &shared->readable, 0) == KERN_R_TIMEOUT);
+    close_checked(c, write);
+    close_checked(c, shared->readable);
+}
+static void guest(Cpu *c) {
+    Cpu *main_cpu;
+    main_handle = kern_main_thread(&main_cpu);
+    CHECK(main_cpu == c && plat_thread_id() == prof_main_tid);
+    uint64_t base, bytes;
+    kern_main_stack(&base, &bytes);
+    CHECK(base == mem_layout()->stack.base && bytes == mem_layout()->stack.size && c->sp == base + bytes);
+    check_context(c);
+    c->x[4] = 27; c->x[5] = 0;
+    CHECK(svc(c, 0x08, 0, ENTRY, 0, c->sp) == KERN_R_BAD_STATE && kern_threads_created() == 1);
+    CHECK(!svc(c, 0x0f, main_handle, 0, 1, 0));
+    shared = mem_kernel_alloc(sizeof(*shared), 512);
+    shared->owner = main_handle;
+    for (int i = 0; i < 4; ++i) {
+        event_round(c);
+        CHECK(lab_arena16_stats(kernel_arena).live == 3);
+        atomic_store(&shared->handoffs, 0);
+        shared->lock = main_handle | KERN_WAITERS_BIT;
+        for (unsigned j = 0; j < 3; ++j) {
+            start_worker(c, j, LOCK);
+            until_state(c, &shared->workers[j], KERN_WAIT_LOCK);
+        }
+        CHECK(!svc(c, 0x1b, (uintptr_t)&shared->lock, 0, 0, 0));
+        for (unsigned j = 0; j < 3; ++j) retire(c, j);
+        CHECK(!shared->lock && atomic_load(&shared->handoffs) == 3);
+        CHECK(lab_arena16_stats(kernel_arena).live == 3);
+    }
+    shared->fiber_stack = (uintptr_t)mem_kernel_alloc(STACK, STACK);
+    c->x[0] = (uintptr_t)shared->fiber; c->x[1] = FIBER; c->x[2] = (uintptr_t)shared->workers;
+    c->x[3] = shared->fiber_stack; c->x[4] = STACK; c->x[5] = 0;
+    kern_fiber_initialize(c);
+    start_worker(c, 0, EXIT_FIBER);
+    retire(c, 0);
+    c->x[0] = (uintptr_t)shared->fiber;
+    kern_fiber_finalize(c);
+    mem_kernel_free((void *)shared->fiber_stack, STACK);
+    mem_kernel_free(shared, sizeof(*shared));
+    CHECK(kern_threads_created() == 38);
+    CHECK(*(uint64_t *)c->tpidr == c->tpidrro);
+}
+
+static void arena_controls(RtRange r) {
+    CHECK(!lab_arena16_create(0, r.size));
+    CHECK(!lab_arena16_create((UINT64_C(1) << 39) - LAB_VM16_PAGE, r.size));
+    LabArena16 *a = lab_arena16_create(r.base + LAB_VM16_PAGE, 8 * LAB_VM16_PAGE);
+    CHECK(a && !lab_arena16_alloc(a, SIZE_MAX, 16) && !lab_arena16_alloc(a, 1, 3));
+    unsigned char *p = lab_arena16_alloc(a, 65535, 65536);
+    CHECK(p && !((uintptr_t)p % 65536));
+    memset(p, 0x61, 65535);
+    CHECK(!lab_arena16_create(r.base, r.size) && p[0] == 0x61);
+    CHECK(!lab_arena16_alloc(a, 65536, 16) && !lab_arena16_destroy(a));
+    CHECK(!lab_arena16_release(a, p + 512, SIZE_MAX));
+    CHECK(!lab_arena16_release(a, p + 512, 65535));
+    CHECK(!lab_arena16_release(a, p, 65536));
+    CHECK(lab_arena16_release(a, p, 65535));
+    CHECK(!lab_arena16_release(a, p, 65535));
+    CHECK(lab_arena16_alloc(a, 65536, 65536) == p);
+    for (size_t i = 0; i < 65536; ++i) CHECK(!p[i]);
+    CHECK(lab_arena16_release(a, p, 65536));
+    CHECK(lab_arena16_stats(a).peak == 65536 && lab_arena16_destroy(a));
+}
+
+int main(int argc, char **argv) {
+    CHECK(argc == 2);
+    lab_dispatch_mode = atoi(argv[1]);
+    CHECK(!plat_fiber_new((256u << 20) + 1, free, NULL));
+    RtRange r = mem_layout()->kernel, stack = mem_layout()->stack;
+    arena_controls(r);
+    kernel_arena = lab_arena16_create(r.base, r.size);
+    kernel_stack = lab_vm16_reserve(stack.base, stack.size, 0);
+    CHECK(kernel_arena && kernel_stack && !plat_mem_commit(r.base, r.size));
+    blocking = hostfn_register("_ZN2nn2fsLabWait", host_wait);
+    hostfn_seal();
+    CHECK(!kern_cpu() && !kern_threads_created());
+    // One outer lease covers all child calls, including nonlocal exits.
+    lab_reroute16_enter();
+    kern_run_on_guest_main(guest);
+    lab_reroute16_leave();
+    int held, peak;
+    kern_core_stats(&held, &peak);
+    CHECK(!held && peak == 3 && !kern_cpu());
+    CHECK(kern_thread_state(main_handle) == KERN_THREAD_EXITED);
+    kern_handle_close(main_handle); // terminal teardown, no subsequent guest launch
+    LabArenaStats16 stats = lab_arena16_stats(kernel_arena);
+    CHECK(!stats.live && !stats.occupied && stats.peak < r.size);
+    CHECK(lab_arena16_destroy(kernel_arena) && lab_vm16_free(kernel_stack));
+    CHECK(rt_dispatch_reroute(ENTRY, fiber_entry));
+    printf("PASS kernel16 mode=%d threads=38 cores=%d peak_bytes=%zu\n", lab_dispatch_mode, peak, stats.peak);
+    return 0;
+}

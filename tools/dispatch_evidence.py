@@ -9,6 +9,7 @@ from check_runtime_hostfn import CASES as HOST_CASES
 
 REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
             for unit in ("dispatch", "hostfn") for profile in ("mode", "native_page") for mode in range(3)} | {
+    *(f"upstream_runtime_kernel16_mode_{mode}" for mode in range(3)),
     *(f"upstream_runtime_reroute16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_reroute16_failure_contract",
     "upstream_runtime_dispatch_reject", "upstream_runtime_hostfn_reject", "upstream_runtime_fs_host_contract",
@@ -35,13 +36,16 @@ def main():
     host_controls = json.loads((args.build / "hostfn-fatal-controls/fatal-controls.json").read_text())
     if host_controls != [{"case": name, "exit": 70, "diagnostic": text} for name, text in HOST_CASES.items()]:
         raise ValueError("Incomplete host registry fatal controls")
-    native_units = ("native_reroute16", "native_fs16", "native_vm16", "native_layout16", "native_image16",
+    native_units = ("native_arena16", "native_reroute16", "native_fs16", "native_vm16", "native_layout16", "native_image16",
                     "native_dirty16", "native_invalidate16", "vm_epoch")
     adapters = ("memory_alloc", "fs_query", "file", "clock", "time", "sync",
                 "thread", "process", "alloc", "thread_identity")
     inputs = [reference / "runtime/dispatch.c", reference / "runtime/fs_host.c",
               *(root / f"src/platform/{unit}_posix.c" for unit in adapters),
               *(root / f"src/experimental/{unit}.{ext}" for unit in native_units for ext in ("c", "h")),
+              reference / "runtime/kernel.c", reference / "runtime/kernel.h",
+              root / "src/experimental/intr_posix.c",
+              *sorted((root / "tests").glob("runtime_kernel16*.c")),
               root / "src/experimental/fiber_posix.c", root / "src/experimental/fiber_switch_x86_64.S",
               root / "src/experimental/fiber_fault.h", root / "CMakeLists.txt",
               *sorted((root / "tests").glob("runtime_reroute16*.[ch]")),
@@ -52,7 +56,7 @@ def main():
               *sorted((root / "tests").glob("memory_alloc*.c"))]
     binaries = [args.build / name for name in ("runtime_dispatch_contract", "runtime_dispatch_reject",
                                               "runtime_fs_host_contract", "runtime_reroute16_contract",
-                                              "runtime_reroute16_failure_contract",
+                                              "runtime_reroute16_failure_contract", "runtime_kernel16_contract",
                                               "memory_alloc_contract", "memory_alloc_failure_contract",
                                               "runtime_hostfn_contract", "runtime_hostfn_reject",
                                               "runtime_dispatch_native_page", "runtime_hostfn_native_page")]
@@ -63,7 +67,7 @@ def main():
               "compiler": command("clang", "--version").splitlines()[0],
               "inputs": [artifact(path) for path in inputs], "binaries": [artifact(path) for path in binaries],
               "repetitions_requested": 10,
-              "limitations": "Hosted synthetic inputs. RomFS, scheduler, logging and loading use test fixtures. "
+              "limitations": "Hosted synthetic inputs. Only kernel16 uses the pinned scheduler. Layout, RomFS, logging, SVC routing and loading use fixtures. "
                   "JUnit retains final outcomes, not each repetition. No SDK, console or game boot proof."}
     (args.build / "evidence.json").write_text(json.dumps(report, indent=2) + "\n")
     print("PASS exact executable coverage, fatal controls and clean pinned identities")

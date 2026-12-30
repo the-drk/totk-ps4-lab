@@ -128,10 +128,53 @@ cmake --build build/dispatch --target runtime_reroute16_contract runtime_reroute
 ctest --test-dir build/dispatch -R '^upstream_runtime_reroute16_' --repeat until-fail:10 --output-on-failure
 ```
 
+## Hosted kernel
+
+Build with the same Clang configuration shown above.
+
+```bash
+cmake --build build/dispatch --target runtime_kernel16_contract
+ctest --test-dir build/dispatch -R '^upstream_runtime_kernel16_' --repeat until-fail:10 --output-on-failure
+```
+
+This Linux target links the pinned kernel, registry and dispatcher. The
+kernel provides the real checkpoint and virtual-core scheduling functions.
+Each of the three modes launches one main guest thread and 37 workers in
+total. Four rounds each block six workers on an event and queue three more
+for a priority-ordered lock handoff. The last worker exits from a fiber.
+
+- Exercise priority and mask changes, all three virtual cores, invalid
+  operations, positive and zero timeouts, pending and in-flight cancellation,
+  event broadcast, reset, join, handle retirement and reuse.
+- A synthetic blocking registry call checks that it runs without a virtual
+  core and returns to the assigned core. Stack sentinels and per-thread
+  storage must survive waits. A fiber checks its CPU, TLS, native identity
+  and stack bounds before a nonlocal exit. The main thread joins the guest
+  tree before releasing its dispatch lease. A final reroute checks that
+  admission can close again.
+- The fixed 2 MiB experimental arena precommits whole native pages below
+  2^39. It suballocates in 512-byte units with exact-size retirement,
+  zero on reuse and peak accounting. A separate 1 MiB reservation is
+  committed by the main-stack request. Teardown requires zero live slots
+  and no held cores. Tests cover collisions, exhaustion, overflow, interior
+  release, wrong sizes, duplicate release and attempted live teardown.
+
+The first integration exposed two issues. The old 64 MiB fiber limit
+rejected the pinned 256 MiB reservation. Linux now accepts that size with
+64 KiB initially writable. Keep the 64 MiB console limit pending backing
+measurements. LeakSanitizer then found 1,824 bytes across 38 conditions.
+The [waiter lifetime fix](HOSTED-BRINGUP.md) removes per-condition heap
+ownership. The shared wait queue lock still needs contention measurements.
+
+Layout, loader, configuration, logging and kernel-only SVC routing are
+test fixtures. The general SVC unit, production VM, IPC and graphics are
+outside this executable. Asynchronous preemption stays off. This does
+not establish console scheduling, game boot or FPS.
+
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.
-Each lane repeats 21 contracts ten times, then runs the million-call
+Each lane repeats 24 contracts ten times, then runs the million-call
 chain with a 256 KiB native stack. A separate TSan lane tests dispatcher readers
 without intentional fork/fault probes; static analysis checks the adapter.
 Pinned source bytes remain unchanged. One source-specific warning exception

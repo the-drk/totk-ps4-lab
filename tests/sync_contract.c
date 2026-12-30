@@ -62,6 +62,7 @@ int main(void) {
     } while (signaled); // Spurious wakes are legal; predicate still false.
     failures += expect(plat_now_ns() - start >= 2000000, "monotonic timeout");
     failures += expect(!plat_mutex_trylock(&mutex), "timeout reacquires exclusive lock");
+    failures += expect(!condition.p, "timeout retires the last waiter");
     plat_mutex_unlock(&mutex);
     for (int i = 0; i < THREADS; ++i) {
         threads[i] = plat_thread_new(waiter, NULL, "condition-waiter");
@@ -84,5 +85,13 @@ int main(void) {
     failures += expect(observed == THREADS, "broadcast and publication reach every waiter");
     // Signal with no waiter is legal; it is not a persistent event.
     plat_cond_signal(&condition);
+    failures += expect(!condition.p, "broadcast and idle signal leave no waiter storage");
+    for (int i = 0; i < 1000; ++i) {
+        PlatCond transient = PLAT_COND_INIT;
+        plat_cond_init(&transient);
+        plat_cond_signal(&transient);
+        plat_cond_broadcast(&transient);
+        if (transient.p) return 1;
+    }
     return failures != 0;
 }

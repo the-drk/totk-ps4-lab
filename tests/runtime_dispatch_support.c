@@ -14,13 +14,17 @@ void rt_log(const char *fmt, ...) {
     va_start(ap, fmt); rt_vlogf(fmt, ap); va_end(ap);
     (void)fputc('\n', stderr);
 }
+#ifndef LAB_PINNED_KERNEL
 void kern_free_cores_note(void) { /* no guest scheduler in this test process */ }
+#endif
 void lw_fatal(const char *text) { (void)text; /* stderr is the test diagnostic sink */ }
 int rt_kwork(void) { return lab_dispatch_mode; }
 int rt_ab(void) { return lab_dispatch_ab; }
+#ifndef LAB_PINNED_KERNEL
 void kern_checkpoint(void) {
     // Exercising dispatcher routing only, not kernel preemption semantics.
     if (!lab_dispatch_pending || !*lab_dispatch_pending) abort();
     ++lab_dispatch_checkpoints;
     *lab_dispatch_pending = 0;
 }
+#endif

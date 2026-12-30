@@ -22,6 +22,13 @@
 - [ ] M17 Stability and campaign qualification (M16).
 - [ ] M18 Reproducible private build and rollback (M17).
 
+## Hosted progress toward M2–M4
+
+The [kernel contract](RUNTIME-DISPATCH.md#hosted-kernel) runs the pinned
+scheduler with synthetic guest memory. Hardware gates remain open. The next
+integration needs a real layout provider, console memory measurements and
+validated platform services before attempting a private runtime link.
+
 ## Historical engineering checklist
 
 The earlier five phases below use the original numbering. Use the tracker

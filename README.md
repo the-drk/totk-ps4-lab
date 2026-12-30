@@ -37,6 +37,9 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
 - [Native dispatch updates across fiber migration](docs/RUNTIME-DISPATCH.md#native-16-kib-rerouting).
   A hosted guest call moves between workers while dispatch updates wait,
   then reads back a temporary file into watched memory.
+- [Hosted kernel scheduling](docs/RUNTIME-DISPATCH.md#hosted-kernel) exercises
+  38 synthetic guest threads, priority handoff and fiber exit through the
+  pinned scheduler, host registry and dispatcher.
 
 ### Latest verified checkpoints
 

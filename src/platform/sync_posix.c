@@ -1,5 +1,5 @@
 // Original blocking implementation of the pinned reader/writer + condition API.
-// Process-lifetime storage: the upstream interface has no destruction functions.
+// Mutex backing has process lifetime. Conditions borrow live waiter storage.
 #include "platform.h"
 #include <errno.h>
 #include <limits.h>
@@ -14,7 +14,14 @@ typedef struct {
     int writer;
 } Lock;
 
-typedef struct { pthread_cond_t native; } Condition;
+// PlatCond has no destruction hook. A guest thread can disappear as soon
+// as its handle closes. Keep a FIFO of stack-owned native waits, with no
+// retained allocation or pointer once the final waiter is gone.
+typedef struct Waiter {
+    struct Waiter *next, *prev;
+    pthread_cond_t native;
+} Waiter;
+static pthread_mutex_t queue_gate = PTHREAD_MUTEX_INITIALIZER;
 
 static void checked(int result) { if (result != 0) abort(); }
 
@@ -43,22 +50,30 @@ static Lock *lock_get(PlatMutex *mutex) {
     return expected;
 }
 
-static Condition *condition_get(PlatCond *condition) {
-    Condition *value = __atomic_load_n(&condition->p, __ATOMIC_ACQUIRE);
-    if (value) return value;
-    Condition *candidate = calloc(1, sizeof(*candidate));
-    if (!candidate) abort();
-    monotonic_condition(&candidate->native);
-    void *expected = NULL;
-    if (__atomic_compare_exchange_n(&condition->p, &expected, candidate, 0,
-                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return candidate;
-    checked(pthread_cond_destroy(&candidate->native));
-    free(candidate);
-    return expected;
+// queue_gate protects the list even for signals without the public mutex.
+// A NULL next pointer means the waiter has already been selected.
+static void enqueue(PlatCond *condition, Waiter *node) {
+    Waiter *first = condition->p;
+    if (!first) {
+        node->next = node->prev = node;
+        condition->p = node;
+    } else {
+        node->next = first;
+        node->prev = first->prev;
+        first->prev->next = node;
+        first->prev = node;
+    }
+}
+
+static void unlink_waiter(PlatCond *condition, Waiter *node) {
+    if (condition->p == node) condition->p = node->next == node ? NULL : node->next;
+    node->prev->next = node->next;
+    node->next->prev = node->prev;
+    node->next = NULL;
 }
 
 void plat_mutex_init(PlatMutex *mutex) { (void)lock_get(mutex); }
-void plat_cond_init(PlatCond *condition) { (void)condition_get(condition); }
+void plat_cond_init(PlatCond *condition) { condition->p = NULL; }
 
 static void exclusive_acquire(Lock *lock) {
     if (lock->waiting_writers == UINT_MAX) abort();
@@ -123,20 +138,24 @@ void plat_mutex_unlock_shared(PlatMutex *mutex) {
 }
 
 static int condition_wait(PlatCond *condition, PlatMutex *mutex, const struct timespec *deadline) {
-    Condition *value = condition_get(condition);
-    Lock *lock = lock_get(mutex);
-    checked(pthread_mutex_lock(&lock->gate));
-    if (!lock->writer) abort();
-    lock->writer = 0;
-    checked(pthread_cond_broadcast(&lock->changed));
-    // Atomically release the SAME gate that exclusive acquisition takes. A
-    // producer holding the public lock cannot slip a signal into this gap.
-    int result = deadline ? pthread_cond_timedwait(&value->native, &lock->gate, deadline)
-                          : pthread_cond_wait(&value->native, &lock->gate);
+    Waiter node;
+    monotonic_condition(&node.native);
+    checked(pthread_mutex_lock(&queue_gate));
+    enqueue(condition, &node);
+    // Publish before giving up exclusive ownership. No signal can pass
+    // between that release and pthread_cond_wait releasing queue_gate.
+    plat_mutex_unlock(mutex);
+    int result = deadline ? pthread_cond_timedwait(&node.native, &queue_gate, deadline)
+                          : pthread_cond_wait(&node.native, &queue_gate);
     if (result != 0 && result != ETIMEDOUT) abort();
-    exclusive_acquire(lock);
-    checked(pthread_mutex_unlock(&lock->gate));
-    return result != ETIMEDOUT;
+    // A concurrent signal can select us as the deadline expires. Give that
+    // selection precedence so a notification cannot disappear on timeout.
+    int selected = !node.next;
+    if (!selected) unlink_waiter(condition, &node);
+    checked(pthread_mutex_unlock(&queue_gate));
+    checked(pthread_cond_destroy(&node.native));
+    plat_mutex_lock(mutex);
+    return selected || result != ETIMEDOUT;
 }
 
 void plat_cond_wait(PlatCond *condition, PlatMutex *mutex) { (void)condition_wait(condition, mutex, NULL); }
@@ -157,5 +176,16 @@ int plat_cond_wait_ns(PlatCond *condition, PlatMutex *mutex, uint64_t ns) {
     return condition_wait(condition, mutex, &deadline);
 }
 
-void plat_cond_signal(PlatCond *condition) { checked(pthread_cond_signal(&condition_get(condition)->native)); }
-void plat_cond_broadcast(PlatCond *condition) { checked(pthread_cond_broadcast(&condition_get(condition)->native)); }
+static void notify(PlatCond *condition, int all) {
+    checked(pthread_mutex_lock(&queue_gate));
+    while (condition->p) {
+        Waiter *node = condition->p;
+        unlink_waiter(condition, node);
+        checked(pthread_cond_signal(&node->native));
+        if (!all) break;
+    }
+    checked(pthread_mutex_unlock(&queue_gate));
+}
+
+void plat_cond_signal(PlatCond *condition) { notify(condition, 0); }
+void plat_cond_broadcast(PlatCond *condition) { notify(condition, 1); }

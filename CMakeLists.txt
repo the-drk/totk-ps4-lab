@@ -619,17 +619,33 @@ if(TOTK_PC_SOURCE)
             foreach(target runtime_fs_host_contract runtime_reroute16_contract)
                 target_link_libraries(${target} PRIVATE pinned_fs_slice)
             endforeach()
-            foreach(target runtime_reroute16_contract runtime_reroute16_failure_contract)
+            # Hosted cooperative kernel only. Keep synthetic layout and SVC
+            # dependencies out of every adapter archive and console target.
+            set_source_files_properties("${TOTK_PC_SOURCE}/runtime/kernel.c" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
+            add_executable(runtime_kernel16_contract tests/runtime_kernel16_contract.c
+                tests/runtime_kernel16_support.c src/experimental/native_arena16.c
+                src/experimental/fiber_posix.c src/experimental/fiber_switch_x86_64.S
+                src/experimental/intr_posix.c src/platform/thread_identity_posix.c
+                src/platform/thread_posix.c src/platform/time_posix.c
+                src/platform/sync_posix.c src/platform/alloc_posix.c
+                "${TOTK_PC_SOURCE}/runtime/kernel.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
+            target_compile_definitions(runtime_kernel16_contract PRIVATE LAB_PINNED_KERNEL=1)
+            foreach(mode 0 1 2)
+                add_test(NAME upstream_runtime_kernel16_mode_${mode} COMMAND runtime_kernel16_contract ${mode})
+                set_tests_properties(upstream_runtime_kernel16_mode_${mode} PROPERTIES TIMEOUT 60)
+            endforeach()
+            foreach(target runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
                 target_sources(${target} PRIVATE src/experimental/native_reroute16.c)
                 target_link_libraries(${target} PRIVATE pinned_dispatch16)
             endforeach()
-            foreach(target runtime_fs_host_contract runtime_reroute16_contract runtime_reroute16_failure_contract)
+            foreach(target runtime_fs_host_contract runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
                 target_sources(${target} PRIVATE tests/runtime_dispatch_support.c
                     src/experimental/native_vm16.c src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c)
                 target_link_libraries(${target} PRIVATE Threads::Threads)
             endforeach()
             foreach(target pinned_dispatch16 pinned_fs_slice runtime_fs_host_contract
-                           runtime_reroute16_contract runtime_reroute16_failure_contract)
+                           runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
                 target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
                 target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
                 target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
