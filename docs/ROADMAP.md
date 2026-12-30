@@ -31,6 +31,11 @@ scheduler with synthetic guest memory. Hardware gates remain open. The next
 integration needs a real layout provider, console memory measurements and
 validated platform services before attempting a private runtime link.
 
+The hosted frame-policy contract now covers the M15 control logic. It starts at
+1280×720, drops to 960×540 after sustained GPU-bound pressure, recovers only
+after a longer healthy interval, and preserves a 1920×1080 UI surface. It is a
+deterministic policy test, not a console frame-rate result.
+
 ## Historical engineering checklist
 
 The earlier five phases below use the original numbering. Use the tracker

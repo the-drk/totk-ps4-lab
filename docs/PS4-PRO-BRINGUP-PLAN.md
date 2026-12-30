@@ -205,6 +205,11 @@ Prefer two refresh periods at 60 Hz in normal scenes and allow three in
 preclassified heavy scenes. Preserve real-time physics, animation and audio.
 Disable frame generation and exclude repeated images from frame counts.
 
+The hosted `frame_policy_contract` exercises the resolution controller's
+hysteresis and UI invariant. It does not authorize enabling the controller in
+the renderer until GPU timestamps and presentation behavior are measured on
+the target platform.
+
 ### M16 — Performance qualification
 
 Run every route three times for ten minutes on the same PS4 Pro. Report each
