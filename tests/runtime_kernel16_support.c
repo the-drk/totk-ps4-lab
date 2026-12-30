@@ -14,8 +14,10 @@ unsigned rt_trace;
 volatile uint32_t prof_render_tid, prof_replay_tid;
 LabArena16 *kernel_arena;
 LabNativeVm16 *kernel_stack;
+// Fixed addresses must clear the non-PIE image plus Linux's randomized brk
+// window (up to 1 GiB above it); 0x30000000 collided with the heap in CI.
 static const RtGuestLayout fixture = {
-    .kernel = {0x30000000, 2 << 20}, .stack = {0x31000000, 1 << 20}
+    .kernel = {0x60000000, 2 << 20}, .stack = {0x61000000, 1 << 20}
 };
 
 const RtGuestLayout *mem_layout(void) { return &fixture; }

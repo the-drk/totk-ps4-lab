@@ -162,6 +162,13 @@ for a priority-ordered lock handoff. The last worker exits from a fiber.
   while the guest workers wait. Tests cover collisions, exhaustion, overflow, interior
   release, wrong sizes, duplicate release and attempted live teardown.
 
+Run `52826015279` failed one `-O3` lane in kernel mode 2. The fixtures
+reserved `0x30000000` and `0x31000000`, inside the window where Linux can
+randomize a non-PIE heap. A local repeat failed 13 of 3,000 runs. A temporary
+map dump found the heap over the fixture in all 12 failures of a second
+batch. The fixtures now use `0x60000000` and `0x61000000`; 3,000 runs in each
+of the three modes passed. This says nothing about console address layout.
+
 The first integration exposed two issues. The old 64 MiB fiber limit
 rejected the pinned 256 MiB reservation. Linux now accepts that size with
 64 KiB initially writable. Keep the 64 MiB console limit pending backing
