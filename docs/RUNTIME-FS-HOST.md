@@ -97,6 +97,32 @@ cmake --build build/fs16 --target runtime_fs_host_contract
 ctest --test-dir build/fs16 -R '^upstream_runtime_fs_host_contract$' --repeat until-fail:20 --output-on-failure
 ```
 
+## Save recovery across process exits
+
+`upstream_runtime_fs_host_recovery` seeds two files through guest filesystem
+calls, opens the profile in a second process, and exits from the commit worker
+at each of five rename boundaries. Each run starts with a fresh temporary
+profile. The parent requires a phase-specific exit status before checking the
+disk in two new processes.
+
+| Exit point | Required generation at restart |
+| --- | --- |
+| Before the staging directory becomes ready | Previous |
+| After marking the commit ready | Updated |
+| After moving the previous save aside | Updated |
+| After installing the updated save | Updated |
+| After rotating the previous save into backup | Updated |
+
+Each restart checks both files and an empty transaction directory. After roll
+forward it also checks that the previous two-file generation survives in a
+single backup. These Linux process-exit tests exercise the pinned startup
+recovery routine. Console directory sync and power-loss behavior still require
+hardware validation.
+
+```bash
+ctest --test-dir build/fs16 -R '^upstream_runtime_fs_host_recovery$' --output-on-failure
+```
+
 ## Intentional policy boundary (`plat_file_set_readonly`)
 
 Upstream `fs_host.c`'s own internal `probe_fs()` / `probe_save_tx()` calls

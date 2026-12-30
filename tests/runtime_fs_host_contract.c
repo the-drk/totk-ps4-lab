@@ -127,12 +127,80 @@ static int commit_sync(const char *mount) {
     return 1;
 }
 
-int main(void) {
-    char base[] = "/tmp/rpl-fs-host-XXXXXX";
-    REQUIRE(mkdtemp(base) != NULL);
+enum { BEFORE_READY = 1, AFTER_READY, AFTER_OLD, AFTER_INSTALL, AFTER_BACKUP };
+static int interrupt_commit;
+
+int __real_plat_fs_rename(const char *from, const char *to, int durable);
+int __wrap_plat_fs_rename(const char *from, const char *to, int durable) {
+    const char *source = strrchr(from, '/');
+    const char *destination = strrchr(to, '/');
+    int phase = 0;
+    if (interrupt_commit && durable && source && destination) {
+        if (!strcmp(source, "/new") && !strncmp(destination, "/ready-", 7))
+            phase = AFTER_READY;
+        else if (!strcmp(destination, "/old"))
+            phase = AFTER_OLD;
+        else if (!strncmp(source, "/ready-", 7))
+            phase = AFTER_INSTALL;
+        else if (!strcmp(source, "/old") && strstr(to, "/save-backup/"))
+            phase = AFTER_BACKUP;
+    }
+    if (phase == AFTER_READY && interrupt_commit == BEFORE_READY) _Exit(80 + BEFORE_READY);
+    int result = __real_plat_fs_rename(from, to, durable);
+    if (phase && phase == interrupt_commit && result == PLAT_FS_OK) _Exit(80 + phase);
+    return result;
+}
+
+static int recovery_command(const char *command, const char *argument) {
+    const char *paths[] = {"save:/slot_00/a.bin", "save:/slot_00/b.bin"};
+    const char *initial[] = {"old-a", "old-b"};
+    const char *updated[] = {"new-a", "new-b"};
+    uint64_t uid[2];
+    account_uid(uid);
+    REQUIRE(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0);
+    if (!strcmp(command, "seed")) {
+        REQUIRE(RES(S_CREATE_DIRECTORY, U("save:/slot_00")) == 0);
+        for (size_t i = 0; i < 2; ++i)
+            REQUIRE(RES(S_WRITE_AT_ONCE, U(paths[i]), U(initial[i]), 5) == 0);
+        REQUIRE(commit_sync("save") && !fs_save_busy());
+    } else if (!strcmp(command, "interrupt")) {
+        REQUIRE(argument[1] == '\0' && argument[0] >= '1' && argument[0] <= '5');
+        int32_t flush = 1;
+        for (size_t i = 0; i < 2; ++i) {
+            uint64_t handle = 0;
+            REQUIRE(RES(S_OPEN_FILE, U(&handle), U(paths[i]), FS_OPEN_WRITE) == 0);
+            REQUIRE(RES(S_WRITE_FILE, handle, 0, U(updated[i]), 5, U(&flush)) == 0);
+            CALL(S_CLOSE_FILE, handle);
+        }
+        // Published to the commit worker through the runtime's thread launch.
+        interrupt_commit = argument[0] - '0';
+        REQUIRE(commit_sync("save"));
+        fprintf(stderr, "save interruption point %d was not reached\n", interrupt_commit);
+        return 1;
+    } else {
+        REQUIRE(!strcmp(command, "verify"));
+        REQUIRE(!strcmp(argument, "old") || !strcmp(argument, "new"));
+        const char **expected = !strcmp(argument, "old") ? initial : updated;
+        for (size_t i = 0; i < 2; ++i) {
+            char bytes[5];
+            REQUIRE(RES(S_READ_AT_ONCE, U(paths[i]), U(bytes), sizeof(bytes)) == 0);
+            REQUIRE(!memcmp(bytes, expected[i], sizeof(bytes)));
+        }
+        REQUIRE(!fs_save_busy());
+    }
+    CALL(S_UNMOUNT, U("save"));
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    char temporary[] = "/tmp/rpl-fs-host-XXXXXX";
+    REQUIRE(argc == 1 || (argc == 4 && argv[3][0]));
+    const char *base = argc == 1 ? mkdtemp(temporary) : argv[1];
+    REQUIRE(base != NULL);
     REQUIRE(snprintf(lab_fs_profile, sizeof(lab_fs_profile), "%s/profile", base) < (int)sizeof(lab_fs_profile));
     REQUIRE(snprintf(lab_fs_temp, sizeof(lab_fs_temp), "%s/tmp", base) < (int)sizeof(lab_fs_temp));
-    REQUIRE(plat_fs_mkdir(lab_fs_temp) == PLAT_FS_OK);
+    if (argc == 1 || !strcmp(argv[2], "seed"))
+        REQUIRE(plat_fs_mkdir(lab_fs_temp) == PLAT_FS_OK);
 
     fs_init();
     for (int i = 0; i < NSYMS; ++i) {
@@ -152,6 +220,13 @@ int main(void) {
     cpu->excl_addr = ~UINT64_C(0);
     for (int r = 19; r < 30; ++r) cpu->x[r] = 0x1900u + (uint64_t)r;
     cpu->pc = 0x12345u; cpu->x[30] = 0x67890u; cpu->tpidr = 0x4242u;
+
+    if (argc == 4) {
+        int result = recovery_command(argv[2], argv[3]);
+        mem_kernel_free(stack, 0x10000);
+        plat_aligned_free(cpu);
+        return result;
+    }
 
     uint64_t uid[2], other[2];
     account_uid(uid);

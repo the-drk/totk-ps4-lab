@@ -22,7 +22,7 @@
 - [ ] M17 Stability and campaign qualification (M16).
 - [ ] M18 Reproducible private build and rollback (M17).
 
-## Hosted progress toward M2–M4
+## Hosted progress toward M2–M5
 
 The [service census](PLATFORM-SERVICE-COMPLETION.md#m2-service-inventory-for-the-ps4-pro-plan)
 tracks 72 adapter gaps, with 46 observed across compiled runtime objects.
@@ -30,6 +30,10 @@ The [kernel contract](RUNTIME-DISPATCH.md#hosted-kernel) runs the pinned
 scheduler with synthetic guest memory. Hardware gates remain open. The next
 integration needs a real layout provider, console memory measurements and
 validated platform services before attempting a private runtime link.
+
+The pinned filesystem runtime now passes fresh-process recovery checks at five
+save commit boundaries, including two-file consistency and backup preservation.
+See [save recovery across process exits](RUNTIME-FS-HOST.md#save-recovery-across-process-exits).
 
 The hosted frame-policy contract now covers the M15 control logic. It starts at
 1280×720, drops to 960×540 after sustained GPU-bound pressure, recovers only

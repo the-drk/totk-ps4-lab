@@ -10,7 +10,7 @@ from hosted_evidence import junit_summary
 
 class DispatchEvidenceTests(unittest.TestCase):
     def test_exact_expanded_coverage(self):
-        self.assertEqual(len(REQUIRED), 24)
+        self.assertEqual(len(REQUIRED), 25)
         self.assertEqual(sum("native_page" in name for name in REQUIRED), 6)
         self.check_names(REQUIRED)
 
@@ -36,8 +36,9 @@ class DispatchEvidenceTests(unittest.TestCase):
                 self.check_names(REQUIRED - {f"upstream_runtime_kernel16_mode_{mode}"})
 
     def test_missing_fs_host_rejected(self):
-        with self.assertRaises(ValueError):
-            self.check_names(REQUIRED - {"upstream_runtime_fs_host_contract"})
+        for suffix in ("contract", "recovery"):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                self.check_names(REQUIRED - {f"upstream_runtime_fs_host_{suffix}"})
 
     def test_unexpected_case_rejected(self):
         with self.assertRaises(ValueError):

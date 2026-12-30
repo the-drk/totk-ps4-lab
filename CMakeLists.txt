@@ -611,6 +611,7 @@ if(TOTK_PC_SOURCE)
                 "${TOTK_PC_SOURCE}/runtime/fs_host.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
             add_executable(runtime_fs_host_contract tests/runtime_fs_host_contract.c
                 tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c")
+            target_link_options(runtime_fs_host_contract PRIVATE -Wl,--wrap=plat_fs_rename)
             add_executable(runtime_reroute16_contract tests/runtime_reroute16_contract.c
                 tests/runtime_reroute16_io.c src/experimental/fiber_posix.c
                 src/experimental/fiber_switch_x86_64.S)
@@ -661,6 +662,10 @@ if(TOTK_PC_SOURCE)
             set_tests_properties(upstream_runtime_reroute16_failure_contract PROPERTIES TIMEOUT 60)
             add_test(NAME upstream_runtime_fs_host_contract COMMAND runtime_fs_host_contract)
             set_tests_properties(upstream_runtime_fs_host_contract PROPERTIES TIMEOUT 60)
+            add_test(NAME upstream_runtime_fs_host_recovery COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_save_recovery.py"
+                --executable $<TARGET_FILE:runtime_fs_host_contract>)
+            set_tests_properties(upstream_runtime_fs_host_recovery PROPERTIES TIMEOUT 60)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)

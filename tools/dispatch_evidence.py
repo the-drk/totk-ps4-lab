@@ -13,6 +13,7 @@ REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
     *(f"upstream_runtime_reroute16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_reroute16_failure_contract",
     "upstream_runtime_dispatch_reject", "upstream_runtime_hostfn_reject", "upstream_runtime_fs_host_contract",
+    "upstream_runtime_fs_host_recovery",
     "upstream_memory_alloc_contract", "upstream_memory_alloc_failure_contract"}
 
 
@@ -41,6 +42,7 @@ def main():
     adapters = ("memory_alloc", "fs_query", "file", "clock", "time", "sync",
                 "thread", "process", "alloc", "thread_identity")
     inputs = [reference / "runtime/dispatch.c", reference / "runtime/fs_host.c",
+              root / "tools/check_runtime_save_recovery.py",
               *(root / f"src/platform/{unit}_posix.c" for unit in adapters),
               *(root / f"src/experimental/{unit}.{ext}" for unit in native_units for ext in ("c", "h")),
               reference / "runtime/kernel.c", reference / "runtime/kernel.h",
