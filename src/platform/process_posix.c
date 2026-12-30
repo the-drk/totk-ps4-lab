@@ -1,9 +1,19 @@
 // Original portable process services. No child launching or loader guesses.
 #include "platform.h"
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 _Noreturn void plat_exit(int code) { _Exit(code); }
+size_t plat_getenv(const char *name, char *out, size_t cap) {
+    if (!name || !*name || !out || !cap) return 0;
+    const char *value = getenv(name);
+    if (!value || !*value) return 0;
+    size_t length = strlen(value);
+    if (length >= cap) return 0;
+    memcpy(out, value, length + 1);
+    return length;
+}
 int plat_setenv(const char *name, const char *value) {
     if (!name || !*name) return 0;
     // Environment mutation must occur before concurrent readers/worker startup.

@@ -20,6 +20,7 @@ struct PlatFiber {
     size_t stack_bytes;
     size_t committed_bytes;
     int root;
+    void *tsan_fiber;
 };
 _Static_assert(offsetof(PlatFiber, mxcsr) == 56, "assembly layout");
 _Static_assert(offsetof(PlatFiber, fpcw) == 60, "assembly layout");
@@ -36,9 +37,15 @@ __attribute__((noinline)) static void set_previous(PlatFiber *value) { previous 
 #if __has_feature(address_sanitizer)
 #define LAB_ASAN_FIBERS 1
 #endif
+#if __has_feature(thread_sanitizer)
+#define LAB_TSAN_FIBERS 1
+#endif
 #endif
 #if defined(__SANITIZE_ADDRESS__)
 #define LAB_ASAN_FIBERS 1
+#endif
+#if defined(__SANITIZE_THREAD__)
+#define LAB_TSAN_FIBERS 1
 #endif
 #if defined(LAB_ASAN_FIBERS)
 #include <sanitizer/common_interface_defs.h>
@@ -51,6 +58,20 @@ static void finish_switch(PlatFiber *self) {
 }
 #else
 static void finish_switch(PlatFiber *self) { (void)self; (void)get_previous(); }
+#endif
+#if defined(LAB_TSAN_FIBERS)
+#if defined(__has_include)
+#if __has_include(<sanitizer/tsan_interface.h>)
+#include <sanitizer/tsan_interface.h>
+#define LAB_HAVE_TSAN_HEADER 1
+#endif
+#endif
+#if !defined(LAB_HAVE_TSAN_HEADER)
+extern void *__tsan_get_current_fiber(void);
+extern void *__tsan_create_fiber(unsigned flags);
+extern void __tsan_destroy_fiber(void *fiber);
+extern void __tsan_switch_to_fiber(void *fiber, unsigned flags);
+#endif
 #endif
 
 static _Noreturn void fiber_entry(void) {
@@ -65,6 +86,9 @@ PlatFiber *plat_fiber_self(void) {
     PlatFiber *self = calloc(1, sizeof(*self));
     if (!self) return NULL;
     self->root = 1;
+#if defined(LAB_TSAN_FIBERS)
+    self->tsan_fiber = __tsan_get_current_fiber();
+#endif
     root = self;
     set_current(self);
     return self;
@@ -107,6 +131,13 @@ PlatFiber *plat_fiber_new(size_t bytes, void (*fn)(void *), void *arg) {
     __asm__ volatile("stmxcsr %0" : "=m"(self->mxcsr));
     __asm__ volatile("fnstcw %0" : "=m"(self->fpcw));
     self->fn = fn; self->arg = arg;
+#if defined(LAB_TSAN_FIBERS)
+    self->tsan_fiber = __tsan_create_fiber(0);
+    if (!self->tsan_fiber) {
+        if (munmap(self->mapping, self->mapped_bytes)) abort();
+        free(self); return NULL;
+    }
+#endif
     return self;
 }
 int lab_fiber_grow_fault(uintptr_t address) {
@@ -144,6 +175,9 @@ void plat_fiber_switch(PlatFiber *to) {
 #endif
     set_current(to);
     set_previous(from);
+#if defined(LAB_TSAN_FIBERS)
+    __tsan_switch_to_fiber(to->tsan_fiber, 0);
+#endif
     lab_fiber_swap(from, to);
     finish_switch(from);
 }
@@ -151,6 +185,9 @@ void plat_fiber_free(PlatFiber *self) {
     if (!self) return;
     // Caller must exclude all runners and retain roots on their owning threads.
     if (self == get_current() || self->root) abort();
+#if defined(LAB_TSAN_FIBERS)
+    if (self->tsan_fiber) __tsan_destroy_fiber(self->tsan_fiber);
+#endif
     if (munmap(self->mapping, self->mapped_bytes)) abort();
     free(self);
 }

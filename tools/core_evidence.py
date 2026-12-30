@@ -16,9 +16,11 @@ BINARIES = {
     "experimental_native_vm16_contract": "native_vm16_contract",
     "experimental_native_vm16_epoch_contract": "native_vm16_epoch_contract",
     "experimental_native_vm16_io_contract": "native_vm16_io_contract",
+    "experimental_native_io_queue16_contract": "native_io_queue16_contract",
     "experimental_native_vm16_fault_control": "native_vm16_fault_control",
     "experimental_native_vm16_failure_contract": "native_vm16_failure_contract",
     "experimental_fiber_contract": "fiber_contract",
+    "experimental_fiber_tsan_contract": "fiber_tsan_contract",
     "experimental_fiber_guard_contract": "fiber_guard_contract",
     "experimental_intr_contract": "intr_contract",
     "experimental_signal_context_contract": "signal_context_contract",
@@ -41,12 +43,12 @@ def main():
     if command("git", "status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Tracked input changed")
     inputs = set((root / "src/experimental").glob("*"))
-    for pattern in ("native_image16*", "native_dispatch16*", "native_dirty16*", "native_layout16*", "native_vm16*", "fiber*", "intr*", "signal_context*", "thread_identity*"):
+    for pattern in ("native_image16*", "native_dispatch16*", "native_dirty16*", "native_layout16*", "native_vm16*", "native_io_queue16*", "fiber*", "intr*", "signal_context*", "thread_identity*"):
         inputs.update((root / "tests").glob(pattern))
     inputs.update(root / path for path in (
-        "src/platform/thread_identity_posix.c", "src/platform/time_posix.c", "CMakeLists.txt",
-        ".github/workflows/core-runtime.yml", "tools/core_evidence.py", "tools/hosted_evidence.py",
-        "sources.lock.json"))
+        "src/platform/thread_identity_posix.c", "src/platform/time_posix.c", "src/platform/file_posix.c",
+        "CMakeLists.txt", ".github/workflows/core-runtime.yml", "tools/core_evidence.py",
+        "tools/hosted_evidence.py", "sources.lock.json"))
     inputs.add(reference / "runtime/platform/platform.h")
     report = {
         "schema": 1, "source_commit": command("git", "rev-parse", "HEAD"),

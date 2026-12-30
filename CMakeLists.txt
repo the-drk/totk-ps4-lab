@@ -147,6 +147,11 @@ if(TOTK_PC_SOURCE)
     target_include_directories(fiber_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
     target_include_directories(fiber_contract PRIVATE src/experimental)
     target_compile_options(fiber_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+    add_executable(fiber_tsan_contract tests/fiber_tsan_contract.c tests/fiber_abi_x86_64.S
+        src/experimental/fiber_posix.c src/experimental/fiber_switch_x86_64.S
+        src/platform/thread_identity_posix.c)
+    target_include_directories(fiber_tsan_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
+    target_compile_options(fiber_tsan_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     add_executable(signal_context_contract tests/signal_context_contract.c)
     target_compile_options(signal_context_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     add_executable(intr_contract tests/intr_contract.c tests/intr_redirect_x86_64.S src/experimental/intr_posix.c
@@ -252,11 +257,14 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
         ps4_kit_app(thread_identity_contract)
         ps4_kit_app(fiber_contract)
+        ps4_kit_app(fiber_tsan_contract)
         ps4_kit_app(signal_context_contract)
         ps4_kit_app(intr_contract)
         target_link_options(intr_contract PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
         target_link_options(signal_context_contract PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+        target_link_options(fiber_tsan_contract PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
         target_link_options(fiber_contract PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
@@ -427,6 +435,16 @@ if(TOTK_PC_SOURCE)
         target_link_options(native_vm16_io_contract PRIVATE -Wl,--wrap=pread)
         add_test(NAME experimental_native_vm16_io_contract COMMAND native_vm16_io_contract)
         set_tests_properties(experimental_native_vm16_io_contract PROPERTIES TIMEOUT 30)
+        add_executable(native_io_queue16_contract tests/native_io_queue16_contract.c
+            src/experimental/native_io_queue16.c src/experimental/native_vm16.c
+            src/experimental/vm_epoch.c src/experimental/native_dirty16.c
+            src/platform/file_posix.c src/platform/time_posix.c)
+        target_include_directories(native_io_queue16_contract PRIVATE src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(native_io_queue16_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        target_link_libraries(native_io_queue16_contract PRIVATE Threads::Threads)
+        target_link_options(native_io_queue16_contract PRIVATE -Wl,--wrap=plat_file_pread)
+        add_test(NAME experimental_native_io_queue16_contract COMMAND native_io_queue16_contract)
+        set_tests_properties(experimental_native_io_queue16_contract PROPERTIES TIMEOUT 45)
         add_test(NAME experimental_native_vm16_contract COMMAND native_vm16_contract)
         set_tests_properties(experimental_native_vm16_contract PROPERTIES TIMEOUT 30)
         foreach(suite fault_control failure_contract)
@@ -441,6 +459,9 @@ if(TOTK_PC_SOURCE)
         endforeach()
         target_link_libraries(thread_identity_contract PRIVATE Threads::Threads)
         target_link_libraries(fiber_contract PRIVATE Threads::Threads)
+        target_link_libraries(fiber_tsan_contract PRIVATE Threads::Threads)
+        add_test(NAME experimental_fiber_tsan_contract COMMAND fiber_tsan_contract)
+        set_tests_properties(experimental_fiber_tsan_contract PROPERTIES TIMEOUT 45)
         add_executable(fiber_guard_contract tests/fiber_guard_contract.c src/experimental/fiber_posix.c
             src/experimental/fiber_switch_x86_64.S src/experimental/intr_posix.c src/platform/time_posix.c)
         target_include_directories(fiber_guard_contract PRIVATE src/experimental "${TOTK_PC_SOURCE}/runtime/platform")

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/native_image16.*', 'src/experimental/native_dispatch16.*', '.github/workflows/native-consumer-analysis.yml']
+    paths: ['src/experimental/native_image16.*', 'src/experimental/native_dispatch16.*', 'src/experimental/native_io_queue16.*', '.github/workflows/native-consumer-analysis.yml']
 permissions:
   contents: read
 jobs:
@@ -12,8 +12,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - run: python3 tools/lab.py fetch pc-recomp
       - name: Analyze native consumer ownership and cleanup without executing target code
         run: |
           clang --analyze -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma \
             -Xanalyzer -analyzer-werror -Xanalyzer -analyzer-output=text \
-            -I src/experimental src/experimental/native_image16.c src/experimental/native_dispatch16.c
+            -I src/experimental -I refs/pc-recomp/runtime/platform \
+            src/experimental/native_image16.c src/experimental/native_dispatch16.c src/experimental/native_io_queue16.c

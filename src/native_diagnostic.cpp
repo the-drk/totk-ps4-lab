@@ -23,7 +23,7 @@ void *watchdog(void *) {
     while (!done.load(std::memory_order_acquire)) {
         if (clock_gettime(CLOCK_MONOTONIC, &now) || now.tv_sec - start.tv_sec >= 120) {
             static const char message[] = "FAIL native diagnostic watchdog\n";
-            (void)write(STDERR_FILENO, message, sizeof(message) - 1);
+            if (write(STDERR_FILENO, message, sizeof(message) - 1) < 0) {}
 #ifdef TOTK_LAB_PS4
             ps4_kit_exit(124);
 #else

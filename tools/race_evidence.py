@@ -5,7 +5,13 @@ import json
 from pathlib import Path
 from hosted_evidence import artifact, build_configuration, command, junit_summary
 
-RACES = {"experimental_vm_epoch_contract", "upstream_thread_identity_contract"}
+RACES = {
+    "experimental_vm_epoch_contract",
+    "upstream_thread_identity_contract",
+    "experimental_fiber_tsan_contract",
+    "experimental_native_dispatch16_contract",
+    "experimental_native_io_queue16_contract",
+}
 LIFECYCLE = {"experimental_vm_epoch_failure_contract"}
 
 
@@ -24,8 +30,15 @@ def main():
     if command("git", "status", "--porcelain", "--untracked-files=no"):
         raise ValueError("Tracked input changed")
     paths = ["src/experimental/vm_epoch.c", "src/experimental/vm_epoch.h",
-             "src/platform/thread_identity_posix.c", "tests/vm_epoch_contract.c",
+             "src/experimental/fiber_posix.c", "src/experimental/fiber_switch_x86_64.S",
+             "src/experimental/native_dispatch16.c", "src/experimental/native_dispatch16.h",
+             "src/experimental/native_io_queue16.c", "src/experimental/native_io_queue16.h",
+             "src/experimental/native_vm16.c", "src/experimental/native_vm16.h",
+             "src/platform/thread_identity_posix.c", "src/platform/file_posix.c",
+             "src/platform/time_posix.c", "tests/vm_epoch_contract.c",
              "tests/vm_epoch_failure_contract.c", "tests/thread_identity_contract.c",
+             "tests/fiber_tsan_contract.c", "tests/fiber_abi_x86_64.S",
+             "tests/native_dispatch16_contract.c", "tests/native_io_queue16_contract.c",
              "CMakeLists.txt", ".github/workflows/core-races.yml", "sources.lock.json",
              "tools/race_evidence.py", "tools/hosted_evidence.py", "refs/pc-recomp/runtime/platform/platform.h"]
     report = {
@@ -35,11 +48,14 @@ def main():
         "race_configuration": build_configuration(args.races / "CMakeCache.txt"),
         "lifecycle_configuration": build_configuration(args.lifecycle / "CMakeCache.txt"),
         "inputs": [{"path": path, **artifact(root / path)} for path in paths],
-        "binaries": [artifact(args.races / name) for name in ("vm_epoch_contract", "thread_identity_contract")]
+        "binaries": [artifact(args.races / name) for name in (
+                "vm_epoch_contract", "thread_identity_contract", "fiber_tsan_contract",
+                "native_dispatch16_contract", "native_io_queue16_contract")]
             + [artifact(args.lifecycle / "vm_epoch_failure_contract")],
         "repetitions_requested": 20,
-        "limitations": "TSan covers ordinary synchronization and clock lifetime only; "
-            "no VM faults, fiber annotations, signal handlers, PS4 execution or game performance. "
+        "limitations": "TSan covers ordinary synchronization, clock lifetime, annotated SysV fiber "
+            "migrations, native dispatch patching and queued native IO without intentional SIGSEGV/SIGUSR2; "
+            "no VM fault handlers, signal interruption handlers, PS4 execution or game performance. "
             "JUnit retains final outcomes, not each repetition.",
     }
     (args.races / "evidence.json").write_text(json.dumps(report, indent=2) + "\n")

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/vm_epoch.*', 'src/platform/thread_identity_posix.c', 'tests/vm_epoch*', 'tests/thread_identity_contract.c', 'tools/race_evidence.py', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/core-races.yml']
+    paths: ['src/experimental/vm_epoch.*', 'src/experimental/fiber_*', 'src/experimental/native_dispatch16.*', 'src/experimental/native_io_queue16.*', 'src/experimental/native_vm16.*', 'src/platform/thread_identity_posix.c', 'src/platform/file_posix.c', 'tests/vm_epoch*', 'tests/thread_identity_contract.c', 'tests/fiber_tsan_contract.c', 'tests/fiber_abi_x86_64.S', 'tests/native_dispatch16_contract.c', 'tests/native_io_queue16_contract.c', 'tools/race_evidence.py', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/core-races.yml']
 permissions:
   contents: read
 jobs:
@@ -19,8 +19,8 @@ jobs:
           cmake -S . -B build/races -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DCMAKE_C_FLAGS='-O2 -g -fsanitize=thread -fno-omit-frame-pointer'
-          cmake --build build/races --target vm_epoch_contract thread_identity_contract --parallel 2
-          ctest --test-dir build/races -R '(experimental_vm_epoch_contract|upstream_thread_identity_contract)' \
+          cmake --build build/races --target vm_epoch_contract thread_identity_contract fiber_tsan_contract native_dispatch16_contract native_io_queue16_contract --parallel 2
+          ctest --test-dir build/races -R '^(experimental_vm_epoch_contract|upstream_thread_identity_contract|experimental_fiber_tsan_contract|experimental_native_dispatch16_contract|experimental_native_io_queue16_contract)$' \
             --repeat until-fail:20 --output-junit races.xml --output-on-failure
       - name: Check invalid epoch lifecycle with ASan/UBSan
         run: |

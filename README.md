@@ -29,8 +29,8 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
 
 | Area | Evidence | What it does not establish |
 | --- | --- | --- |
-| Core candidates at `937e859` | [17 contracts × 20 repeats × O0/O2/O3 ASan/UBSan, plus 60 composed VM/fiber runs](https://github.com/the-drk/totk-ps4-lab/actions/runs/49250290561) | Production scheduler, console signal ABI or game boot |
-| Platform services | 91/165 external APIs defined; [13-contract hosted matrix](https://github.com/the-drk/totk-ps4-lab/actions/runs/49244001743) | Complete platform implementation or full runtime link |
+| Core candidates at `937e859` | [17 contracts × 20 repeats × O0/O2/O3 ASan/UBSan, plus 60 composed VM/fiber runs](https://github.com/the-drk/totk-ps4-lab/actions/runs/49250290561) (subsequent local additions expand to 19 core contracts, 5 TSan contracts including fiber/dispatch/async-IO16) | Production scheduler, console signal ABI or game boot |
+| Platform services | 93/165 external APIs defined (latest hosted [13-contract matrix](https://github.com/the-drk/totk-ps4-lab/actions/runs/49244001743) ran at 91/165) | Complete platform implementation or full runtime link |
 | Visible diagnostic | SDK link/EBOOT checks, selected 5,924-file toolchain manifest verified before/after, local PKG hash/signature validation | Successful installation, visible output or correctness on hardware |
 
 ### Boot-critical work still open

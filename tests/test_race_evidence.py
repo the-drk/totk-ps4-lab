@@ -17,7 +17,7 @@ class RaceCoverage(unittest.TestCase):
             return junit_summary(path, required)
 
     def test_exact_profiles(self):
-        self.assertEqual(len(self.summary(RACES, RACES)), 2)
+        self.assertEqual(len(self.summary(RACES, RACES)), 5)
         self.assertEqual(len(self.summary(LIFECYCLE, LIFECYCLE)), 1)
 
     def test_mixed_profile_rejected(self):

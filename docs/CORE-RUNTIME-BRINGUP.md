@@ -173,3 +173,24 @@ transaction passed at `d284a19`, exact twelve-contract O0/O2/O3 ASan/UBSan,
 20 repetitions each (720 passing executions):
 https://github.com/the-drk/totk-ps4-lab/actions/runs/49131052065 .
 See `NATIVE-PERFORMANCE-CHECKPOINT.md` for interval outcome and remaining gates.
+
+## Fiber TSan and async native IO follow-up
+
+`src/experimental/fiber_posix.c` now includes ThreadSanitizer fiber lifecycle
+and switch annotations (`__tsan_get_current_fiber`, `__tsan_create_fiber`,
+`__tsan_switch_to_fiber`, `__tsan_destroy_fiber`) guarded by sanitizer feature
+macros, leaving ASan fiber hooks and the assembly context layout unchanged.
+`tests/fiber_tsan_contract.c` exercises 2,000 cross-thread fiber migrations with
+non-atomic shared-payload handoffs across switches, plus callee-saved GPR,
+stack, MXCSR and x87 control preservation, without intentional `SIGSEGV` or
+`SIGUSR2` handlers. TSan still does not cover fault-driven stack growth or
+signal interruption handlers, and the guest scheduler remains disabled.
+
+`core-races.yml` and `tools/race_evidence.py` now expand from two to five TSan
+contracts (`vm_epoch_contract`, `thread_identity_contract`, `fiber_tsan_contract`,
+`native_dispatch16_contract` and `native_io_queue16_contract`), alongside
+`core-runtime.yml` (19 ASan/UBSan core contracts). Local Clang Jaguar builds,
+GCC TSan 20x repetitions, Clang static analysis and GCC ASan/UBSan O0/O2/O3
+checks verify these changes on a capable Linux host; hosted GitHub Actions and
+PS4 console validation remain separate gates.
+

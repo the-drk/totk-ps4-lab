@@ -29,3 +29,28 @@ void plat_local_time(struct tm *out) {
     time_t now = time(NULL);
     if (now != (time_t)-1) (void)plat_localtime((int64_t)now, out);
 }
+
+static int64_t tm_utc_seconds(const struct tm *tm) {
+    int64_t year = (int64_t)tm->tm_year + 1900;
+    int64_t previous = year - 1;
+    int64_t days = previous * 365 + previous / 4 - previous / 100 + previous / 400
+        - 719162 + tm->tm_yday;
+    return days * 86400 + (int64_t)tm->tm_hour * 3600
+        + (int64_t)tm->tm_min * 60 + tm->tm_sec;
+}
+
+long plat_tz_west(void) {
+    tzset();
+    const time_t jan = 43200; // 1970-01-01 12:00:00 UTC
+    const time_t jul = (time_t)181 * 86400 + 43200; // 1970-07-01 12:00:00 UTC
+    struct tm local_tm, utc_tm;
+    if (!localtime_r(&jan, &local_tm) || !gmtime_r(&jan, &utc_tm)) return 0;
+    if (local_tm.tm_isdst > 0) {
+        struct tm jul_local, jul_utc;
+        if (localtime_r(&jul, &jul_local) && gmtime_r(&jul, &jul_utc) && jul_local.tm_isdst == 0) {
+            local_tm = jul_local;
+            utc_tm = jul_utc;
+        }
+    }
+    return (long)(tm_utc_seconds(&utc_tm) - tm_utc_seconds(&local_tm));
+}

@@ -95,3 +95,23 @@ and asset-free checks all passed. The new dispatch consumer itself ran under
 ASan/UBSan, **not TSan**; the existing epoch primitive's TSan result does not
 extend automatically to this consumer. The held-call scheduling probe is a
 bounded test, not a formal proof of every coordinator interleaving.
+
+### Async native IO queue and TSan consumer follow-up
+
+`src/experimental/native_io_queue16.{h,c}` adds bounded ticketed async read
+submission/completion (`LAB_IO16_CAPACITY = 8`) over `LabNativeVm16` and
+`LabVmEpoch`. Submission opens a private `PlatFile` and acquires a task epoch
+lease outside the queue mutex, holding that lease through worker completion or
+queued cancellation. Preparation (`lab_vm16_prepare_write`) runs on the worker
+only when a request begins executing, so cancelled requests leave zero dirty
+bits and zero modified bytes. `tests/native_io_queue16_contract.c` checks
+cross-page reads, coordinator epoch blocking during in-flight IO, queued
+cancellation, permission refusal, worker IO errors, EOF/short reads, 200
+concurrent producer transfers with `native_dirty16` expansion and shutdown
+cleanup. Pinned `fs_host.c` and `romfs.c` remain unchanged.
+
+Both `native_dispatch16_contract` and `native_io_queue16_contract` now run under
+ThreadSanitizer in `core-races.yml` (validated locally 20x with GCC TSan) and
+`native_io_queue16.c` joins `native-consumer-analysis.yml` under `clang
+--analyze`. Hosted GitHub Actions and PS4 hardware runs remain pending.
+
