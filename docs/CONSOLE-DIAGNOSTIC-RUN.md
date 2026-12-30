@@ -45,6 +45,29 @@ not redistributable game content or a playable port. Keep it local, out of Git.
 No reachable console/address or deployment method is presently established in
 this session. Package validity and successful linking do not close this gate.
 
+## Check a retrieved journal
+
+Keep the original on the console. Put a byte-for-byte copy in the ignored
+`private/` directory and run the appropriate command from the repository root.
+
+```sh
+python3 tools/check_diagnostic.py --journal private/diagnostic.jsonl
+python3 tools/check_diagnostic.py --journal private/native-diagnostic.jsonl --native
+```
+
+Each command requires at least two complete runs. Use `--single` for an initial
+check before relaunch. The checker reads the entire history and exits nonzero
+if any run failed, stopped early or used a different suite order. For example,
+`missing suite_end native_image16` means the log recorded entry without a
+matching result. It does not identify the cause. Preserve earlier failures
+even when later runs pass.
+
+To verify a fresh append, save the first copy as `private/first.jsonl` and
+add `--before private/first.jsonl` when checking the second copy. This rejects
+an unchanged file, a rewritten prefix or a continuation of a partial run.
+Record final display, successful close and shell exit separately. On Linux, both hosted executables accept
+`--report PATH` for testing the same append and validation steps.
+
 ## Separate native-candidate diagnostic
 
 `totk_lab_native_diagnostic` is a separate executable/EBOOT, not included in the

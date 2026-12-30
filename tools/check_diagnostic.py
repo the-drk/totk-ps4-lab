@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Check complete diagnostic journals and runner failure propagation using synthetic paths."""
+"""Check a retrieved diagnostic journal or exercise the hosted basic runner."""
 import argparse
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import tempfile
 
@@ -11,25 +12,123 @@ SUITES = ["time", "allocation", "threads", "synchronization", "events", "bounded
           "thread_lifecycle", "checked_guest_memory", "memory_tracking", "recursive_mutex"]
 
 
-def validate(records, negative=False):
-    if len(records) != 2 + 2 * len(SUITES):
-        raise ValueError("Incomplete or extra diagnostic records")
-    if records[0] != {"schema": 4, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}:
-        raise ValueError("Unexpected diagnostic identity")
-    for index, name in enumerate(SUITES):
-        if records[1 + index * 2] != {"event": "suite_begin", "name": name}:
-            raise ValueError("Unexpected suite start/order")
-        if records[2 + index * 2] != {"event": "suite_end", "name": name, "result": 0}:
-            raise ValueError("Suite failed or result missing")
-    if records[-1] != {"event": "summary", "suites": len(SUITES), "failures": int(negative),
-                       "negative_control": negative, "journal_error": False}:
-        raise ValueError("Unexpected diagnostic summary")
+NATIVE_SUITES = ["native_vm16", "native_image16", "migrating_fibers"]
+
+
+def expected_records(native=False, negative=False):
+    suites = NATIVE_SUITES if native else SUITES
+    if native:
+        yield {"event": "begin", "app": "native-candidates", "experimental": True, "game_runtime": False}
+    else:
+        yield {"schema": 4, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}
+    for name in suites:
+        yield {"event": "suite_begin", "name": name}
+        yield {"event": "suite_end", "name": name, "result": 0}
+    summary = {"event": "summary", "suites": len(suites), "failures": int(negative), "journal_error": False}
+    if native:
+        summary["expected_suites"] = len(suites)
+    else:
+        summary["negative_control"] = negative
+    yield summary
+
+
+def validate(records, negative=False, *, native=False):
+    for i, expected in enumerate(expected_records(native, negative)):
+        event = expected["event"]
+        name = expected.get("name", "")
+        if i >= len(records):
+            raise ValueError(f"incomplete run, missing {event} {name}".rstrip())
+        actual = records[i]
+        # JSON booleans compare equal to 0 and 1 in Python.
+        if actual != expected or any(type(actual[k]) is not type(v) for k, v in expected.items()):
+            if isinstance(actual, dict) and actual.get("event") == "error":
+                reason = actual.get("reason")
+                if reason in ("display_open", "display_update", "watchdog_start", "journal_persistence", "display_final"):
+                    raise ValueError(f"runner error {reason}")
+            if event == "suite_end" and isinstance(actual, dict) and actual.get("name") == name:
+                result = actual.get("result")
+                if type(result) is int and result:
+                    raise ValueError(f"{name} failed with result {result}")
+            raise ValueError(f"unexpected record, expected successful {event} {name}".rstrip())
+    if len(records) != i + 1:
+        raise ValueError("extra records after summary")
+
+
+def unique_object(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise ValueError("duplicate field")
+    return obj
+
+
+def read_journal(path):
+    # Match the writer's file and record bounds, even for a growing copy.
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("expected a regular journal file")
+        data = stream.read(1024 * 1024 + 1)
+    if len(data) > 1024 * 1024:
+        raise ValueError("journal exceeds 1 MiB")
+    return data
+
+
+def check_journal(path, native=False, min_runs=2, before=None):
+    data = read_journal(path)
+    if before is not None:
+        previous = read_journal(before)
+        # Validation below checks the full history. The boundary must fall
+        # between runs, never inside a suite or a partially copied line.
+        if not previous.endswith(b"\n") or not data.startswith(previous) or data == previous:
+            raise ValueError("expected an unchanged first copy followed by new records")
+        first_new_line = previous.count(b"\n") + 1
+    runs = []
+    for line_no, line in enumerate(data.splitlines(keepends=True), 1):
+        try:
+            if len(line) > 512 or not line.endswith(b"\n"):
+                raise ValueError("invalid record boundary")
+            record = json.loads(line.decode("utf-8"), object_pairs_hook=unique_object)
+        except ValueError:
+            raise ValueError(f"malformed or torn record at line {line_no}") from None
+        begins_run = isinstance(record, dict) and record.get("event") == "begin"
+        if before is not None and line_no == first_new_line and not begins_run:
+            raise ValueError("appended records must start with a new run")
+        if not runs or begins_run:
+            runs.append((line_no, []))
+        runs[-1][1].append(record)
+    failures = 0
+    for index, (start, records) in enumerate(runs, 1):
+        label = f"run {index} (line {start})"
+        try:
+            validate(records, native=native)
+        except ValueError as exc:
+            print(f"FAIL {label} {exc}")
+            failures += 1
+        else:
+            print(f"PASS {label}")
+    if failures:
+        raise ValueError(f"{failures} of {len(runs)} runs failed validation")
+    if len(runs) < min_runs:
+        raise ValueError(f"found {len(runs)} complete runs, require at least {min_runs}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--executable", type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--executable", type=Path)
+    mode.add_argument("--journal", type=Path, help="read a local copy of the console JSONL journal")
+    parser.add_argument("--native", action="store_true", help="expect the separate native candidate journal")
+    launch = parser.add_mutually_exclusive_group()
+    launch.add_argument("--before", type=Path, help="require a new run appended to this earlier copy")
+    launch.add_argument("--single", action="store_true", help="allow a single run before relaunch")
     args = parser.parse_args()
+    if args.journal:
+        try:
+            check_journal(args.journal, args.native, 1 if args.single else 2, args.before)
+        except (OSError, ValueError) as exc:
+            parser.exit(1, f"FAIL {exc}\n")
+        return
+    if args.native or args.single or args.before:
+        parser.error("--native, --before and --single require --journal")
     executable = str(args.executable.resolve())
     with tempfile.TemporaryDirectory(prefix="totk-lab-diagnostic-") as raw:
         root = Path(raw)

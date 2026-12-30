@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/**', 'src/platform/thread_identity_posix.c', 'src/platform/file_posix.c', 'tests/native_layout16*', 'tests/native_vm16*', 'tests/native_io_queue16*', 'tests/fiber_*', 'tests/intr_contract.c', 'tests/intr_redirect_x86_64.S', 'tests/signal_context_contract.c', 'tests/thread_identity_contract.c', 'tools/core_evidence.py', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
+    paths: ['src/native_diagnostic.cpp', 'src/diagnostic_journal.*', 'tools/check_diagnostic.py', 'src/experimental/**', 'src/platform/thread_identity_posix.c', 'src/platform/file_posix.c', 'tests/native_layout16*', 'tests/native_vm16*', 'tests/native_io_queue16*', 'tests/fiber_*', 'tests/intr_contract.c', 'tests/intr_redirect_x86_64.S', 'tests/signal_context_contract.c', 'tests/thread_identity_contract.c', 'tools/core_evidence.py', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/core-runtime.yml']
 permissions:
   contents: read
 jobs:
@@ -31,6 +31,13 @@ jobs:
         run: |
           cmake --build build/core --target totk_lab_native_diagnostic --parallel 2
           ctest --test-dir build/core -R '^experimental_native_diagnostic$' --repeat until-fail:20 --output-on-failure --output-junit native-diagnostic.xml
+      - name: Verify native journal after relaunch
+        run: |
+          report="$RUNNER_TEMP/native-diagnostic.jsonl"
+          build/core/totk_lab_native_diagnostic --report "$report"
+          cp "$report" "$report.before"
+          build/core/totk_lab_native_diagnostic --report "$report"
+          python3 tools/check_diagnostic.py --native --journal "$report" --before "$report.before"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

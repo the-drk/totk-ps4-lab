@@ -2,6 +2,7 @@
 // diagnostic package. Suite-entry records survive a crash in a candidate.
 #include "diagnostic_journal.h"
 #include <cstdio>
+#include <cstring>
 #include <cerrno>
 #include <sys/stat.h>
 #include <atomic>
@@ -36,7 +37,13 @@ void *watchdog(void *) {
     return nullptr;
 }
 }
-int main() {
+int main(int argc, char **argv) {
+#ifdef TOTK_LAB_PS4
+    (void)argc;
+    (void)argv;
+#else
+    if (argc != 1 && (argc != 3 || std::strcmp(argv[1], "--report"))) return 2;
+#endif
     pthread_t guard;
     if (pthread_create(&guard, nullptr, watchdog, nullptr)) return 1;
     LabJournal journal = LAB_JOURNAL_INIT;
@@ -49,6 +56,7 @@ int main() {
         persistence_error = true;
     bool display_ok = lab_screen_open();
 #else
+    if (argc == 3 && !lab_journal_open(&journal, argv[2])) persistence_error = true;
     bool display_ok = true;
 #endif
     auto record = [&](const char *line) {
