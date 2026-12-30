@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['sources.lock.json', 'src/platform/**', 'src/experimental/native_*16.*', 'src/experimental/vm_epoch.*', 'src/experimental/fiber*', 'src/experimental/intr_posix.c', 'tests/runtime_kernel16*', 'tests/runtime_reroute16*', 'tests/runtime_fs*', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tests/runtime_hostfn*', 'tests/runtime_native_page_support.c', 'tools/check_host_cpu.py', 'tools/check_runtime_hostfn.py', 'tools/check_runtime_dispatch.py', 'tools/dispatch_evidence.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
+    paths: ['sources.lock.json', 'src/platform/**', 'src/experimental/native_*16.*', 'src/experimental/vm_epoch.*', 'src/experimental/fiber*', 'src/experimental/intr_posix.c', 'src/experimental/identity_linux.c', 'tests/runtime_kernel16*', 'tests/runtime_reroute16*', 'tests/runtime_fs*', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tests/runtime_hostfn*', 'tests/runtime_native_page_support.c', 'tools/check_host_cpu.py', 'tools/check_runtime_hostfn.py', 'tools/check_runtime_dispatch.py', 'tools/dispatch_evidence.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
 permissions:
   contents: read
 concurrency:

@@ -1,0 +1,43 @@
+{
+  "M2 identity and diagnostics": [
+    "plat_cpu_count", "plat_cpu_usable", "plat_crash_hook", "plat_exe_base",
+    "plat_exe_path", "plat_module_of", "plat_process_uptime_ns", "plat_stderr_path"
+  ],
+  "M3 guest memory": [
+    "plat_mem_commit", "plat_mem_decommit", "plat_mem_fault_hook", "plat_mem_fault_reads",
+    "plat_mem_read", "plat_mem_readable", "plat_mem_reserve", "plat_mem_room",
+    "plat_mem_state", "plat_mem_written"
+  ],
+  "M4 guest scheduling": [
+    "plat_fiber_free", "plat_fiber_new", "plat_fiber_self", "plat_fiber_switch", "plat_fiber_unself",
+    "plat_thread_priority", "plat_thread_priority_get", "plat_thread_set_priority"
+  ],
+  "M4 gated preemption": [
+    "plat_intr_free", "plat_intr_resume", "plat_intr_self", "plat_intr_stop"
+  ],
+  "M5 storage": ["plat_file_open_unbuffered", "plat_temp_dir"],
+  "M6 presentation": ["plat_screen_size"],
+  "M7 shader worker replacement": [
+    "plat_child_read", "plat_child_start", "plat_child_stop", "plat_child_write"
+  ],
+  "M8 system integration": [
+    "plat_font_path", "plat_random", "plat_ui_language", "plat_user_locale"
+  ],
+  "M11 measurement": [
+    "plat_cpu_load", "plat_gpu_load", "plat_load_close", "plat_load_open",
+    "plat_mem_info", "plat_process_memory"
+  ],
+  "M12 optional tuning": [
+    "plat_cpu_cores", "plat_perf_core_setup", "plat_power_full", "plat_process_affinity",
+    "plat_thread_affinity", "plat_thread_perf_core", "plat_timer_1ms"
+  ],
+  "Review desktop loader consumers": ["plat_lib_error", "plat_lib_open", "plat_lib_sym"],
+  "Review self-test and launcher consumers": [
+    "plat_reexec", "plat_restart", "plat_restart_wait", "plat_run_self", "plat_spawn"
+  ],
+  "Exclude desktop integrations": [
+    "plat_clipboard_set", "plat_exe_dir_wide", "plat_ipc_close", "plat_ipc_connect",
+    "plat_ipc_read", "plat_ipc_write", "plat_is_wine", "plat_ngx_core_path",
+    "plat_open_folder", "plat_os_version"
+  ]
+}

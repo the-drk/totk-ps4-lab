@@ -9,7 +9,6 @@
 #include "native_vm16.h"
 #include <stdlib.h>
 #include <string.h>
-#include <sched.h>
 
 unsigned rt_trace;
 volatile uint32_t prof_render_tid, prof_replay_tid;
@@ -46,11 +45,6 @@ int cfg_bool(const char *key) {
         && strcmp(key, "TOTK_SPIN")) abort();
     return 0;
 }
-uint32_t plat_cpu_usable(void) {
-    cpu_set_t allowed;
-    if (sched_getaffinity(0, sizeof(allowed), &allowed)) abort();
-    return CPU_COUNT(&allowed);
-}
 int ldr_count(void) { return 0; }
 const char *ldr_describe(uint64_t addr, char *buf, int n) { return rt_guest_name(addr, buf, n); }
 uint64_t ldr_symbol(const char *symbol) { (void)symbol; return 0; }
@@ -59,10 +53,6 @@ void perf_main_thread(void) { if (prof_main_tid) abort(); prof_main_tid = plat_t
 volatile uint32_t prof_main_tid;
 void perf_core_thread(int role) {
     if (role != PCORE_MAIN || prof_main_tid != plat_thread_id()) abort();
-}
-uintptr_t plat_exe_base(void) { abort(); }
-int plat_module_of(uintptr_t addr, char *name, size_t cap, uintptr_t *base) {
-    (void)addr; (void)name; (void)cap; (void)base; abort();
 }
 void ipc_handle_closed(int kind, void *obj) { (void)kind; (void)obj; abort(); }
 void rt_svc(Cpu *c, uint32_t imm, uint64_t pc) {

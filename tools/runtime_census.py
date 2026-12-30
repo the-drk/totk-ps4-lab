@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from platform_coverage import external_declarations, defined_symbols
 from runtime_object_audit import classify, definitions, undefined_symbols
 
 FLAGS = ["-O1", "-g", "-march=btver2", "-mno-avx2", "-mno-fma",
@@ -66,6 +67,36 @@ def prepare_output(output, reference):
     return output
 
 
+def service_index(units, missing, groups):
+    """Invert observed strong imports. Absent consumers can be hidden by earlier errors."""
+    owner = {}
+    for group, symbols in groups.items():
+        for symbol in symbols:
+            if symbol in owner:
+                raise ValueError(f"Duplicate service group for {symbol}")
+            owner[symbol] = group
+    consumers = {symbol: [] for symbol in missing}
+    weak = {}
+    for unit in units:
+        if unit["outcome"] != "compiled":
+            continue
+        for symbol in unit["missing_platform"]:
+            consumers.setdefault(symbol, []).append(unit["source"])
+        for symbol in unit["weak_unresolved"]:
+            if symbol.startswith("plat_"):
+                weak.setdefault(symbol, []).append(unit["source"])
+    services = [{"symbol": symbol, "group": owner.get(symbol, "Unclassified"),
+                 "declared": symbol in missing, "consumers": sorted(names)}
+                for symbol, names in sorted(consumers.items())]
+    observed = [entry for entry in services if entry["consumers"]]
+    return {"missing_external_count": len(missing),
+            "observed_strong_count": len(observed),
+            "observed_by_group": dict(sorted(Counter(s["group"] for s in observed).items())),
+            "unclassified": sorted(set(consumers) - set(owner)),
+            "weak_references": {k: sorted(v) for k, v in sorted(weak.items())},
+            "services": services}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True)
@@ -80,7 +111,12 @@ def main():
     actual = validate_reference(reference, expected)
     output = prepare_output(args.output, reference)
     compiler = command(args.compiler, "--version")
-    available = definitions(command("nm", "--defined-only", *map(str, args.adapter_objects)))
+    symbols = command("nm", "--defined-only", *map(str, args.adapter_objects))
+    available = definitions(symbols)
+    header = reference / "runtime/platform/platform.h"
+    externals = external_declarations(command(args.compiler, "-E", "-P", "-x", "c", str(header)))
+    groups = json.loads((root / "ci/runtime-service-groups.json").read_text())
+    missing = externals - defined_symbols(symbols)
     sources = sorted((reference / "runtime").glob("*.c"))
     if not sources:
         raise ValueError("No runtime sources found")
@@ -114,13 +150,15 @@ def main():
     if inputs != [identity(reference / item["path"], reference) for item in inputs]:
         raise ValueError("Reference bytes changed during census")
     counts = dict(sorted(Counter(unit["outcome"] for unit in units).items()))
-    report = {"schema": 1, "reference_commit": actual,
+    inventory = service_index(units, missing, groups)
+    report = {"schema": 1, "platform_services": inventory, "reference_commit": actual,
               "source_commit": command("git", "-C", str(root), "rev-parse", "HEAD"),
               "source_status": command("git", "-C", str(root), "status", "--porcelain"),
               "compiler": compiler, "compile_flags": FLAGS, "counts": counts, "units": units,
               "reference_inputs": inputs,
               "tool_inputs": [identity(root / name, root) for name in
-                              ("tools/runtime_census.py", "tools/runtime_object_audit.py", "sources.lock.json")],
+                              ("tools/runtime_census.py", "tools/runtime_object_audit.py", "tools/platform_coverage.py",
+                               "ci/runtime-service-groups.json", "sources.lock.json")],
               "adapter_inputs": [identity(path.resolve()) for path in args.adapter_objects],
               "limitations": "Informational Linux standalone compilation, not a link or regression gate. "
                   "Each failed unit reports only the first compiler-visible blockers; categories depend on installed headers. "
@@ -128,6 +166,8 @@ def main():
                   "ISA audit, PS4 execution, game boot or performance evidence."}
     (output / "runtime-census.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(counts, indent=2))
+    print(f"{inventory['observed_strong_count']} distinct strong platform gaps observed, "
+          f"{len(missing)} external functions missing, {len(inventory['unclassified'])} unclassified")
     if not counts.get("compiled"):
         raise SystemExit("No units compiled; inspect invocation and diagnostics")
 

@@ -49,6 +49,15 @@ jobs:
             --objects build/adapter-audit/*.o --output build/adapter-audit/coverage.json \
             --baseline ci/adapter-api-baseline.json
           nm -u build/adapter-audit/*.o > build/adapter-audit/undefined-symbols.txt
+      - name: Reject duplicate platform providers
+        run: |
+          if python3 tools/platform_coverage.py --header refs/pc-recomp/runtime/platform/platform.h \
+              --objects build/adapter-audit/*.o build/adapter-audit/thread_identity_posix.o \
+              --output build/adapter-audit/duplicate-control.json > build/adapter-audit/duplicate-control.log 2>&1; then
+            echo 'Duplicate provider control incorrectly passed' >&2
+            exit 1
+          fi
+          grep -q 'Multiple adapter providers: .*plat_thread_id' build/adapter-audit/duplicate-control.log
       - name: Compile selected real runtime objects without generated-header substitutes
         run: |
           python3 tools/runtime_object_audit.py --reference refs/pc-recomp \
@@ -69,6 +78,7 @@ jobs:
             build/adapter-audit/coverage.json
             build/adapter-audit/undefined-symbols.txt
             build/adapter-audit/negative-check.log
+            build/adapter-audit/duplicate-control.*
             build/runtime-audit/*.json
             build/runtime-audit/*.log
             build/runtime-audit/*.txt

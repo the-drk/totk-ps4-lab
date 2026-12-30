@@ -630,6 +630,8 @@ if(TOTK_PC_SOURCE)
                 src/platform/thread_posix.c src/platform/time_posix.c
                 src/platform/sync_posix.c src/platform/alloc_posix.c
                 "${TOTK_PC_SOURCE}/runtime/kernel.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
+            target_sources(runtime_kernel16_contract PRIVATE src/experimental/identity_linux.c)
+            target_link_libraries(runtime_kernel16_contract PRIVATE ${CMAKE_DL_LIBS})
             target_compile_definitions(runtime_kernel16_contract PRIVATE LAB_PINNED_KERNEL=1)
             foreach(mode 0 1 2)
                 add_test(NAME upstream_runtime_kernel16_mode_${mode} COMMAND runtime_kernel16_contract ${mode})

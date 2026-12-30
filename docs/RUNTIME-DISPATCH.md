@@ -143,6 +143,8 @@ Each of the three modes launches one main guest thread and 37 workers in
 total. Four rounds each block six workers on an event and queue three more
 for a priority-ordered lock handoff. The last worker exits from a fiber.
 
+- Check CPU availability and executable identity using the Linux scheduler,
+  procfs and dynamic loader. Reject unknown addresses and short buffers.
 - Exercise priority and mask changes, all three virtual cores, invalid
   operations, positive and zero timeouts, pending and in-flight cancellation,
   event broadcast, reset, join, handle retirement and reuse.
@@ -156,7 +158,8 @@ for a priority-ordered lock handoff. The last worker exits from a fiber.
   2^39. It suballocates in 512-byte units with exact-size retirement,
   zero on reuse and peak accounting. A separate 1 MiB reservation is
   committed by the main-stack request. Teardown requires zero live slots
-  and no held cores. Tests cover collisions, exhaustion, overflow, interior
+  and no held cores. Six simultaneous scratch spans retain distinct patterns
+  while the guest workers wait. Tests cover collisions, exhaustion, overflow, interior
   release, wrong sizes, duplicate release and attempted live teardown.
 
 The first integration exposed two issues. The old 64 MiB fiber limit

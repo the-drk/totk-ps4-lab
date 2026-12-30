@@ -104,6 +104,13 @@ static void worker_entry(Cpu *c) {
     kern_core_back(&away);
     CHECK(!away && svc(c, 0x10, 0, 0, 0, 0) == w->core);
     if (w->kind == EVENT) {
+        // All six live spans must coexist through the event wait. Allocations
+        // and releases contend with the coordinator creating/retiring threads.
+        size_t bytes = 1025 + (w - shared->workers);
+        unsigned char *scratch = mem_kernel_alloc(bytes, 4096);
+        CHECK(!((uintptr_t)scratch % 4096));
+        for (size_t i = 0; i < bytes; ++i) CHECK(!scratch[i]);
+        memset(scratch, w->handle & 255, bytes);
         if (w < shared->workers + 2) {
             atomic_fetch_add(&shared->entered, 1);
             uint64_t start = plat_now_ns();
@@ -114,6 +121,8 @@ static void worker_entry(Cpu *c) {
         }
         uint64_t expected = w == shared->workers ? KERN_R_CANCELLED : 0;
         CHECK(wait_one(c, &shared->readable, BOUND) == expected);
+        for (size_t i = 0; i < bytes; ++i) CHECK(scratch[i] == (w->handle & 255));
+        mem_kernel_free(scratch, bytes);
     } else if (w->kind == LOCK) {
         uintptr_t addr = (uintptr_t)&shared->lock;
         CHECK(!svc(c, 0x1a, shared->owner, addr, w->handle, 0));
@@ -181,6 +190,7 @@ static void event_round(Cpu *c) {
     atomic_store(&shared->proceed, 1);
     for (unsigned i = 2; i < WORKERS; ++i) start_worker(c, i, EVENT);
     for (unsigned i = 0; i < WORKERS; ++i) until_state(c, &shared->workers[i], KERN_WAIT_SYNC);
+    CHECK(lab_arena16_stats(kernel_arena).live == 3 + 4 * WORKERS);
     CHECK(!svc(c, 0x19, shared->workers[0].handle, 0, 0, 0));
     kern_event_signal(write);
     for (unsigned i = 0; i < WORKERS; ++i) retire(c, i);
@@ -252,7 +262,24 @@ static void arena_controls(RtRange r) {
     CHECK(lab_arena16_stats(a).peak == 65536 && lab_arena16_destroy(a));
 }
 
+static void identity_controls(void) {
+    uint32_t usable = plat_cpu_usable();
+    CHECK(usable && usable <= plat_cpu_count());
+    char path[4096], module[4096], short_buffer[2] = "!";
+    CHECK(plat_exe_path(path, sizeof(path)) && path[0] == '/');
+    CHECK(!plat_exe_path(short_buffer, 1) && short_buffer[0] == '!');
+    uintptr_t base = 0, address = (uintptr_t)worker_entry;
+    CHECK(plat_module_of(address, module, sizeof(module), &base));
+    CHECK(!strchr(module, '/') && !strcmp(module, strrchr(path, '/') + 1));
+    CHECK(base && base == plat_exe_base() && address >= base);
+    base = 42;
+    CHECK(!plat_module_of(address, short_buffer, 1, &base));
+    CHECK(!plat_module_of(1, short_buffer, sizeof(short_buffer), &base));
+    CHECK(base == 42 && short_buffer[0] == '!');
+}
+
 int main(int argc, char **argv) {
+    identity_controls();
     CHECK(argc == 2);
     lab_dispatch_mode = atoi(argv[1]);
     CHECK(!plat_fiber_new((256u << 20) + 1, free, NULL));

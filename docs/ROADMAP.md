@@ -24,6 +24,8 @@
 
 ## Hosted progress toward M2–M4
 
+The [service census](PLATFORM-SERVICE-COMPLETION.md#m2-service-inventory-for-the-ps4-pro-plan)
+tracks 72 adapter gaps, with 46 observed across compiled runtime objects.
 The [kernel contract](RUNTIME-DISPATCH.md#hosted-kernel) runs the pinned
 scheduler with synthetic guest memory. Hardware gates remain open. The next
 integration needs a real layout provider, console memory measurements and

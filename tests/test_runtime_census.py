@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import sys
 import tempfile
 import unittest
@@ -55,6 +56,31 @@ class CensusTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "empty"):
                 census.prepare_output(output, reference)
             self.assertEqual(stale.read_bytes(), b"preserve")
+
+    def test_service_index_separates_hidden_and_weak_imports(self):
+        units = [{"source": "b.c", "outcome": "compiled",
+                  "missing_platform": ["plat_a"], "weak_unresolved": ["plat_b", "other"]},
+                 {"source": "blocked.c", "outcome": "generated_header"},
+                 {"source": "a.c", "outcome": "compiled",
+                  "missing_platform": ["plat_a", "plat_new"], "weak_unresolved": []}]
+        index = census.service_index(units, {"plat_a", "plat_b"}, {"kernel": ["plat_a", "plat_b"]})
+        self.assertEqual(index["observed_strong_count"], 2)
+        self.assertEqual(index["observed_by_group"], {"kernel": 1, "Unclassified": 1})
+        self.assertEqual(index["weak_references"], {"plat_b": ["b.c"]})
+        self.assertEqual(index["unclassified"], ["plat_new"])
+        self.assertEqual(index["services"][0]["consumers"], ["a.c", "b.c"])
+        self.assertEqual(index["services"][1]["consumers"], [])
+        self.assertFalse(index["services"][2]["declared"])
+
+    def test_service_groups_have_one_owner(self):
+        with self.assertRaisesRegex(ValueError, "Duplicate service"):
+            census.service_index([], set(), {"A": ["plat_a"], "B": ["plat_a"]})
+        groups = json.loads((TOOLS.parent / "ci/runtime-service-groups.json").read_text())
+        expected = {symbol for group in groups.values() for symbol in group}
+        index = census.service_index([], expected, groups)
+        self.assertEqual(index["missing_external_count"], 72)
+        self.assertEqual(index["unclassified"], [])
+        self.assertFalse(index["observed_strong_count"])
 
 
 if __name__ == "__main__":

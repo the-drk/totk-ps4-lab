@@ -3,6 +3,50 @@
 The lab is not a bootable game port. Completing a subset must not be presented as
 completion of the full platform, consumer integration, or executable link.
 
+## M2 service inventory for the PS4 Pro plan
+
+The Clang 19 Linux census at the pinned PC revision
+`a08476d1d70f9b88148bf60b630d14201d849fcb` compiled 56 of 120 runtime C
+files. First errors in the other 64 were 9 missing generated headers,
+49 missing third-party headers and 6 Windows headers. Header availability
+can change these numbers. Do not fabricate the missing generated files.
+
+The portable adapter defines 93 of 165 external functions. Compiled objects
+import 46 distinct missing platform functions. The other 26 gaps have no
+observed strong consumer in this run. Reassess them after more units compile.
+The narrower eight-unit audit sees 16 distinct gaps across five compiled units.
+
+| Consumer in the narrow audit | Remaining work |
+| --- | --- |
+| `kernel.c` | CPU availability, executable base and module lookup, five fiber functions, four interruption functions and main-stack commit |
+| `ipc.c` | Safe guest readability query and a decision on the self-test subprocess |
+| `fs_host.c` | Safe guest readability query and a writable temporary directory |
+| `dispatch.c`, `hostfn.c` | No missing platform symbols in the object audit. Other runtime dependencies remain. |
+| `memory.c`, `loader.c`, `romfs.c` | Build blocked by private layout or RomFS configuration |
+
+The [hosted kernel test](RUNTIME-DISPATCH.md#hosted-kernel) now uses Linux
+affinity queries, executable paths and loader information. The Linux-only
+implementation stays out of the portable baseline. On console, establish
+available cores and use a verified module inventory before enabling any
+address-based diagnostics or scheduler decisions.
+
+### Reading the CI report
+
+Download the `adapter-object-audit` artifact from the
+[bring-up workflow](../.github/workflows/bringup.yml). Its
+`runtime-census.json` includes a `platform_services` section with one row per
+missing API, sorted consumers, separate weak references and counts by
+[work group](../ci/runtime-service-groups.json). Review `unclassified` after
+dependency or source changes. A consumer list only identifies strong object
+imports. Desktop exclusions are proposed build choices and still require
+proof that no selected unit retains the import. Check `other_unresolved`
+per unit for non-platform link dependencies.
+
+`platform_coverage.py` also rejects multiple text or weak providers of the
+same platform API across the supplied objects. This catches accidental
+double selection before linking. Final archive member selection and console
+link maps still require separate review.
+
 ## Wall clock and file/directory mutations
 
 Original `clock_posix.c` supplies realtime nanoseconds, UTC/local conversions and
