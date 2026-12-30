@@ -1,7 +1,7 @@
 # Intended integration boundaries
 
-Only the probe/tools below exist today. The rest is a design, not placeholder
-functions claiming to emulate successful Switch calls.
+The platform adapters and hosted runtime slices are implemented in part.
+See the [PS4 Pro plan](PS4-PRO-BRINGUP-PLAN.md) for the remaining integration gates.
 
 ```text
 Private user-owned modules -> PC lifter -> private generated C -> PS4 executable
@@ -29,9 +29,9 @@ Private user-owned modules -> PC lifter -> private generated C -> PS4 executable
 - **Host tools own** lifting/shader translation; they do not run inside the PS4 app.
 - **Private outputs** never become dependencies of public CI.
 
-Initial integration target is one PC-supported game revision (provisionally 1.2.1),
-not the old PS4 port's unsupported-by-PC 1.0.0. Confirm that choice against the user's
-authorized dump before implementing it. Do not reuse 1.0.0 offsets on another version.
+The initial integration target is **1.4.3**. Require explicit `v143` for
+every version-dependent step. Reject mixed inputs, including tools defaulting
+to `v121`. Verify authorized private inputs before generating a layout.
 
 ## Repository layout
 

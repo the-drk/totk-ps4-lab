@@ -1,6 +1,33 @@
-# Milestones and acceptance gates
+# PS4 Pro milestone tracker
 
-## M0 — Reproducible platform scaffold (started)
+[Detailed plan and acceptance criteria](PS4-PRO-BRINGUP-PLAN.md) · Target 1.4.3
+
+- [x] M0 Publish plan and record the hosted baseline at `d3797bc`.
+- [ ] M1 Basic and native diagnostics on PS4 Pro.
+- [ ] M2 Required services, dependency provenance and console save safety.
+- [ ] M3 Production memory integration and hardware validation (M1, M2).
+- [ ] M4 Production kernel and scheduling (M2, M3).
+- [ ] M5 Loader, storage and complete runtime link (M3, M4).
+- [ ] M6 Graphics capability and draw benchmark (M1, M2).
+- [ ] M7 NVN and graphics replay (M3, M6).
+- [ ] M8 Controller, audio, video and services (M2, M4).
+- [ ] M9 Private boot through B13 (M5, M7, M8).
+- [ ] M10 Correct gameplay for 60 minutes (M9).
+- [ ] M11 Instrumentation and baseline traces (M10).
+- [ ] M12 CPU and scheduler optimization (M11).
+- [ ] M13 Renderer replay optimization (M11).
+- [ ] M14 Memory and streaming qualification (M11).
+- [ ] M15 Resolution and frame pacing (M12–M14).
+- [ ] M16 PS4 Pro performance qualification (M15).
+- [ ] M17 Stability and campaign qualification (M16).
+- [ ] M18 Reproducible private build and rollback (M17).
+
+## Historical engineering checklist
+
+The earlier five phases below use the original numbering. Use the tracker
+above for new progress reports.
+
+### Legacy M0 — Reproducible platform scaffold (started)
 
 - [x] Record candidate revisions and missing recompiler dependency.
 - [x] Add asset-free host/PS4 probe and standard-library tooling tests.
@@ -13,7 +40,7 @@
 - [ ] Package with a distinct laboratory title ID, after identity/artwork review.
 - [ ] Run on the user's console; record model, firmware, app memory access and clean close.
 
-## M1 — Hardware correctness, no game files
+### Legacy M1 — Hardware correctness, no game files
 
 Run kit-test first rather than duplicating its complete Vulkan suite. Establish
 known-color presentation and readback, audio tone, controller input, allocation
@@ -25,7 +52,7 @@ until their teardown and conflict behavior are reviewed.
 Gate: repeatable 15-minute synthetic session, bounded allocations, correct pixels,
 working audio/input, no kernel/driver errors and correct relaunch.
 
-## M2 — Select and adapt the game foundation
+### Legacy M2 — Select and adapt the game foundation
 
 1. Fetch/audit PC source, preserve licensing and author rules. Inventory every OS,
    ISA and library dependency, not just the declared platform interface.
@@ -49,14 +76,14 @@ open.
 Gate: unit/selftests passing, documented memory budget and error paths; unsupported
 services fail visibly rather than returning fabricated success.
 
-## M3 — Private boot and correct baseline
+### Legacy M3 — Private boot and correct baseline
 
 After M2, use one authorized, version-verified dump locally. Boot title screen,
 opening movie and one fixed save/scene. Validate save integrity, lighting,
 shadows, water, CPU/GPU synchronization and stable audio. Keep original Switch
 timing initially; do not hide slowness behind frame generation.
 
-## M4 — Optimize measured bottlenecks
+### Legacy M4 — Optimize measured bottlenecks
 
 Capture cold/warm runs of the same scene, settings and exact binary. Report
 frame-time p50/p95/p99, game speed, CPU game/replay/driver time, GPU timestamps,

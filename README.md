@@ -3,6 +3,12 @@
 An asset-free engineering workspace for assessing a native *Tears of the Kingdom*
 PS4 port. **Not a playable port, emulator, or game installer.** Nothing here boots TOTK yet.
 
+**[PS4 Pro bring-up plan](docs/PS4-PRO-BRINGUP-PLAN.md)** · [Milestone tracker](docs/ROADMAP.md)
+
+Target version 1.4.3 with 30 FPS in normal play and 20 FPS in demanding
+scenes. The planned scene resolution ranges from 720p to 540p with a 1080p UI.
+These are targets pending hardware measurements.
+
 ## Decision
 
 Use **ps4-kit for the platform**, the **existing TOTK PS4 port as a hardware/reference
