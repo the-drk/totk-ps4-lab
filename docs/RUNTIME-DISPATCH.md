@@ -38,8 +38,9 @@ module functions and five host addresses. An independent address oracle covers
 every byte around both module ranges, including holes, misalignments and gaps.
 It verifies exact table statistics and module naming, configuration modes 0/1/2,
 both AB branches, 80,000 concurrent dispatcher calls, and the pending-checkpoint
-branch. A million-call musttail chain tests bounded stack behavior. Rerouting is
-tested only after reader threads have joined, never against concurrent readers.
+branch. A million-call musttail chain tests bounded stack behavior. This baseline
+waits until all readers join before rerouting. The separate native-page
+candidate below tests rerouting while readers are active.
 
 The parent runner launches each fatal control in a fresh process with a
 15-second timeout and requires both exit 70 and a case-specific diagnostic.
@@ -54,20 +55,83 @@ failures and verify metadata rollback and unchanged access after failed protecti
 A modeled 16 KiB page query tests rejection of 4 KiB protection requests; it is
 not a console-page execution test.
 
-## Important console mismatch
+## Native 16 KiB rerouting
 
-The pinned dispatcher seals its table in 64 KiB units, which is compatible with
-16 KiB page alignment in principle. However, `rt_dispatch_reroute` explicitly
-requests **4 KiB** transitions. On a 16 KiB platform this backend must reject
-them instead of broadening permissions to neighboring ranges. Hosted Linux
-reroute success therefore does not establish console reroute support. Changing
-that runtime policy needs a separately reviewed integration, not an edit to the
-read-only reference.
+The pinned dispatcher allocates a multiple of 64 KiB for its table but asks
+for two 4 KiB protection changes on every reroute. The ordinary strict
+16 KiB adapter continues to reject that request. The opt-in
+`pinned_dispatch16` object directs only that translation unit's allocation,
+protection and raw reroute symbols to `native_reroute16.c`. The original
+reference files and general-purpose memory adapter remain unchanged.
+
+The bridge owns the entire dispatch table for the process lifetime. The
+runtime still builds its slots, checks function reachability and writes the
+offsets. The public `rt_dispatch_reroute` processes one change.
+`lab_reroute16_apply` accepts a batch with an expected old function per PC.
+
+1. Sort a private copy of the changes. Close admission and wait for every
+   active task. Reject stale entries, duplicates, misalignments, holes and
+   host registrations in gaps between modules.
+2. Compute slot offsets relative to the first guest function. Open each
+   distinct 16 KiB table page once before writing any slot. A failed open
+   closes all pages already opened.
+3. Call the pinned rerouter for each entry. Its logical 4 KiB requests must
+   match that slot's page and follow the RW then READ sequence. On an
+   out-of-range function offset, restore earlier slots through the same
+   rerouter. An incomplete protection sequence or failed rollback aborts.
+4. Reseal all affected native pages before reopening admission. A failed
+   reseal aborts while readers are still excluded.
+
+### Task and scheduler contract
+
+Call `hostfn_seal` or `rt_dispatch_init` once before worker startup. Enter
+with `lab_reroute16_enter` once per outer task and call
+`lab_reroute16_leave` after its last lookup or call. Nested calls and
+resumed fibers keep the existing lease. No lookup result may be used for a
+later task without a fresh lookup. Coordinators must hold no dispatch lease.
+A worker that also resumes suspended tasks can use `lab_reroute16_try_enter`
+to defer fresh work when admission closes. It still takes the gate mutex.
+
+The composed contract uses separate dispatch and watched-data epochs.
+Inside a dispatch task the filesystem wrappers acquire the data lease
+through I/O completion. Do not wait for a dispatch change while holding
+the data epoch closed. The integration depends on callers respecting these
+boundaries. A production scheduler still needs to cover cancellation,
+nonlocal exits and all dispatch entry points. Replacement code must remain
+alive while callers can reach it.
+
+### Hosted checks
+
+`runtime_reroute16_contract` links the pinned dispatcher, host registry
+and filesystem. A synthetic guest function writes a temporary file from a
+sealed image page, then suspends inside `rt_call`. Two coordinators compete
+to change the same five slots. After admission closes, a second native
+thread resumes the fiber. It reads back across a watched page boundary,
+checks nested calls against the old routes and releases the original lease.
+Exactly one coordinator must win. The drain verifies twelve logical
+invalidations for two destination pages and the separate byte count.
+Four readers also exercise 200 batch changes in each dispatcher mode.
+
+`runtime_reroute16_failure_contract` checks injected failures during
+initial sealing, both page opens and both reseals. A pipe confirms the
+intended failure was reached before checking the child's exit status.
+Separate child stores verify neighboring and resealed pages reject writes.
+These checks use host mappings. PS4 hardware and production plugin loading
+remain unverified.
+
+```bash
+python3 tools/check_host_cpu.py
+cmake -S . -B build/dispatch -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+    -DCMAKE_C_FLAGS="-O2 -g -fno-omit-frame-pointer -fsanitize=address,undefined"
+cmake --build build/dispatch --target runtime_reroute16_contract runtime_reroute16_failure_contract
+ctest --test-dir build/dispatch -R '^upstream_runtime_reroute16_' --repeat until-fail:10 --output-on-failure
+```
 
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.
-Each lane repeats the executable suites ten times, then runs the million-call
+Each lane repeats 21 contracts ten times, then runs the million-call
 chain with a 256 KiB native stack. A separate TSan lane tests dispatcher readers
 without intentional fork/fault probes; static analysis checks the adapter.
 Pinned source bytes remain unchanged. One source-specific warning exception

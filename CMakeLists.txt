@@ -593,26 +593,54 @@ if(TOTK_PC_SOURCE)
                 --executable $<TARGET_FILE:runtime_hostfn_reject>
                 --output "${CMAKE_CURRENT_BINARY_DIR}/hostfn-fatal-controls")
             set_tests_properties(upstream_runtime_hostfn_reject PROPERTIES TIMEOUT 120)
-            add_executable(runtime_fs_host_contract tests/runtime_fs_host_contract.c
-                tests/runtime_fs16_contract.c src/experimental/native_fs16.c
-                src/experimental/native_vm16.c src/experimental/vm_epoch.c
-                src/experimental/native_image16.c src/experimental/native_layout16.c
-                src/experimental/native_dirty16.c src/experimental/native_invalidate16.c
+            # Strictly object-local integration. The ordinary pinned builds and
+            # all non-dispatch consumers keep their native platform imports.
+            add_library(pinned_dispatch16 OBJECT "${TOTK_PC_SOURCE}/runtime/dispatch.c")
+            target_compile_definitions(pinned_dispatch16 PRIVATE
+                plat_mem_alloc=lab_rt16_table_alloc plat_mem_protect=lab_rt16_table_protect
+                rt_dispatch_reroute=lab_rt16_raw_reroute)
+            add_library(pinned_fs_slice OBJECT
                 tests/runtime_fs_host_support.c tests/runtime_hostfn_support.c
-                tests/runtime_dispatch_support.c
-                src/platform/memory_alloc_posix.c src/platform/fs_query_posix.c
+                src/experimental/native_fs16.c src/experimental/native_image16.c
+                src/experimental/native_layout16.c src/experimental/native_dirty16.c
+                src/experimental/native_invalidate16.c src/platform/fs_query_posix.c
                 src/platform/file_posix.c src/platform/clock_posix.c
                 src/platform/time_posix.c src/platform/sync_posix.c
                 src/platform/thread_posix.c src/platform/process_posix.c
                 src/platform/alloc_posix.c src/platform/thread_identity_posix.c
-                "${TOTK_PC_SOURCE}/runtime/fs_host.c"
-                "${TOTK_PC_SOURCE}/runtime/dispatch.c"
-                "${TOTK_PC_SOURCE}/runtime/hostfn.c")
-            target_include_directories(runtime_fs_host_contract SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
-            target_include_directories(runtime_fs_host_contract PRIVATE src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
-            target_compile_options(runtime_fs_host_contract PRIVATE -Wall -Wextra -Werror
-                -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
-            target_link_libraries(runtime_fs_host_contract PRIVATE Threads::Threads)
+                "${TOTK_PC_SOURCE}/runtime/fs_host.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
+            add_executable(runtime_fs_host_contract tests/runtime_fs_host_contract.c
+                tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c")
+            add_executable(runtime_reroute16_contract tests/runtime_reroute16_contract.c
+                tests/runtime_reroute16_io.c src/experimental/fiber_posix.c
+                src/experimental/fiber_switch_x86_64.S)
+            add_executable(runtime_reroute16_failure_contract tests/runtime_reroute16_failure_contract.c)
+            target_link_options(runtime_reroute16_failure_contract PRIVATE -Wl,--wrap=lab_vm16_protect)
+            foreach(target runtime_fs_host_contract runtime_reroute16_contract)
+                target_link_libraries(${target} PRIVATE pinned_fs_slice)
+            endforeach()
+            foreach(target runtime_reroute16_contract runtime_reroute16_failure_contract)
+                target_sources(${target} PRIVATE src/experimental/native_reroute16.c)
+                target_link_libraries(${target} PRIVATE pinned_dispatch16)
+            endforeach()
+            foreach(target runtime_fs_host_contract runtime_reroute16_contract runtime_reroute16_failure_contract)
+                target_sources(${target} PRIVATE tests/runtime_dispatch_support.c
+                    src/experimental/native_vm16.c src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c)
+                target_link_libraries(${target} PRIVATE Threads::Threads)
+            endforeach()
+            foreach(target pinned_dispatch16 pinned_fs_slice runtime_fs_host_contract
+                           runtime_reroute16_contract runtime_reroute16_failure_contract)
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+                target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
+                target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                    -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+            endforeach()
+            foreach(mode 0 1 2)
+                add_test(NAME upstream_runtime_reroute16_mode_${mode} COMMAND runtime_reroute16_contract ${mode})
+                set_tests_properties(upstream_runtime_reroute16_mode_${mode} PROPERTIES TIMEOUT 60)
+            endforeach()
+            add_test(NAME upstream_runtime_reroute16_failure_contract COMMAND runtime_reroute16_failure_contract)
+            set_tests_properties(upstream_runtime_reroute16_failure_contract PROPERTIES TIMEOUT 60)
             add_test(NAME upstream_runtime_fs_host_contract COMMAND runtime_fs_host_contract)
             set_tests_properties(upstream_runtime_fs_host_contract PROPERTIES TIMEOUT 60)
         endif()

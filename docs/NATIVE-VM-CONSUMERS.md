@@ -79,6 +79,15 @@ is not hosted execution evidence for this follow-up.
   4 KiB protect calls and lacks a reader rendezvous. Production slot offsets,
   failure handling after an unsuccessful reseal and plugin lifecycle remain gates.
 
+### Pinned dispatch integration
+
+The [16 KiB reroute candidate](RUNTIME-DISPATCH.md#native-16-kib-rerouting)
+now exercises the pinned slot writer under a complete-task lease. It groups
+updates per owned native page, checks the logical permission requests,
+rolls back rejected batches and aborts on failed resealing. A migration
+contract composes the dispatcher and watched filesystem bridges. The
+ordinary adapter still rejects unaligned protection requests.
+
 ### Dispatch epoch verification at `fd1750e`
 
 Hosted O0/O2/O3 ASan/UBSan passed thirteen contracts × twenty repetitions

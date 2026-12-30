@@ -10,7 +10,7 @@ from hosted_evidence import junit_summary
 
 class DispatchEvidenceTests(unittest.TestCase):
     def test_exact_expanded_coverage(self):
-        self.assertEqual(len(REQUIRED), 17)
+        self.assertEqual(len(REQUIRED), 21)
         self.assertEqual(sum("native_page" in name for name in REQUIRED), 6)
         self.check_names(REQUIRED)
 
@@ -24,6 +24,11 @@ class DispatchEvidenceTests(unittest.TestCase):
     def test_missing_native_page_rejected(self):
         with self.assertRaises(ValueError):
             self.check_names(REQUIRED - {"upstream_runtime_hostfn_native_page_2"})
+
+    def test_each_reroute_mode_and_failure_controls_required(self):
+        for suffix in ("mode_0", "mode_1", "mode_2", "failure_contract"):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                self.check_names(REQUIRED - {"upstream_runtime_reroute16_" + suffix})
 
     def test_missing_fs_host_rejected(self):
         with self.assertRaises(ValueError):

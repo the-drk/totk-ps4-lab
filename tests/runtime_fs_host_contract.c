@@ -127,40 +127,6 @@ static int commit_sync(const char *mount) {
     return 1;
 }
 
-typedef struct { char **items; size_t n, cap; } CleanupList;
-
-static int cleanup_cb(const char *name, int entry_kind, uint64_t size, void *ctx) {
-    (void)entry_kind; (void)size;
-    CleanupList *l = ctx;
-    if (l->n == l->cap) {
-        l->cap = l->cap ? l->cap * 2 : 16;
-        l->items = realloc(l->items, l->cap * sizeof(*l->items));
-        if (!l->items) abort();
-    }
-    l->items[l->n] = strdup(name);
-    if (!l->items[l->n]) abort();
-    ++l->n;
-    return 1;
-}
-
-static int cleanup_dir(const char *path) {
-    int kind = plat_fs_kind(path);
-    if (kind == PLAT_FS_MISSING) return 1;
-    if (kind == PLAT_FS_FILE || kind == PLAT_FS_LINK) return plat_fs_unlink(path) == PLAT_FS_OK;
-    if (kind != PLAT_FS_DIR) return 0;
-    CleanupList list = {0};
-    if (plat_fs_list(path, cleanup_cb, &list) != PLAT_FS_OK) return 0;
-    int ok = 1;
-    for (size_t i = 0; i < list.n; ++i) {
-        char child[PLAT_PATH_MAX * 2];
-        if (snprintf(child, sizeof(child), "%s/%s", path, list.items[i]) >= (int)sizeof(child)) abort();
-        ok &= cleanup_dir(child);
-        free(list.items[i]);
-    }
-    free(list.items);
-    return ok && plat_fs_rmdir(path) == PLAT_FS_OK;
-}
-
 int main(void) {
     char base[] = "/tmp/rpl-fs-host-XXXXXX";
     REQUIRE(mkdtemp(base) != NULL);
@@ -362,7 +328,7 @@ int main(void) {
 
     mem_kernel_free(stack, 0x10000);
     plat_aligned_free(cpu);
-    REQUIRE(cleanup_dir(base));
+    REQUIRE(test_fs_cleanup_dir(base));
     puts("PASS real fs_host + hostfn + dispatch: save tx, backups, hard links, mounts, dir/file ops, RomFS delegation");
     return 0;
 }

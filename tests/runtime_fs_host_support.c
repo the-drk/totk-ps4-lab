@@ -200,3 +200,37 @@ const char *romfs_handle_name(uint64_t h) {
 }
 void romfs_crash_report(void) {}
 void fs_init(void) {}
+
+typedef struct { char **items; size_t n, cap; } CleanupList;
+
+static int cleanup_cb(const char *name, int entry_kind, uint64_t size, void *ctx) {
+    (void)entry_kind; (void)size;
+    CleanupList *l = ctx;
+    if (l->n == l->cap) {
+        l->cap = l->cap ? l->cap * 2 : 16;
+        l->items = realloc(l->items, l->cap * sizeof(*l->items));
+        if (!l->items) abort();
+    }
+    l->items[l->n] = strdup(name);
+    if (!l->items[l->n]) abort();
+    ++l->n;
+    return 1;
+}
+
+int test_fs_cleanup_dir(const char *path) {
+    int kind = plat_fs_kind(path);
+    if (kind == PLAT_FS_MISSING) return 1;
+    if (kind == PLAT_FS_FILE || kind == PLAT_FS_LINK) return plat_fs_unlink(path) == PLAT_FS_OK;
+    if (kind != PLAT_FS_DIR) return 0;
+    CleanupList list = {0};
+    if (plat_fs_list(path, cleanup_cb, &list) != PLAT_FS_OK) return 0;
+    int ok = 1;
+    for (size_t i = 0; i < list.n; ++i) {
+        char child[PLAT_PATH_MAX * 2];
+        if (snprintf(child, sizeof(child), "%s/%s", path, list.items[i]) >= (int)sizeof(child)) abort();
+        ok &= test_fs_cleanup_dir(child);
+        free(list.items[i]);
+    }
+    free(list.items);
+    return ok && plat_fs_rmdir(path) == PLAT_FS_OK;
+}

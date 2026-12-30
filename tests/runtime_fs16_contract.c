@@ -68,13 +68,12 @@ static void drain(unsigned mask) {
 }
 
 static pthread_t coordinator;
-static int probe, started, finished;
+static int probe, finished;
 static const uint8_t *expected;
 static unsigned thaws;
 
 static void *invalidate_during_read(void *unused) {
     (void)unused;
-    __atomic_store_n(&started, 1, __ATOMIC_RELEASE);
     drain(0x13); // payload spans pages 0 and 1, count is on page 4
     const unsigned char *base = lab_vm16_base(binding.vm);
     CHECK(!memcmp(base + PAGE - 7, expected, 32));
@@ -90,8 +89,13 @@ void test_fs16_thaw(uint64_t address, uint64_t bytes) {
     if (probe) {
         probe = 0;
         CHECK(!pthread_create(&coordinator, NULL, invalidate_during_read, NULL));
-        while (!__atomic_load_n(&started, __ATOMIC_ACQUIRE)) plat_sleep_ns(100000);
-        plat_sleep_ns(10000000);
+        // Wait for actual admission closure while the read still owns its
+        // lease. A regular blocking entry here would wait on this very task.
+        while (lab_vm_epoch_try_enter(binding.epoch)) {
+            lab_vm_epoch_leave(binding.epoch);
+            CHECK(!__atomic_load_n(&finished, __ATOMIC_ACQUIRE));
+            plat_yield();
+        }
         CHECK(!__atomic_load_n(&finished, __ATOMIC_ACQUIRE));
     }
 }

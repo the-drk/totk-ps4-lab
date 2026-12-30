@@ -38,14 +38,13 @@ working audio/input, no kernel/driver errors and correct relaunch.
    all 14 selected PS4 units compile with matching Vulkan headers. Full linking,
    dependency provenance and console correctness remain open.
 
-Current partial evidence: hosted Actions compile five real pinned runtime objects
-and relocatably link them together and with the original adapters. Three more
-units stop at real generated-header boundaries. This is not item 4 complete: no
-runtime executable or backend VM/fiber/interruption implementation exists.
-Two selected units (dispatcher and host registry) now execute together under
-hosted synthetic contracts. This does not close the full runtime/console gate.
-Laboratory async I/O, atomic scatter commits and recursive/blocking-once tests
-reduce isolated integration risks but do not replace the guest scheduler.
+Hosted Actions compile five pinned runtime objects and relocatably link
+them with the original adapters. Three other units require generated
+headers. A [hosted contract](RUNTIME-DISPATCH.md#native-16-kib-rerouting)
+now runs the dispatcher, host registry and filesystem together on a
+migrating fiber. It checks native table updates and watched file transfers.
+The guest scheduler, complete executable link and console selftest remain
+open.
 
 Gate: unit/selftests passing, documented memory budget and error paths; unsupported
 services fail visibly rather than returning fabricated success.

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['sources.lock.json', 'src/platform/**', 'src/experimental/native_*16.*', 'src/experimental/vm_epoch.*', 'tests/runtime_fs*', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tests/runtime_hostfn*', 'tests/runtime_native_page_support.c', 'tools/check_host_cpu.py', 'tools/check_runtime_hostfn.py', 'tools/check_runtime_dispatch.py', 'tools/dispatch_evidence.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
+    paths: ['sources.lock.json', 'src/platform/**', 'src/experimental/native_*16.*', 'src/experimental/vm_epoch.*', 'src/experimental/fiber*', 'tests/runtime_reroute16*', 'tests/runtime_fs*', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tests/runtime_hostfn*', 'tests/runtime_native_page_support.c', 'tools/check_host_cpu.py', 'tools/check_runtime_hostfn.py', 'tools/check_runtime_dispatch.py', 'tools/dispatch_evidence.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
 permissions:
   contents: read
 concurrency:
@@ -31,10 +31,10 @@ jobs:
           if [ "$SAN" != none ]; then FLAGS="$FLAGS -fsanitize=address,undefined"; fi
           cmake -S . -B build/dispatch -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS=-no-pie
-          cmake --build build/dispatch --target runtime_dispatch_contract runtime_dispatch_native_page runtime_dispatch_reject runtime_hostfn_contract runtime_hostfn_native_page runtime_hostfn_reject runtime_fs_host_contract memory_alloc_contract memory_alloc_failure_contract --parallel 2
+          cmake --build build/dispatch --target runtime_dispatch_contract runtime_dispatch_native_page runtime_dispatch_reject runtime_hostfn_contract runtime_hostfn_native_page runtime_hostfn_reject runtime_fs_host_contract runtime_reroute16_contract runtime_reroute16_failure_contract memory_alloc_contract memory_alloc_failure_contract --parallel 2
       - name: Repeat executable contracts and isolated native faults
         run: |
-          ctest --test-dir build/dispatch -R 'upstream_(runtime_dispatch|runtime_hostfn|runtime_fs_host|memory_alloc)' \
+          ctest --test-dir build/dispatch -R 'upstream_(runtime_dispatch|runtime_hostfn|runtime_fs_host|runtime_reroute16|memory_alloc)' \
             --repeat until-fail:10 --output-on-failure --output-junit dispatch.xml
           (ulimit -s 256; build/dispatch/runtime_dispatch_contract 0)
           python3 tools/dispatch_evidence.py --build build/dispatch
@@ -79,11 +79,11 @@ jobs:
           python3 tools/check_host_cpu.py
           cmake -S . -B build/dispatch-tsan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS='-O2 -g -fsanitize=thread -fno-omit-frame-pointer'
-          cmake --build build/dispatch-tsan --target runtime_dispatch_contract runtime_dispatch_native_page runtime_hostfn_contract runtime_hostfn_native_page --parallel 2
+          cmake --build build/dispatch-tsan --target runtime_dispatch_contract runtime_dispatch_native_page runtime_hostfn_contract runtime_hostfn_native_page runtime_reroute16_contract --parallel 2
           # Wrapped native-page fixtures segfaulted without diagnostics in run 49130923053.
           # Root cause is unresolved: --wrap affects executable references, not all DSOs.
-          # Keep their ASan/UBSan matrix coverage; this is ordinary-page race coverage only.
-          ctest --test-dir build/dispatch-tsan -R '^upstream_runtime_(dispatch|hostfn)_mode_' \
+          # Keep their ASan/UBSan matrix coverage; the new reroute16 contract uses no sysconf/mmap wrapping.
+          ctest --test-dir build/dispatch-tsan -R '^upstream_runtime_(dispatch|hostfn|reroute16)_mode_' \
             --repeat until-fail:10 --output-on-failure --output-junit races.xml
       - uses: actions/upload-artifact@v4
         if: always()

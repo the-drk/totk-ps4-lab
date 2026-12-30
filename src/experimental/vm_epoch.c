@@ -19,14 +19,21 @@ LabVmEpoch *lab_vm_epoch_new(void) {
     }
     return epoch;
 }
-void lab_vm_epoch_enter(LabVmEpoch *epoch) {
+static int enter(LabVmEpoch *epoch, int wait) {
     if (!epoch) abort();
     checked(pthread_mutex_lock(&epoch->gate));
+    if (!wait && epoch->closed) {
+        checked(pthread_mutex_unlock(&epoch->gate));
+        return 0;
+    }
     while (epoch->closed) checked(pthread_cond_wait(&epoch->changed, &epoch->gate));
     if (epoch->users == SIZE_MAX) abort();
     ++epoch->users;
     checked(pthread_mutex_unlock(&epoch->gate));
+    return 1;
 }
+void lab_vm_epoch_enter(LabVmEpoch *epoch) { (void)enter(epoch, 1); }
+int lab_vm_epoch_try_enter(LabVmEpoch *epoch) { return enter(epoch, 0); }
 void lab_vm_epoch_leave(LabVmEpoch *epoch) {
     if (!epoch) abort();
     checked(pthread_mutex_lock(&epoch->gate));
