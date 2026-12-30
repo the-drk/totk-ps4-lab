@@ -53,6 +53,11 @@ remain undefined. Nothing from this audit is run or packaged.
   enumeration, mtime, volume space and thread-local OS error. The audit enforces
   these resolutions; writable operations remain missing. See
   [filesystem queries](FILESYSTEM-QUERIES.md) for deliberate strict semantics.
+  A [three-unit executable contract](RUNTIME-FS-HOST.md) now runs unmodified
+  `fs_host.c`, `hostfn.c`, and `dispatch.c` together against the production
+  POSIX file, query, clock, time, sync, thread, process, alloc, identity, and
+  memory adapters with an explicitly test-only synthetic RomFS and loader/config
+  harness (`tests/runtime_fs_host_support.c`).
 - Dispatch needs allocation, protection and commit statistics. Checked-copy guest
   memory does not supply the runtime's direct-address allocation contract.
   The later native allocation/protection subset now resolves all three imports

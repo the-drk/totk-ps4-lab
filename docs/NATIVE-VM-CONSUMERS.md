@@ -144,3 +144,24 @@ reads and invalidations before reset. The synchronous I/O contract rejects a
 middle batch across 35 sparse dirty pages and verifies exact retry coverage.
 These tests use synthetic files and a synchronous cache callback. GPU completion,
 production fault routing and PS4 behavior remain open.
+
+### Protected-write patch consumer (`native_patch16`)
+
+`src/experimental/native_patch16.{h,c}` adds transactional multi-span writes
+(`lab_patch16_apply`) over `LabNativeVm16` and `LabVmEpoch` for protected
+guest/patch regions (the `runtime/cheats.c` consumer gate in the table above;
+pinned `cheats.c` itself remains unmodified). Each transaction enters an epoch
+write window (`lab_vm_epoch_begin`), validates that every span fits safely and
+covers only `LAB_VM16_READ` or `LAB_VM16_RW` pages, unseals any `READ` pages to
+`RW` with immediate rollback on partial `lab_vm16_protect` failure, marks dirty
+state via `lab_vm16_prepare_write` before `memcpy`, and reseals opened `READ`
+pages while admission remains closed (aborting fail-closed if reseal fails).
+
+`tests/native_patch16_contract.c` exercises invalid/overflow/`NONE`/`RESERVED`
+rejection without state mutation, 4 concurrent reader threads across 200
+cross-page `READ`/`RW` patch rounds, resealed protection checks, and watched-VM
+`READ` patching without faulting. `tests/native_patch16_failure_contract.c`
+uses `--wrap=lab_vm16_protect` to test open-phase rollback back to `READ` with
+unchanged bytes and child `SIGABRT` fail-closed termination on reseal failure.
+Local Clang Jaguar builds, GCC TSan (20x), GCC ASan/UBSan O0/O2/O3 (10x), and
+`clang --analyze` pass; hosted CI and PS4 hardware runs remain separate gates.

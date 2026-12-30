@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/native_image16.*', 'src/experimental/native_invalidate16.*', 'src/experimental/native_dispatch16.*', 'src/experimental/native_io_queue16.*', '.github/workflows/native-consumer-analysis.yml']
+    paths: ['src/experimental/native_image16.*', 'src/experimental/native_invalidate16.*', 'src/experimental/native_dispatch16.*', 'src/experimental/native_io_queue16.*', '.github/workflows/native-consumer-analysis.yml', 'src/experimental/native_patch16.*']
 permissions:
   contents: read
 jobs:
@@ -18,4 +18,4 @@ jobs:
           clang --analyze -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma \
             -Xanalyzer -analyzer-werror -Xanalyzer -analyzer-output=text \
             -I src/experimental -I refs/pc-recomp/runtime/platform \
-            src/experimental/native_image16.c src/experimental/native_invalidate16.c src/experimental/native_dispatch16.c src/experimental/native_io_queue16.c
+            src/experimental/native_image16.c src/experimental/native_invalidate16.c src/experimental/native_dispatch16.c src/experimental/native_io_queue16.c src/experimental/native_patch16.c

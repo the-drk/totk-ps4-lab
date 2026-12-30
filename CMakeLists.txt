@@ -183,6 +183,10 @@ if(TOTK_PC_SOURCE)
         src/experimental/native_dispatch16.c src/experimental/native_vm16.c src/experimental/vm_epoch.c)
     target_include_directories(native_dispatch16_contract PRIVATE src/experimental)
     target_compile_options(native_dispatch16_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+    add_executable(native_patch16_contract tests/native_patch16_contract.c
+        src/experimental/native_patch16.c src/experimental/native_vm16.c src/experimental/vm_epoch.c)
+    target_include_directories(native_patch16_contract PRIVATE src/experimental)
+    target_compile_options(native_patch16_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     add_executable(native_image16_contract tests/native_image16_contract.c src/experimental/native_image16.c
         src/experimental/native_layout16.c src/experimental/native_vm16.c)
     target_include_directories(native_image16_contract PRIVATE src/experimental)
@@ -231,6 +235,9 @@ if(TOTK_PC_SOURCE)
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
         ps4_kit_app(native_dispatch16_contract)
         target_link_options(native_dispatch16_contract PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+        ps4_kit_app(native_patch16_contract)
+        target_link_options(native_patch16_contract PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
         ps4_kit_app(clock_conversion_contract)
         ps4_kit_app(process_service_contract)
@@ -342,6 +349,17 @@ if(TOTK_PC_SOURCE)
         target_link_options(native_dispatch16_failure_contract PRIVATE -Wl,--wrap=lab_vm16_protect)
         add_test(NAME experimental_native_dispatch16_failure_contract COMMAND native_dispatch16_failure_contract)
         set_tests_properties(experimental_native_dispatch16_failure_contract PROPERTIES TIMEOUT 30)
+        target_link_libraries(native_patch16_contract PRIVATE Threads::Threads)
+        add_test(NAME experimental_native_patch16_contract COMMAND native_patch16_contract)
+        set_tests_properties(experimental_native_patch16_contract PROPERTIES TIMEOUT 45)
+        add_executable(native_patch16_failure_contract tests/native_patch16_failure_contract.c
+            src/experimental/native_patch16.c src/experimental/native_vm16.c src/experimental/vm_epoch.c)
+        target_include_directories(native_patch16_failure_contract PRIVATE src/experimental)
+        target_compile_options(native_patch16_failure_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        target_link_libraries(native_patch16_failure_contract PRIVATE Threads::Threads)
+        target_link_options(native_patch16_failure_contract PRIVATE -Wl,--wrap=lab_vm16_protect)
+        add_test(NAME experimental_native_patch16_failure_contract COMMAND native_patch16_failure_contract)
+        set_tests_properties(experimental_native_patch16_failure_contract PROPERTIES TIMEOUT 30)
         add_test(NAME upstream_clock_conversion_contract COMMAND clock_conversion_contract)
         add_test(NAME upstream_process_service_contract COMMAND process_service_contract)
         add_executable(clock_failure_contract tests/clock_failure_contract.c src/platform/clock_posix.c)
@@ -503,6 +521,8 @@ if(TOTK_PC_SOURCE)
                 COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical")
             set_source_files_properties("${TOTK_PC_SOURCE}/runtime/hostfn.c" PROPERTIES
                 COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical")
+            set_source_files_properties("${TOTK_PC_SOURCE}/runtime/fs_host.c" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
             find_package(Python3 REQUIRED COMPONENTS Interpreter)
             foreach(target runtime_dispatch_contract runtime_dispatch_reject)
                 add_executable(${target} tests/${target}.c tests/runtime_dispatch_support.c
@@ -573,6 +593,24 @@ if(TOTK_PC_SOURCE)
                 --executable $<TARGET_FILE:runtime_hostfn_reject>
                 --output "${CMAKE_CURRENT_BINARY_DIR}/hostfn-fatal-controls")
             set_tests_properties(upstream_runtime_hostfn_reject PROPERTIES TIMEOUT 120)
+            add_executable(runtime_fs_host_contract tests/runtime_fs_host_contract.c
+                tests/runtime_fs_host_support.c tests/runtime_hostfn_support.c
+                tests/runtime_dispatch_support.c
+                src/platform/memory_alloc_posix.c src/platform/fs_query_posix.c
+                src/platform/file_posix.c src/platform/clock_posix.c
+                src/platform/time_posix.c src/platform/sync_posix.c
+                src/platform/thread_posix.c src/platform/process_posix.c
+                src/platform/alloc_posix.c src/platform/thread_identity_posix.c
+                "${TOTK_PC_SOURCE}/runtime/fs_host.c"
+                "${TOTK_PC_SOURCE}/runtime/dispatch.c"
+                "${TOTK_PC_SOURCE}/runtime/hostfn.c")
+            target_include_directories(runtime_fs_host_contract SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+            target_include_directories(runtime_fs_host_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+            target_compile_options(runtime_fs_host_contract PRIVATE -Wall -Wextra -Werror
+                -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+            target_link_libraries(runtime_fs_host_contract PRIVATE Threads::Threads)
+            add_test(NAME upstream_runtime_fs_host_contract COMMAND runtime_fs_host_contract)
+            set_tests_properties(upstream_runtime_fs_host_contract PROPERTIES TIMEOUT 60)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)

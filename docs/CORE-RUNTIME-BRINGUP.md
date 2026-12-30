@@ -194,3 +194,17 @@ GCC TSan 20x repetitions, Clang static analysis and GCC ASan/UBSan O0/O2/O3
 checks verify these changes on a capable Linux host; hosted GitHub Actions and
 PS4 console validation remain separate gates.
 
+## Protected-write patch transaction follow-up
+
+`src/experimental/native_patch16.{h,c}` closes the experimental protected-write
+transaction gate for `runtime/cheats.c`-style multi-span patching under
+`LabVmEpoch`, validated by `tests/native_patch16_contract.c` and
+`tests/native_patch16_failure_contract.c` (expanding `core-runtime.yml` and
+`tools/core_evidence.py` to 21 contracts, `core-races.yml` and
+`tools/race_evidence.py` to 6 TSan contracts, and `native-consumer-analysis.yml`
+to 4 analyzed consumer units). Alongside this, `upstream_runtime_fs_host_contract`
+links unmodified `refs/pc-recomp/runtime/fs_host.c`, `hostfn.c`, and
+`dispatch.c` with production `src/platform/*.c` adapters (see `RUNTIME-FS-HOST.md`).
+Local Linux Clang, GCC TSan 20x, GCC ASan/UBSan O0/O2/O3, and `clang --analyze`
+verify these additions; hosted CI and PS4 hardware validation remain separate gates.
+
