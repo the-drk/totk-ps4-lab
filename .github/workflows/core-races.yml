@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/experimental/vm_epoch.*', 'src/experimental/fiber_*', 'src/experimental/native_dispatch16.*', 'src/experimental/native_io_queue16.*', 'src/experimental/native_vm16.*', 'src/platform/thread_identity_posix.c', 'src/platform/file_posix.c', 'tests/vm_epoch*', 'tests/thread_identity_contract.c', 'tests/fiber_tsan_contract.c', 'tests/fiber_abi_x86_64.S', 'tests/native_dispatch16_contract.c', 'tests/native_io_queue16_contract.c', 'tools/race_evidence.py', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/core-races.yml']
+    paths: ['src/experimental/vm_epoch.*', 'src/experimental/fiber_*', 'src/experimental/native_dispatch16.*', 'src/experimental/native_io_queue16.*', 'src/experimental/native_image16.*', 'src/experimental/native_layout16.*', 'src/experimental/native_dirty16.*', 'src/experimental/native_invalidate16.*', 'src/experimental/native_vm16.*', 'src/platform/thread_identity_posix.c', 'src/platform/file_posix.c', 'tests/vm_epoch*', 'tests/thread_identity_contract.c', 'tests/fiber_tsan_contract.c', 'tests/fiber_abi_x86_64.S', 'tests/native_dispatch16_contract.c', 'tests/native_io_queue16_contract.c', 'tools/race_evidence.py', 'tools/hosted_evidence.py', 'CMakeLists.txt', '.github/workflows/core-races.yml']
 permissions:
   contents: read
 jobs:

@@ -115,3 +115,32 @@ ThreadSanitizer in `core-races.yml` (validated locally 20x with GCC TSan) and
 `native_io_queue16.c` joins `native-consumer-analysis.yml` under `clang
 --analyze`. Hosted GitHub Actions and PS4 hardware runs remain pending.
 
+
+### Watched images and cache invalidation
+
+Use `lab_native_image16_load_watched` to build a synthetic data image for native
+I/O. The caller owns the returned VM. Construction commits contiguous owned
+pages, copies payloads, seals runs of equal permissions and clears initialization
+writes before returning. The original untracked image API remains available.
+The native diagnostic checks a sparse image with data spanning pages 63 and 64
+and a no-access page in the third dirty bitmap word. The VM suite also uses
+its fault router to check that two ordinary stores to a copied page generate
+exactly one first-write fault, then repeats that check after a dirty reset.
+
+Use the same `LabVmEpoch` for every task using the VM, including queued reads.
+On a coordinator thread outside any lease, call
+`lab_native_invalidate16(vm, epoch, accept, context)`. The coordinator waits for
+outstanding tasks and keeps admission closed through the last reset. Each
+callback sees up to 64 sorted 4 KiB addresses, four for each dirty 16 KiB
+page. These addresses conservatively cover potential changes. A nonzero
+return acknowledges the entire batch. If a callback returns zero, the drain
+returns zero and leaves that batch and all later pages dirty. Make the callback
+safe to retry and avoid work that needs another lease. Stop the queue and
+all pointer users before freeing the VM and epoch.
+
+The hosted queue contract uses an initialized four-page writable region,
+a sealed page and an uncommitted hole. It checks rejected transfers, concurrent
+reads and invalidations before reset. The synchronous I/O contract rejects a
+middle batch across 35 sparse dirty pages and verifies exact retry coverage.
+These tests use synthetic files and a synchronous cache callback. GPU completion,
+production fault routing and PS4 behavior remain open.

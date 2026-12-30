@@ -55,6 +55,10 @@ int main(void) {
             check(!lab_native_image16_new(0, 3 * LAB_VM16_PAGE, segments, 2));
             check(reserves == 1 && releases == (stage != 1));
             if (stage != 1) check_unmapped();
+            commits = protects = reserves = releases = 0; last_base = 0;
+            check(!lab_native_image16_load_watched(0, 3 * LAB_VM16_PAGE, segments, 2));
+            check(reserves == 1 && releases == (stage != 1));
+            if (stage != 1) check_unmapped();
         }
     }
     stage = 0; reserves = releases = 0;

@@ -23,6 +23,8 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
   journal, watchdog and shell-managed exit; a local diagnostic PKG validates.
 - Explicit direct-pointer 16 KiB VM candidates, dirty tracking, task epochs,
   native file-read integration and migratable fibers/interruption candidates.
+- [Watched data images and async file reads](docs/NATIVE-VM-CONSUMERS.md#watched-images-and-cache-invalidation)
+  with retryable 4 KiB cache invalidations under a task epoch.
 - Real pinned dispatcher/host-call slices, not a complete linked game runtime.
 
 ### Latest verified checkpoints

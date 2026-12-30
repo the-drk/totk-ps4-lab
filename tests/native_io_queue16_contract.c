@@ -2,7 +2,8 @@
 #define _GNU_SOURCE
 #endif
 #include "native_io_queue16.h"
-#include "native_dirty16.h"
+#include "native_image16.h"
+#include "native_invalidate16.h"
 #include "platform.h"
 #include <pthread.h>
 #include <stdio.h>
@@ -90,6 +91,16 @@ static void *producer(void *raw) {
     return NULL;
 }
 
+static int invalidate(void *context, const uintptr_t *logical, size_t count) {
+    LabNativeVm16 *vm = context;
+    uintptr_t dirty[4];
+    REQUIRE(count == 16);
+    REQUIRE(lab_vm16_written(vm, 0, lab_vm16_size(vm), dirty, 4, 0) == 4);
+    for (size_t i = 0; i < count; ++i)
+        REQUIRE(logical[i] == (uintptr_t)lab_vm16_base(vm) + i * 4096);
+    return 1;
+}
+
 int main(void) {
     char path[] = "/tmp/rpl-io16-queue-XXXXXX";
     int fd = mkstemp(path);
@@ -100,9 +111,22 @@ int main(void) {
     REQUIRE(write(fd, source, sizeof(source)) == (ssize_t)sizeof(source) && !close(fd));
 
     LabVmEpoch *epoch = lab_vm_epoch_new();
-    LabNativeVm16 *vm = lab_vm16_reserve(0, 4 * LAB_VM16_PAGE, 1);
+    LabNativeImageSegment16 segments[] = {
+        {{0, 4 * LAB_VM16_PAGE, LAB_VM16_RW}, source, sizeof(source)},
+        {{4 * LAB_VM16_PAGE, LAB_VM16_PAGE, LAB_VM16_READ}, source, 8}
+    };
+    LabNativeVm16 *vm = lab_native_image16_load_watched(0, 6 * LAB_VM16_PAGE, segments, 2);
     LabIoQueue16 *q = lab_io16_queue_new();
-    REQUIRE(epoch && vm && q && lab_vm16_commit(vm, 0, 4 * LAB_VM16_PAGE));
+    REQUIRE(epoch && vm && q);
+    uintptr_t pages[4];
+    unsigned char *base = lab_vm16_base(vm);
+    REQUIRE(!memcmp(base, source, sizeof(source)));
+    REQUIRE(!lab_vm16_written(vm, 0, lab_vm16_size(vm), pages, 4, 0));
+    // Reject writes straddling the sealed image boundary or entering a hole.
+    REQUIRE(finish(q, lab_io16_submit(q, path, 0, vm, epoch, 4 * LAB_VM16_PAGE - 1, 2), -1));
+    REQUIRE(finish(q, lab_io16_submit(q, path, 0, vm, epoch, 5 * LAB_VM16_PAGE, 1), -1));
+    REQUIRE(base[4 * LAB_VM16_PAGE - 1] == 0 && !memcmp(base + 4 * LAB_VM16_PAGE, source, 8));
+    REQUIRE(!lab_vm16_written(vm, 0, lab_vm16_size(vm), pages, 4, 0));
 
     // Invalid ticket and argument rejections leave state untouched.
     LabIo16Status status = {LAB_IO16_CANCELLED, -99}, saved = status;
@@ -135,7 +159,6 @@ int main(void) {
     REQUIRE(__atomic_load_n(&coord_arg.entered, __ATOMIC_ACQUIRE) == 1);
     REQUIRE(finish(q, first, 17));
 
-    uintptr_t pages[4];
     lab_vm_epoch_begin(epoch);
     REQUIRE(!memcmp((unsigned char *)lab_vm16_base(vm) + LAB_VM16_PAGE - 5u, source + 100u, 17u));
     REQUIRE(lab_vm16_written(vm, 0, 4 * LAB_VM16_PAGE, pages, 4, 1) == 2);
@@ -215,11 +238,10 @@ int main(void) {
     for (unsigned i = 0; i < 4; ++i)
         REQUIRE(!memcmp((unsigned char *)lab_vm16_base(vm) + (size_t)i * LAB_VM16_PAGE + 7u,
             source + (size_t)i * 64u, 64u));
-    REQUIRE(lab_vm16_written(vm, 0, 4 * LAB_VM16_PAGE, pages, 4, 1) == 4);
-    uintptr_t logical[16];
-    REQUIRE(lab_native_dirty16_expand(pages, 4, (uintptr_t)lab_vm16_base(vm),
-        4 * LAB_VM16_PAGE, logical, 16) == 16);
+    REQUIRE(lab_vm16_written(vm, 0, lab_vm16_size(vm), pages, 4, 0) == 4);
     lab_vm_epoch_end(epoch);
+    REQUIRE(lab_native_invalidate16(vm, epoch, invalidate, vm));
+    REQUIRE(!lab_vm16_written(vm, 0, lab_vm16_size(vm), pages, 4, 0));
 
     // Shutdown cancels queued work, finishes running work, and releases all leases.
     block_worker();

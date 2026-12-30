@@ -5,6 +5,7 @@
 #include "vm_epoch.h"
 #include "native_dirty16.h"
 #include "native_io16.h"
+#include "native_invalidate16.h"
 #include <pthread.h>
 #include <errno.h>
 #include <stdio.h>
@@ -34,8 +35,54 @@ static void *io_worker(void *unused) {
     lab_vm_epoch_leave(epoch);
     return NULL;
 }
+typedef struct {
+    uintptr_t base;
+    size_t accepted;
+    int reject;
+} Cache;
+
+static int accept_batch(void *context, const uintptr_t *logical, size_t count) {
+    Cache *cache = context;
+    REQUIRE(count && count % 4 == 0);
+    for (size_t i = 0; i < count; ++i) {
+        size_t unit = cache->accepted + i;
+        // Every other native page was dirtied. Do not invalidate clean gaps.
+        REQUIRE(logical[i] == cache->base + (unit / 4) * 2 * LAB_VM16_PAGE + (unit % 4) * 4096);
+    }
+    if (cache->reject && cache->accepted) return 0;
+    cache->accepted += count;
+    return 1;
+}
+
+static void test_invalidation_retry(void) {
+    enum { DIRTY = 35, BYTES = 2 * DIRTY * LAB_VM16_PAGE };
+    LabNativeVm16 *memory = lab_vm16_reserve(0, BYTES, 1);
+    REQUIRE(memory && lab_vm16_commit(memory, 0, BYTES));
+    Cache cache = {(uintptr_t)lab_vm16_base(memory), 0, 1};
+    for (size_t i = 0; i < DIRTY; ++i)
+        REQUIRE(lab_vm16_prepare_write(memory, i * 2 * LAB_VM16_PAGE, 1));
+    REQUIRE(!lab_native_invalidate16(memory, epoch, NULL, &cache));
+    REQUIRE(!lab_native_invalidate16(memory, epoch, accept_batch, &cache));
+    REQUIRE(cache.accepted > 0 && cache.accepted < DIRTY * 4);
+    uintptr_t remaining[DIRTY];
+    lab_vm_epoch_enter(epoch); // Rejection must reopen admission.
+    size_t pending = lab_vm16_written(memory, 0, BYTES, remaining, DIRTY, 0);
+    REQUIRE(pending == DIRTY - cache.accepted / 4);
+    for (size_t i = 0; i < pending; ++i)
+        REQUIRE(remaining[i] == cache.base + (i + cache.accepted / 4) * 2 * LAB_VM16_PAGE);
+    lab_vm_epoch_leave(epoch);
+    cache.reject = 0;
+    REQUIRE(lab_native_invalidate16(memory, epoch, accept_batch, &cache));
+    REQUIRE(cache.accepted == DIRTY * 4);
+    REQUIRE(!lab_vm16_written(memory, 0, BYTES, remaining, DIRTY, 0));
+    REQUIRE(lab_native_invalidate16(memory, epoch, accept_batch, &cache));
+    REQUIRE(cache.accepted == DIRTY * 4 && lab_vm16_free(memory));
+}
+
 int main(void) {
     epoch = lab_vm_epoch_new();
+    REQUIRE(epoch);
+    test_invalidation_retry();
     vm = lab_vm16_reserve(0, 3 * LAB_VM16_PAGE, 1);
     REQUIRE(epoch && vm && lab_vm16_commit(vm, 0, 3 * LAB_VM16_PAGE));
     uintptr_t pages[3];

@@ -158,7 +158,8 @@ if(TOTK_PC_SOURCE)
         src/platform/time_posix.c src/platform/thread_identity_posix.c)
     target_include_directories(intr_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_options(intr_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
-    add_executable(native_vm16_contract tests/native_vm16_contract.c src/experimental/native_vm16.c)
+    add_executable(native_vm16_contract tests/native_vm16_contract.c src/experimental/native_vm16.c
+        src/experimental/native_image16.c src/experimental/native_layout16.c)
     target_include_directories(native_vm16_contract PRIVATE src/experimental)
     target_compile_options(native_vm16_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     add_executable(native_vm16_epoch_contract tests/native_vm16_epoch_contract.c
@@ -427,7 +428,7 @@ if(TOTK_PC_SOURCE)
         add_test(NAME experimental_native_vm16_epoch_contract COMMAND native_vm16_epoch_contract)
         set_tests_properties(experimental_native_vm16_epoch_contract PROPERTIES TIMEOUT 45)
         add_executable(native_vm16_io_contract tests/native_vm16_io_contract.c
-            src/experimental/native_vm16.c src/experimental/vm_epoch.c src/experimental/native_dirty16.c
+            src/experimental/native_vm16.c src/experimental/vm_epoch.c src/experimental/native_dirty16.c src/experimental/native_invalidate16.c
             src/experimental/native_io16.c src/platform/file_posix.c)
         target_include_directories(native_vm16_io_contract PRIVATE src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(native_vm16_io_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
@@ -437,7 +438,8 @@ if(TOTK_PC_SOURCE)
         set_tests_properties(experimental_native_vm16_io_contract PROPERTIES TIMEOUT 30)
         add_executable(native_io_queue16_contract tests/native_io_queue16_contract.c
             src/experimental/native_io_queue16.c src/experimental/native_vm16.c
-            src/experimental/vm_epoch.c src/experimental/native_dirty16.c
+            src/experimental/native_image16.c src/experimental/native_layout16.c
+            src/experimental/vm_epoch.c src/experimental/native_dirty16.c src/experimental/native_invalidate16.c
             src/platform/file_posix.c src/platform/time_posix.c)
         target_include_directories(native_io_queue16_contract PRIVATE src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(native_io_queue16_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)

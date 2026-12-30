@@ -2,6 +2,7 @@
 #define _GNU_SOURCE
 #endif
 #include "native_vm16.h"
+#include "native_image16.h"
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -215,6 +216,26 @@ int main(void) {
     REQUIRE(lab_vm16_free(watched));
     watched = NULL;
     model_contract();
+    // A copied page must trap its first ordinary store, including after reset.
+    // No prepare_write here: this exercises the installed CPU fault router.
+    unsigned char seed = 0x5a;
+    LabNativeImageSegment16 segment = {{0, LAB_VM16_PAGE, LAB_VM16_RW}, &seed, 1};
+    watched = lab_native_image16_load_watched(0, LAB_VM16_PAGE, &segment, 1);
+    REQUIRE(watched);
+    volatile unsigned char *payload = lab_vm16_base(watched);
+    REQUIRE(payload[0] == seed);
+    for (unsigned round = 0; round < 2; ++round) {
+        REQUIRE(!lab_vm16_written(watched, 0, LAB_VM16_PAGE, pages, 8, 0));
+        unsigned before = __atomic_load_n(&faults, __ATOMIC_RELAXED);
+        payload[0] = (unsigned char)round;
+        payload[1] = 42;
+        REQUIRE(__atomic_load_n(&faults, __ATOMIC_RELAXED) == before + 1);
+        REQUIRE(payload[0] == round && payload[1] == 42);
+        REQUIRE(lab_vm16_written(watched, 0, LAB_VM16_PAGE, pages, 8, 1) == 1);
+        REQUIRE(pages[0] == (uintptr_t)payload);
+    }
+    REQUIRE(lab_vm16_free(watched));
+    watched = NULL;
     REQUIRE(!sigaction(SIGSEGV, &old, NULL));
     puts("PASS explicit VM16: native pointers, commit/protect/decommit, zero recommit, reservation collision, sorted bounded reset, ordinary/atomic stores, concurrent first writers; reset requires quiescence");
     return 0;

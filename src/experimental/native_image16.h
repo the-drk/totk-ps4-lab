@@ -2,6 +2,7 @@
 #ifndef LAB_NATIVE_IMAGE16_H
 #define LAB_NATIVE_IMAGE16_H
 #include "native_layout16.h"
+#include "native_vm16.h"
 #include <stddef.h>
 #include <stdint.h>
 typedef struct LabNativeImage16 LabNativeImage16;
@@ -14,6 +15,11 @@ typedef struct {
 // replaced. Input data must remain readable and immutable through this call.
 // The image is private until fully copied/sealed; any failure discards it.
 LabNativeImage16 *lab_native_image16_new(uintptr_t exact, size_t bytes,
+    const LabNativeImageSegment16 *segments, size_t count);
+// Same layout rules, but return sole ownership of a watched VM for native
+// consumers. Initialization is clean. Use prepare_write before kernel writes
+// or route first-store faults. Quiesce users before reset and lab_vm16_free.
+LabNativeVm16 *lab_native_image16_load_watched(uintptr_t exact, size_t bytes,
     const LabNativeImageSegment16 *segments, size_t count);
 const void *lab_native_image16_base(const LabNativeImage16 *image);
 // No leases: caller must own lifetime and exclude every user before free.
