@@ -145,6 +145,15 @@ middle batch across 35 sparse dirty pages and verifies exact retry coverage.
 These tests use synthetic files and a synchronous cache callback. GPU completion,
 production fault routing and PS4 behavior remain open.
 
+### Pinned filesystem calls
+
+The [hosted filesystem contract](RUNTIME-FS-HOST.md#watched-guest-file-io)
+now connects three registered host calls to watched VM16 buffers. The
+`lab_vm16_can_read` and `lab_vm16_can_write` checks inspect a nonempty
+byte range without altering its protections or dirty bits. Read preparation
+and write source checks share the same lease as the original filesystem
+override. The pinned files remain unchanged. The async queue is separate.
+
 ### Protected-write patch consumer (`native_patch16`)
 
 `src/experimental/native_patch16.{h,c}` adds transactional multi-span writes

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['src/platform/memory_alloc_posix.c', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tests/runtime_hostfn*', 'tests/runtime_native_page_support.c', 'tools/check_host_cpu.py', 'tools/check_runtime_hostfn.py', 'tools/check_runtime_dispatch.py', 'tools/dispatch_evidence.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
+    paths: ['sources.lock.json', 'src/platform/**', 'src/experimental/native_*16.*', 'src/experimental/vm_epoch.*', 'tests/runtime_fs*', 'tests/memory_alloc*', 'tests/runtime_dispatch*', 'tests/runtime_hostfn*', 'tests/runtime_native_page_support.c', 'tools/check_host_cpu.py', 'tools/check_runtime_hostfn.py', 'tools/check_runtime_dispatch.py', 'tools/dispatch_evidence.py', 'CMakeLists.txt', '.github/workflows/runtime-dispatch.yml']
 permissions:
   contents: read
 concurrency:
@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/lab.py fetch pc-recomp
-      - name: Build unmodified pinned dispatcher with native memory adapters
+      - name: Build pinned dispatcher, host registry and filesystem with native memory adapters
         env:
           OPT: ${{ matrix.optimization }}
           SAN: ${{ matrix.sanitizer }}
@@ -31,10 +31,10 @@ jobs:
           if [ "$SAN" != none ]; then FLAGS="$FLAGS -fsanitize=address,undefined"; fi
           cmake -S . -B build/dispatch -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DCMAKE_C_FLAGS="$FLAGS" -DCMAKE_EXE_LINKER_FLAGS=-no-pie
-          cmake --build build/dispatch --target runtime_dispatch_contract runtime_dispatch_native_page runtime_dispatch_reject runtime_hostfn_contract runtime_hostfn_native_page runtime_hostfn_reject memory_alloc_contract memory_alloc_failure_contract --parallel 2
+          cmake --build build/dispatch --target runtime_dispatch_contract runtime_dispatch_native_page runtime_dispatch_reject runtime_hostfn_contract runtime_hostfn_native_page runtime_hostfn_reject runtime_fs_host_contract memory_alloc_contract memory_alloc_failure_contract --parallel 2
       - name: Repeat executable contracts and isolated native faults
         run: |
-          ctest --test-dir build/dispatch -R 'upstream_(runtime_dispatch|runtime_hostfn|memory_alloc)' \
+          ctest --test-dir build/dispatch -R 'upstream_(runtime_dispatch|runtime_hostfn|runtime_fs_host|memory_alloc)' \
             --repeat until-fail:10 --output-on-failure --output-junit dispatch.xml
           (ulimit -s 256; build/dispatch/runtime_dispatch_contract 0)
           python3 tools/dispatch_evidence.py --build build/dispatch

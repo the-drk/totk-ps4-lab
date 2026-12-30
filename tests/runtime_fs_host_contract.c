@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "fs.h"
 #include "host.h"
+#include "runtime_fs16_contract.h"
 #include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -173,6 +174,7 @@ int main(void) {
         REQUIRE(fn != NULL);
         addrs[i] = hostfn_register(symbols[i], fn);
     }
+    test_fs16_register();
     hostfn_seal();
     cpu = plat_aligned_alloc(sizeof(*cpu), 64);
     REQUIRE(cpu != NULL);
@@ -317,6 +319,10 @@ int main(void) {
     REQUIRE(RES(S_OPEN_FILE, U(&h), U("rom:/hello.txt"), FS_OPEN_READ) == 0);
     memset(back, 0, 64);
     REQUIRE(RES(S_READ_EXACT, h, 0, U(back), 19) == 0 && !memcmp(back, "hello-romfs-fixture", 19));
+    uint64_t save_file = 0;
+    REQUIRE(RES(S_OPEN_FILE, U(&save_file), U("save:/slot_00/a.sav"), FS_OPEN_READ | FS_OPEN_WRITE) == 0);
+    test_fs16_io(cpu, save_file, h, data, 4096);
+    CALL(S_CLOSE_FILE, save_file);
     CALL(S_CLOSE_FILE, h);
     REQUIRE(RES(S_CREATE_FILE, U("rom:/blocked"), 0) == FS_R_ROMFS_WRITE);
     REQUIRE(RES(S_OPEN_DIRECTORY, U(&d), U("rom:/"), 3) == 0);

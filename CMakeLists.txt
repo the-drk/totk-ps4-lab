@@ -594,6 +594,10 @@ if(TOTK_PC_SOURCE)
                 --output "${CMAKE_CURRENT_BINARY_DIR}/hostfn-fatal-controls")
             set_tests_properties(upstream_runtime_hostfn_reject PROPERTIES TIMEOUT 120)
             add_executable(runtime_fs_host_contract tests/runtime_fs_host_contract.c
+                tests/runtime_fs16_contract.c src/experimental/native_fs16.c
+                src/experimental/native_vm16.c src/experimental/vm_epoch.c
+                src/experimental/native_image16.c src/experimental/native_layout16.c
+                src/experimental/native_dirty16.c src/experimental/native_invalidate16.c
                 tests/runtime_fs_host_support.c tests/runtime_hostfn_support.c
                 tests/runtime_dispatch_support.c
                 src/platform/memory_alloc_posix.c src/platform/fs_query_posix.c
@@ -605,7 +609,7 @@ if(TOTK_PC_SOURCE)
                 "${TOTK_PC_SOURCE}/runtime/dispatch.c"
                 "${TOTK_PC_SOURCE}/runtime/hostfn.c")
             target_include_directories(runtime_fs_host_contract SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
-            target_include_directories(runtime_fs_host_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+            target_include_directories(runtime_fs_host_contract PRIVATE src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
             target_compile_options(runtime_fs_host_contract PRIVATE -Wall -Wextra -Werror
                 -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
             target_link_libraries(runtime_fs_host_contract PRIVATE Threads::Threads)

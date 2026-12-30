@@ -9,7 +9,7 @@ from check_runtime_hostfn import CASES as HOST_CASES
 
 REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
             for unit in ("dispatch", "hostfn") for profile in ("mode", "native_page") for mode in range(3)} | {
-    "upstream_runtime_dispatch_reject", "upstream_runtime_hostfn_reject",
+    "upstream_runtime_dispatch_reject", "upstream_runtime_hostfn_reject", "upstream_runtime_fs_host_contract",
     "upstream_memory_alloc_contract", "upstream_memory_alloc_failure_contract"}
 
 
@@ -33,12 +33,20 @@ def main():
     host_controls = json.loads((args.build / "hostfn-fatal-controls/fatal-controls.json").read_text())
     if host_controls != [{"case": name, "exit": 70, "diagnostic": text} for name, text in HOST_CASES.items()]:
         raise ValueError("Incomplete host registry fatal controls")
-    inputs = [reference / "runtime/dispatch.c", root / "src/platform/memory_alloc_posix.c",
+    fs_units = ("native_fs16", "native_vm16", "native_layout16", "native_image16",
+                "native_dirty16", "native_invalidate16", "vm_epoch")
+    adapters = ("memory_alloc", "fs_query", "file", "clock", "time", "sync",
+                "thread", "process", "alloc", "thread_identity")
+    inputs = [reference / "runtime/dispatch.c", reference / "runtime/fs_host.c",
+              *(root / f"src/platform/{unit}_posix.c" for unit in adapters),
+              *(root / f"src/experimental/{unit}.{ext}" for unit in fs_units for ext in ("c", "h")),
+              *sorted((root / "tests").glob("runtime_fs*.[ch]")),
               root / "tests/runtime_native_page_support.c",
               reference / "runtime/hostfn.c", *sorted((root / "tests").glob("runtime_hostfn*.c")),
               *sorted((root / "tests").glob("runtime_dispatch*.c")),
               *sorted((root / "tests").glob("memory_alloc*.c"))]
     binaries = [args.build / name for name in ("runtime_dispatch_contract", "runtime_dispatch_reject",
+                                              "runtime_fs_host_contract",
                                               "memory_alloc_contract", "memory_alloc_failure_contract",
                                               "runtime_hostfn_contract", "runtime_hostfn_reject",
                                               "runtime_dispatch_native_page", "runtime_hostfn_native_page")]
@@ -49,7 +57,7 @@ def main():
               "compiler": command("clang", "--version").splitlines()[0],
               "inputs": [artifact(path) for path in inputs], "binaries": [artifact(path) for path in binaries],
               "repetitions_requested": 10,
-              "limitations": "Hosted synthetic functions; scheduler/log/loading fixtures are test-only. "
+              "limitations": "Hosted synthetic inputs. RomFS, scheduler, logging and loading use test fixtures. "
                   "JUnit retains final outcomes, not each repetition. No SDK, console or game boot proof."}
     (args.build / "evidence.json").write_text(json.dumps(report, indent=2) + "\n")
     print("PASS exact executable coverage, fatal controls and clean pinned identities")

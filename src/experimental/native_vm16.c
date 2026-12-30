@@ -130,14 +130,28 @@ int lab_vm16_write_fault(LabNativeVm16 *vm, uintptr_t address, int is_write) {
     __atomic_fetch_or(&vm->dirty[index / 64], UINT64_C(1) << (index % 64), __ATOMIC_RELEASE);
     return mprotect(vm->base + index * LAB_VM16_PAGE, LAB_VM16_PAGE, PROT_READ | PROT_WRITE) == 0;
 }
-int lab_vm16_prepare_write(LabNativeVm16 *vm, size_t offset, size_t bytes) {
+static int accessible(const LabNativeVm16 *vm, size_t offset, size_t bytes, int write) {
     if (!vm || !bytes || offset >= vm->bytes || bytes > vm->bytes - offset) return 0;
     size_t first = offset / LAB_VM16_PAGE;
     size_t end = (offset + bytes - 1) / LAB_VM16_PAGE + 1;
     // Validate the entire byte span before dirty publication or unprotection.
-    for (size_t i = first; i < end; ++i)
-        if (vm->pages[i].permission != LAB_VM16_RW) return 0;
+    for (size_t i = first; i < end; ++i) {
+        int permission = vm->pages[i].permission;
+        if (permission != LAB_VM16_RW && (write || permission != LAB_VM16_READ)) return 0;
+    }
+    return 1;
+}
+int lab_vm16_can_read(const LabNativeVm16 *vm, size_t offset, size_t bytes) {
+    return accessible(vm, offset, bytes, 0);
+}
+int lab_vm16_can_write(const LabNativeVm16 *vm, size_t offset, size_t bytes) {
+    return accessible(vm, offset, bytes, 1);
+}
+int lab_vm16_prepare_write(LabNativeVm16 *vm, size_t offset, size_t bytes) {
+    if (!lab_vm16_can_write(vm, offset, bytes)) return 0;
     if (!vm->watch) return 1;
+    size_t first = offset / LAB_VM16_PAGE;
+    size_t end = (offset + bytes - 1) / LAB_VM16_PAGE + 1;
     for (size_t word = first / 64; word <= (end - 1) / 64; ++word) {
         uint64_t mask = UINT64_MAX;
         if (word == first / 64) mask &= UINT64_MAX << (first % 64);

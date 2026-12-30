@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "fs.h"
 #include "host.h"
+#include "runtime_fs16_contract.h"
 #include "platform.h"
 #include "romfs_path.h"
 #include <stdarg.h>
@@ -63,8 +64,7 @@ void mem_kernel_free(void *p, uint64_t size) {
 }
 
 void mem_thaw(uint64_t address, uint64_t bytes) {
-    (void)address;
-    (void)bytes;
+    test_fs16_thaw(address, bytes);
     __atomic_add_fetch(&lab_mem_thaw_calls, 1, __ATOMIC_RELAXED);
 }
 

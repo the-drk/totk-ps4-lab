@@ -25,7 +25,9 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
   native file-read integration and migratable fibers/interruption candidates.
 - [Watched data images and async file reads](docs/NATIVE-VM-CONSUMERS.md#watched-images-and-cache-invalidation)
   with retryable 4 KiB cache invalidations under a task epoch.
-- Real pinned filesystem-host/dispatcher/host-call slices, not a complete linked game runtime.
+- [Pinned filesystem calls on watched guest memory](docs/RUNTIME-FS-HOST.md#watched-guest-file-io).
+  The hosted contract exercises real save-file reads and writes through the
+  dispatcher and host registry using a synthetic profile.
 
 ### Latest verified checkpoints
 
@@ -39,8 +41,8 @@ See [legacy recovery](docs/LEGACY-RECOVERY.md), [the assessment](docs/ASSESSMENT
 
 1. Run the visible asset-free diagnostic on the console; record exit/relaunch and
    retrieve its journal. Console model/firmware and transfer method are still needed.
-2. Integrate direct-pointer guest memory, dirty tracking and scheduler/interruption
-   into actual runtime consumers. Isolated candidates are not production systems.
+2. Extend direct-pointer guest memory and dirty tracking beyond the hosted
+   filesystem calls. Integrate the scheduler and interruption candidates.
 3. Close generated-header/dependency provenance and full executable link gates.
 4. Connect and validate graphics/shader translation, audio and controller input.
 5. Only then attempt private game boot using user-authorized, locally held inputs.

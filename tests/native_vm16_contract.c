@@ -69,9 +69,13 @@ static void model_contract(void) {
             size_t byte_first = first * LAB_VM16_PAGE + next_random() % LAB_VM16_PAGE;
             size_t byte_end = (first + length) * LAB_VM16_PAGE - next_random() % LAB_VM16_PAGE;
             if (byte_end <= byte_first) byte_end = byte_first + 1;
-            int valid = 1;
-            for (size_t i = byte_first / LAB_VM16_PAGE; i <= (byte_end - 1) / LAB_VM16_PAGE; ++i)
+            int valid = 1, readable = 1;
+            for (size_t i = byte_first / LAB_VM16_PAGE; i <= (byte_end - 1) / LAB_VM16_PAGE; ++i) {
                 if (permission[i] != LAB_VM16_RW) valid = 0;
+                if (permission[i] == LAB_VM16_RESERVED || permission[i] == LAB_VM16_NONE) readable = 0;
+            }
+            REQUIRE(lab_vm16_can_read(watched, byte_first, byte_end - byte_first) == readable);
+            REQUIRE(lab_vm16_can_write(watched, byte_first, byte_end - byte_first) == valid);
             REQUIRE(lab_vm16_prepare_write(watched, byte_first, byte_end - byte_first) == valid);
             if (valid) for (size_t i = byte_first / LAB_VM16_PAGE; i <= (byte_end - 1) / LAB_VM16_PAGE; ++i)
                 dirty[i] = 1;

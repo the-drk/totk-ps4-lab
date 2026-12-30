@@ -20,8 +20,8 @@ The `upstream_runtime_fs_host_contract` target compiles and executes three
   `thread_identity_posix.c`.
 - Test-only fixtures (`tests/runtime_fs_host_support.c`, excluded from
   production archives): provides `rt_config()`, `rt_logf()`, `account_uid()`,
-  dummy loader symbols, simple `mem_kernel_alloc`/`free` and `mem_thaw` /
-  `mem_heap_commit` counters, `plat_temp_dir()`, and a minimal synthetic
+  dummy loader symbols, simple `mem_kernel_alloc`/`free`, a `mem_thaw` bridge,
+  a `mem_heap_commit` counter, `plat_temp_dir()`, and a minimal synthetic
   read-only RomFS backend (`romfs_mount`, `romfs_open`, `romfs_read`,
   `romfs_list`, `romfs_unmount`, `fs_init`, etc.) in place of `romfs.c` (which
   remains blocked on generated `romfs_config.h`).
@@ -50,6 +50,52 @@ through `rt_call()`:
   directory listing, unmount, and write refusal with `FS_R_ROMFS_WRITE`).
 - Callee-saved register, `sp`, `pc`, `x[30]`, and `tpidr` preservation on `Cpu`
   across real `fs_host.c` host calls.
+
+## Watched guest file I/O
+
+`src/experimental/native_fs16.c` binds the counted and exact `ReadFile`
+overloads and `WriteFile` to one VM and task epoch. The contract registers
+three additional host slots before sealing. Calls through these slots enter
+the VM lease, validate guest arguments and invoke the original overrides.
+The existing host-buffer cases still use the original slots directly.
+
+- Reads validate the whole destination and the aligned guest count before
+  either can change. The pinned loop calls `mem_thaw` before each positional
+  read. The test routes that hook to `lab_fs16_thaw`, which prepares watched
+  pages for the kernel. A rejected thaw aborts because the hook has no error
+  return. A direct RomFS copy gets conservative preparation up front.
+- The count stays in a local scalar until the override succeeds. If it overlaps
+  the payload, the count wins. EOF and short reads can leave untouched bytes
+  on dirty pages. Zero-length requests need no data pointer.
+- Writes check the source and optional 32-bit flush flag before any file
+  mutation. The flag must be aligned. Readable pages are already committed,
+  so `mem_heap_commit` needs no lazy mapping. Writes to disk leave the VM clean.
+- Invalid spans and signed file offset overflow return `FS_R_INVALID_ARGUMENT`.
+  Keep the binding, file handle and mappings alive through completion. Exclude
+  concurrent close and conflicting buffer accesses. These wrappers acquire
+  their own lease and cannot run inside another lease on the same epoch.
+
+`tests/runtime_fs16_contract.c` uses a six-page image with writable, read-only,
+inaccessible and reserved pages. A coordinator starts draining dirty pages
+between thaw and the first kernel read. It must observe both the returned
+bytes and the count, with four logical invalidations per dirty native page.
+The contract also checks denied spans, EOF, short reads, aliasing, an invalid
+flush pointer with unchanged file contents and a round trip from mixed
+readable permissions. The test binds one VM during these calls. Concurrent
+host-buffer routing, other overloads, real RomFS and guest scheduling remain
+open.
+
+Run the hosted contract from the lab root with a clean pinned reference
+and a Jaguar-capable Linux host.
+
+```bash
+python3 tools/check_host_cpu.py
+cmake -S . -B build/fs16 -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+    -DCMAKE_C_FLAGS="-O2 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+cmake --build build/fs16 --target runtime_fs_host_contract
+ctest --test-dir build/fs16 -R '^upstream_runtime_fs_host_contract$' --repeat until-fail:20 --output-on-failure
+```
 
 ## Intentional policy boundary (`plat_file_set_readonly`)
 
