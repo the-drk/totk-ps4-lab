@@ -33,13 +33,68 @@ bool lab_pad_calibration_set(LabPadCalibration *calibration,
 void lab_pad_motion_connect(LabPadMotionState *state) {
     if (!state) return;
     state->connected = true;
+    state->window = (LabGyroWindow){0};
     clear_rumble(state);
 }
 
 void lab_pad_motion_disconnect(LabPadMotionState *state) {
     if (!state) return;
     state->connected = false;
+    state->window = (LabGyroWindow){0};
     clear_rumble(state);
+}
+
+bool lab_pad_bias_begin(LabPadMotionState *state, uint64_t now_ms) {
+    if (!state || !state->connected) return false;
+    state->window = (LabGyroWindow){.active = true, .start_ms = now_ms};
+    return true;
+}
+
+LabBiasResult lab_pad_bias_feed(LabPadMotionState *state,
+    const LabPadMotionRaw *raw, uint64_t now_ms) {
+    if (!state || !state->connected || !state->window.active)
+        return LAB_BIAS_INACTIVE;
+    LabGyroWindow *w = &state->window;
+    if (now_ms < w->start_ms) return LAB_BIAS_WAITING;
+    if (now_ms - w->start_ms >= 2000) {
+        w->active = false;
+        return LAB_BIAS_TIMEOUT;
+    }
+    if (!raw || (w->count && now_ms <= w->last_ms)) return LAB_BIAS_WAITING;
+
+    if (!raw->accel[0] && !raw->accel[1] && !raw->accel[2]) return LAB_BIAS_WAITING;
+
+    // Synthetic stationary fixture: gravity within 1/8 g of 1 g. An empty
+    // accelerometer report is missing data, even if all gyro axes are zero.
+    int64_t magnitude2 = 0;
+    for (unsigned i = 0; i < 3; ++i) {
+        int64_t a = (int64_t)raw->accel[i] - state->calibration.accel_bias[i];
+        magnitude2 += a * a;
+    }
+    if (!magnitude2) return LAB_BIAS_WAITING;
+    if (magnitude2 < 7168 * 7168 || magnitude2 > 9216 * 9216) {
+        w->active = false;
+        return LAB_BIAS_MOVED;
+    }
+    // Do not combine windows separated by a sensor outage.
+    if (w->count && now_ms - w->last_ms > 50)
+        *w = (LabGyroWindow){.active = true, .start_ms = w->start_ms};
+    w->last_ms = now_ms;
+    for (unsigned i = 0; i < 3; ++i) {
+        int16_t v = raw->gyro[i];
+        if (!w->count || v < w->low[i]) w->low[i] = v;
+        if (!w->count || v > w->high[i]) w->high[i] = v;
+        if (v < -256 || v > 256 || w->high[i] - w->low[i] > 32) {
+            w->active = false;
+            return LAB_BIAS_MOVED;
+        }
+        w->sum[i] += v;
+    }
+    if (++w->count < LAB_PAD_BIAS_SAMPLES) return LAB_BIAS_WAITING;
+    for (unsigned i = 0; i < 3; ++i)
+        state->calibration.gyro_bias[i] = (int16_t)(w->sum[i] / LAB_PAD_BIAS_SAMPLES);
+    w->active = false;
+    return LAB_BIAS_APPLIED;
 }
 
 bool lab_pad_motion_sample(const LabPadMotionState *state,

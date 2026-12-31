@@ -39,6 +39,15 @@ rumble and refuses samples and new vibration commands. Reconnect keeps the
 stored calibration. Invalid calibration inputs and out-of-range rumble values
 are refused without changing state.
 
+The hosted gyro bias estimator accepts 32 fresh stationary reports within
+two seconds. Empty accelerometer reports do not count. Zero angular velocity
+with gravity does count. A gap over 50 ms starts a fresh window within the
+original deadline. Movement, timeout and disconnect preserve the prior bias.
+The fixture accepts 0.875–1.125 g, up to 256 raw gyro counts per axis and
+up to 32 counts of spread. These synthetic limits need device validation.
+See the [optional external motion check](PLATFORM-REUSE.md#optional-external-motion-check)
+for the independent orientation comparison.
+
 The contract reports `PASS pad motion and rumble contract: gyro_dps=2000
 accel_g=4 disconnect_zero=1 rejected=1 rumble_ms=60`. This is a synthetic model.
 It does not read a controller, define a HID adapter or qualify PS4 device

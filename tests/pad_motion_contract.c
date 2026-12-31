@@ -92,6 +92,53 @@ int main(void) {
     CHECK(state.calibration.gyro_bias[0] == -32768
         && state.calibration.accel_bias[0] == 32767);
     puts("PASS pad motion disconnect clear and reconnect calibration");
+    // Empty sensor reports cannot dilute a measured bias. Zero angular
+    // velocity with a gravity reading is valid on all three axes.
+    LabPadMotionRaw empty = {0}, still = {{0, 0, 0}, {0, 0, 8192}};
+    lab_pad_motion_disconnect(&state);
+    CHECK(!lab_pad_bias_begin(&state, 0));
+    lab_pad_motion_connect(&state);
+    CHECK(lab_pad_calibration_set(&state.calibration, gyro_bias, zero_bias));
+    CHECK(lab_pad_bias_begin(&state, 0));
+    for (unsigned i = 0; i < LAB_PAD_BIAS_SAMPLES; ++i) {
+        CHECK(lab_pad_bias_feed(&state, &empty, 4*i) == LAB_BIAS_WAITING);
+        CHECK(state.calibration.gyro_bias[0] == 4096);
+        CHECK(lab_pad_bias_feed(&state, &still, 4*i+1) ==
+            (i+1 == LAB_PAD_BIAS_SAMPLES ? LAB_BIAS_APPLIED : LAB_BIAS_WAITING));
+    }
+    CHECK(state.calibration.gyro_bias[0] == 0);
+    CHECK(lab_pad_bias_feed(&state, &still, 200) == LAB_BIAS_INACTIVE);
+
+    CHECK(lab_pad_bias_begin(&state, 200));
+    CHECK(lab_pad_bias_feed(&state, &still, 200) == LAB_BIAS_WAITING);
+    CHECK(lab_pad_bias_feed(&state, &still, 200) == LAB_BIAS_WAITING);
+    CHECK(lab_pad_bias_feed(&state, &still, 199) == LAB_BIAS_WAITING);
+    CHECK(state.window.count == 1);
+    for (unsigned i = 0; i < LAB_PAD_BIAS_SAMPLES; ++i) {
+        still.gyro[0] = (i % 2) ? -51 : -49;
+        still.gyro[2] = 80;
+        CHECK(lab_pad_bias_feed(&state, &still, 300+4*i) ==
+            (i+1 == LAB_PAD_BIAS_SAMPLES ? LAB_BIAS_APPLIED : LAB_BIAS_WAITING));
+    }
+    CHECK(state.calibration.gyro_bias[0] == -50 && state.calibration.gyro_bias[2] == 80);
+    still.gyro[0] = -50;
+    CHECK(lab_pad_motion_sample(&state, &still, &motion));
+    CHECK(near(motion.gyro_dps[0], 0) && near(motion.gyro_dps[2], 0));
+
+    CHECK(lab_pad_bias_begin(&state, 500));
+    CHECK(lab_pad_bias_feed(&state, &still, 500) == LAB_BIAS_WAITING);
+    still.gyro[2] += 33;
+    CHECK(lab_pad_bias_feed(&state, &still, 504) == LAB_BIAS_MOVED);
+    CHECK(lab_pad_bias_begin(&state, 600));
+    CHECK(lab_pad_bias_feed(&state, &empty, 2600) == LAB_BIAS_TIMEOUT);
+    CHECK(lab_pad_bias_begin(&state, 2700));
+    CHECK(lab_pad_bias_feed(&state, &still, 2700) == LAB_BIAS_WAITING);
+    lab_pad_motion_disconnect(&state);
+    lab_pad_motion_connect(&state);
+    CHECK(lab_pad_bias_feed(&state, &still, 2704) == LAB_BIAS_INACTIVE);
+    CHECK(state.calibration.gyro_bias[0] == -50 && state.calibration.gyro_bias[2] == 80);
+    puts("PASS stationary gyro bias, missing reports, movement, timeout and reconnect");
+
 
     printf("PASS pad motion and rumble contract: gyro_dps=%d accel_g=%d "
         "disconnect_zero=1 rejected=1 rumble_ms=60\n",

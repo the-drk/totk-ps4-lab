@@ -160,3 +160,41 @@ between measurements and pre-recorded pipelines in the later build.
 | M1, M16 | ps4-kit's packaging notes say a Pro gives an app without the Neo attribute its higher CPU clock only in Boost Mode. Neo mode also exposes a GPU that the kit's RADV does not describe. Odyssey ships without it and logs the measured clock. [Machine log](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/platform_ps4.c) | Keep `SFO_ATTRIBUTE=0x2`. Turn on Boost Mode and record the clock with console results. |
 | M3, M4 | It asks the kit to back thread stacks of 32 MiB or more lazily, 256 KiB at first, for 256 MiB guest thread requests. | A candidate for the lab's 64 MiB console stack limit. The hosted `lazy_stack_contract` model rejects a 256 MiB request under the 64 MiB limit, admits a 64 MiB request with 256 KiB committed at first, and commits 64 KiB chunks on stack use. It creates no mappings and does not cover the lab's fiber stacks. Console backing remains untested. |
 | M2 | Its save filesystem writes directly to the folder and its Commit command does nothing. Guest rename is libc `rename()`. | No evidence about directory sync or transactional saves. The lab's rename probe is still needed. |
+
+## Eight-source compatibility recheck
+
+The links pin the reviewed default branches. These are review snapshots.
+The lab still builds against its existing source lock. The license observations
+apply to project-owned files, with third-party terms checked separately before adoption.
+
+| Source | Evidence and next use |
+|---|---|
+| [Odyssey](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/motion.c) and [Mario Kart](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/motion.c) | Best tested M8 candidate. Byte-identical motion.c, motion.h, motion_test.c, host_audio_ps4.c and audio_ps4_test.c across the two MIT projects. The motion module runs independently with libm. The audio sink needs their services, thread API and AudioOut. Its test exercises 240-frame writes against 256-frame device buffers, clock drift and starvation. Count these as one implementation. |
+| [PC runtime](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/runtime/motion_fusion.c) | MIT. Empty readings during sensor startup motivated an independent lab calibration test. The [comparison](https://github.com/valentderah/totk-pc-recomp/compare/a08476d1d70f9b88148bf60b630d14201d849fcb...4d502eaa00c2af38cf192f66558fffe9da01c9df) spans 790 commits. The new platform.h adds an int pointer for completion to plat_mem_written, plus profile locks and process tuning. Audit callers and partial write tracking before upgrading. |
+| [ps4-kit](https://github.com/the-drk/ps4-kit/blob/a59130492a134443ba7ce747e56968127fe11142/gpu/ps4_vk_wsi.h) | MIT kit. Retain the VideoOut adapter boundary. Its queue ordering and flip ownership assumptions require a dedicated M6 trace before expanding queue use. |
+| [Omni-Station](https://github.com/OlusenBg/Omni-Station/blob/040cf0f7bbf925e11582428876df4b39f0251eb4/code/eden/src/video_core/texture_cache/ps4_staging_split.h) | GPL-3.0-or-later file. Use as a test scenario only. M7 can compare bounded uploads split on compressed block rows against one upload under a constrained allocation budget. |
+| [TOTKDroid](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_pipeline_cache_save.py) | MIT project. Useful M7 failure cases after the hosted cache round trip include a short write, failed flush, sync, close or rename. Check preservation of a previously readable cache on each failure. |
+| [Weeping of the Empire](https://github.com/daniel-madrid-07/weeping-of-the-empire/blob/8c61da913b8a0d905f365d7766c970eee37628c1/engine/runtime/hle_hid.cpp) | MIT project. Its XInput and Windows GameInput paths illustrate why just one output backend should own vibration for a device. Those interfaces require a platform replacement. |
+| [PS5 recomp](https://github.com/Cloudiny/totk-ps5-recomp/blob/0a7c426e64c8aa343dfbdc95b368d735ef935dc2/ps5/audio_ps5.c) | MIT project. Useful AudioOut initialization comparison. The single global port and desktop input stubs in input_host_ps5.c leave multi-stream ownership and PS4 pad polling open. |
+
+### Optional external motion check
+
+The unmodified shared motion module passed its upstream still, turns, tilt,
+drift and shake cases on Linux under ASan/UBSan. The lab's separate adapter
+test feeds biased synthetic data through calibration, converts degrees per
+second to turns per second and checks both the angle and orientation matrix
+after positive and negative 90-degree yaw. It assumes already aligned axes
+and a flat gravity vector of (0, 0, -1) g. Hardware axis mapping, timing and
+interaction with the module's longer-term drift correction remain open.
+
+With MOTION_DIR pointing to the reviewed external runtime directory containing
+motion.h and motion.c, run from the lab root. This optional check stays outside
+default CTest and requires no other upstream files.
+
+```sh
+mkdir -p build
+clang -std=c11 -march=btver2 -mno-avx2 -mno-fma -fsanitize=address,undefined \
+  -fno-sanitize-recover=all -Isrc/experimental -I"$MOTION_DIR" \
+  tests/external_motion_check.c src/experimental/pad_motion.c \
+  "$MOTION_DIR/motion.c" -lm -o build/external-motion && build/external-motion
+```
