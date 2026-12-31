@@ -111,11 +111,23 @@ else()
     add_test(NAME hosted_texture_cache_contract COMMAND texture_cache_contract)
     set_tests_properties(hosted_texture_cache_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS texture cache contract: slots=4 rects=2 invalidated=2 evicted=3 dirty_merges=1 uploads=8")
+    add_executable(profile_service_contract tests/profile_service_contract.c
+        src/experimental/profile_service.c)
+    target_include_directories(profile_service_contract PRIVATE src/experimental)
+    add_test(NAME hosted_profile_service_contract COMMAND profile_service_contract)
+    set_tests_properties(hosted_profile_service_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS profile service contract: profiles=4 texts=8 fallbacks=1 commits=1 cancels=1 rejected=[0-9]+")
+    add_executable(av_sync_contract tests/av_sync_contract.c
+        src/experimental/av_sync.c)
+    target_include_directories(av_sync_contract PRIVATE src/experimental)
+    add_test(NAME hosted_av_sync_contract COMMAND av_sync_contract)
+    set_tests_properties(hosted_av_sync_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS av sync contract: frames=4 max_latency=7200 max_drift=100 late=1 drift_violations=2 full=1 rejected=[0-9]+")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
             pipeline_cache_file_contract module_symbols_contract
-            texture_cache_contract)
+            texture_cache_contract profile_service_contract av_sync_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()

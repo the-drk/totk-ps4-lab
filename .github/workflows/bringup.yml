@@ -148,6 +148,10 @@ jobs:
             --output-on-failure --output-junit module-symbols-contract.xml
           ctest --test-dir build/contracts -R '^hosted_texture_cache_contract$' --no-tests=error \
             --output-on-failure --output-junit texture-cache-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_profile_service_contract$' --no-tests=error \
+            --output-on-failure --output-junit profile-service-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_av_sync_contract$' --no-tests=error \
+            --output-on-failure --output-junit av-sync-contract.xml
           ctest --test-dir build/contracts -R '^experimental_native_zstd16_contract$' --no-tests=error \
             --repeat until-fail:10 --output-on-failure --output-junit zstd-contract.xml
           ctest --test-dir build/contracts -R '(upstream_runtime_(dispatch|hostfn)_(mode|native_page)_|upstream_runtime_fs_host_contract)' --repeat until-fail:10 --output-on-failure
@@ -169,6 +173,8 @@ jobs:
             build/contracts/pipeline-cache-artifact-contract.xml
             build/contracts/module-symbols-contract.xml
             build/contracts/texture-cache-contract.xml
+            build/contracts/profile-service-contract.xml
+            build/contracts/av-sync-contract.xml
             build/contracts/media-tools.txt
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14

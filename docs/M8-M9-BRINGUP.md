@@ -53,6 +53,39 @@ accel_g=4 disconnect_zero=1 rejected=1 rumble_ms=60`. This is a synthetic model.
 It does not read a controller, define a HID adapter or qualify PS4 device
 behavior, motion timing or vibration latency.
 
+### User profile and UI text service
+
+`profile_service_contract` checks a hosted model for the M8 user profile and
+UI text service boundary. Profiles use bounded lowercase ASCII ids, valid
+non-control UTF-8 display names and bounded language tags. Creation rejects
+duplicate ids, malformed names and invalid language tags, and stops at four
+profiles. A staged name and language update blocks a second update, commits
+with a generation increment and cancel leaves the profile unchanged.
+
+The text catalog holds at most eight localized entries keyed by a bounded
+ASCII key and language. Text must be valid non-control UTF-8 within 47 bytes,
+so overlong sequences, surrogate encodings and control characters fail.
+Lookup checks the requested language first and reports when it used the
+fallback language. The contract reports
+`PASS profile service contract: profiles=4 texts=8 fallbacks=1 commits=1 cancels=1 rejected=12`.
+This is a synthetic model. It does not read console profiles, select a real
+system language, render UI text or qualify service behavior on PS4.
+
+### Input latency and A/V drift accounting
+
+`av_sync_contract` checks a hosted accounting model for input-to-present
+latency and audio/video drift on a synthetic 48 kHz media clock. It records a
+bounded window of four frames. Present timestamps must increase strictly and
+may not precede the input timestamp. Latency above the supplied budget counts
+as a late input; the absolute audio and video timestamp difference above the
+drift budget counts as a drift violation. A full window fails without changing
+the record.
+
+The contract reports
+`PASS av sync contract: frames=4 max_latency=7200 max_drift=100 late=1 drift_violations=2 full=1 rejected=5`.
+This is a synthetic model. It does not measure console input latency, audio or
+video device queueing, or presentation timing.
+
 ## M9 checkpoint journal
 
 The asset-free writer creates one new file per launch and flushes entry and
