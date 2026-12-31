@@ -4,10 +4,12 @@
 #include "kernel.h"
 #include "native_vm16.h"
 #include "platform.h"
+#include <errno.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "kernel storage line %d: %s\n", __LINE__, #expr); abort(); \
@@ -15,12 +17,13 @@
 #define TIMEOUT_NS UINT64_C(5000000000)
 #define U(pointer) ((uint64_t)(uintptr_t)(pointer))
 
-enum { MOUNT, UNMOUNT, WRITE, OPEN, READ, CLOSE, COMMIT, CALLS };
+enum { MOUNT, UNMOUNT, WRITE, OPEN, SIZE, READ, CLOSE, COMMIT, CALLS };
 static const char *const symbols[CALLS] = {
     "_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE",
     "_ZN2nn2fs7UnmountEPKc",
     "_ZN2nn2fs24CreateAndWriteFileAtOnceEPKcPKvm",
     "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci",
+    "_ZN2nn2fs11GetFileSizeEPlNS0_10FileHandleE",
     "_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm",
     "_ZN2nn2fs9CloseFileENS0_10FileHandleE",
     "_ZN2nn2fs6CommitEPKc",
@@ -28,6 +31,7 @@ static const char *const symbols[CALLS] = {
 enum { PAYLOAD = LAB_VM16_PAGE + 53, STACK_BYTES = 64 * 1024 };
 typedef struct {
     uint64_t uid[2], file, received;
+    int64_t size;
     char mount[8], path[32];
     unsigned char payload[PAYLOAD];
     unsigned char readback[PAYLOAD];
@@ -41,7 +45,38 @@ static char directory[] = "/tmp/lab-kernel-storage-XXXXXX";
 static uint64_t calls[CALLS], peer_entry;
 static atomic_uintptr_t gated_destination;
 static atomic_int read_entered, peer_completed;
-static int keep_profile, restore_profile;
+static int keep_profile, restore_profile, ps4_storage_faults;
+
+#ifdef LAB_KERNEL_PS4_STORAGE
+static atomic_uint wrong_fstat_sizes, wrong_listing_sizes, denied_links;
+
+static int inject_size(int rc, struct stat *info, atomic_uint *counter) {
+    if (!rc && ps4_storage_faults && S_ISREG(info->st_mode)
+            && info->st_size >= 0 && info->st_size <= INT64_MAX - 3) {
+        info->st_size += 3;
+        atomic_fetch_add(counter, 1);
+    }
+    return rc;
+}
+
+int __real_fstat(int fd, struct stat *info);
+int __wrap_fstat(int fd, struct stat *info) {
+    return inject_size(__real_fstat(fd, info), info, &wrong_fstat_sizes);
+}
+
+int __real_fstatat(int dir, const char *path, struct stat *info, int flags);
+int __wrap_fstatat(int dir, const char *path, struct stat *info, int flags) {
+    return inject_size(__real_fstatat(dir, path, info, flags), info, &wrong_listing_sizes);
+}
+
+int __real_link(const char *from, const char *to);
+int __wrap_link(const char *from, const char *to) {
+    if (!ps4_storage_faults) return __real_link(from, to);
+    atomic_fetch_add(&denied_links, 1);
+    errno = ENOSYS;
+    return -1;
+}
+#endif
 
 static uint64_t svc(Cpu *cpu, unsigned id, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3) {
     cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[3] = x3;
@@ -79,6 +114,10 @@ int64_t __wrap_plat_file_pread(PlatFile *file, void *buffer, uint32_t count, uin
 void lab_kernel16_storage_init(const char *base, int restore) {
     keep_profile = base != NULL;
     restore_profile = restore;
+#ifdef LAB_KERNEL_PS4_STORAGE
+    const char *faults = getenv("LAB_KERNEL_PS4_STORAGE");
+    ps4_storage_faults = faults && !strcmp(faults, "1");
+#endif
     if (!base) base = mkdtemp(directory);
     CHECK(base && plat_fs_kind(base) == PLAT_FS_DIR);
     CHECK(snprintf(lab_fs_profile, sizeof(lab_fs_profile), "%s/profile", base) < PLAT_PATH_MAX);
@@ -104,6 +143,22 @@ static void read_file(Cpu *cpu, GuestStorage *guest) {
     CHECK(guest->received == PAYLOAD && !memcmp(guest->readback, guest->payload, PAYLOAD));
 }
 
+static void open_save_file(Cpu *cpu, GuestStorage *guest) {
+    CHECK(!rt_call(cpu, calls[OPEN], 3, U(&guest->file), U(guest->path), (uint64_t)FS_OPEN_READ));
+    CHECK(!rt_call(cpu, calls[SIZE], 2, U(&guest->size), guest->file));
+    CHECK(guest->size == PAYLOAD);
+}
+
+static void commit_save_file(Cpu *cpu, GuestStorage *guest) {
+    CHECK(!rt_call(cpu, calls[WRITE], 3, U(guest->path), U(guest->payload), (uint64_t)PAYLOAD));
+    CHECK(fs_save_busy());
+    CHECK(!rt_call(cpu, calls[COMMIT], 1, U(guest->mount)));
+    fs_save_flush();
+    CHECK(!fs_save_busy());
+    rt_call(cpu, calls[UNMOUNT], 1, U(guest->mount));
+    CHECK(!rt_call(cpu, calls[MOUNT], 2, U(guest->mount), U(guest->uid)));
+}
+
 void lab_kernel16_storage_run(Cpu *cpu) {
     CHECK(svc(cpu, 0x10, 0, 0, 0, 0) == 0);
     GuestStorage *guest = mem_kernel_alloc(sizeof(*guest), LAB_VM16_PAGE);
@@ -116,15 +171,16 @@ void lab_kernel16_storage_run(Cpu *cpu) {
 
     CHECK(!rt_call(cpu, calls[MOUNT], 2, U(guest->mount), U(guest->uid)));
     if (!restore_profile) {
-        CHECK(!rt_call(cpu, calls[WRITE], 3, U(guest->path), U(guest->payload), (uint64_t)PAYLOAD));
-        CHECK(fs_save_busy());
-        CHECK(!rt_call(cpu, calls[COMMIT], 1, U(guest->mount)));
-        fs_save_flush();
-        CHECK(!fs_save_busy());
-        rt_call(cpu, calls[UNMOUNT], 1, U(guest->mount));
-        CHECK(!rt_call(cpu, calls[MOUNT], 2, U(guest->mount), U(guest->uid)));
+        commit_save_file(cpu, guest);
+        if (ps4_storage_faults) {
+            strcpy(guest->path, "save:/added.bin");
+            guest->payload[0] ^= 0xff;
+            commit_save_file(cpu, guest);
+            guest->payload[0] ^= 0xff;
+            strcpy(guest->path, "save:/synthetic.bin");
+        }
     }
-    CHECK(!rt_call(cpu, calls[OPEN], 3, U(&guest->file), U(guest->path), (uint64_t)FS_OPEN_READ));
+    open_save_file(cpu, guest);
 
     cpu->x[4] = 48; // Below the main thread's priority.
     cpu->x[5] = 0;  // The same virtual core.
@@ -142,6 +198,13 @@ void lab_kernel16_storage_run(Cpu *cpu) {
     CHECK(kern_thread_state(thread) == -1);
 
     rt_call(cpu, calls[CLOSE], 1, guest->file);
+    if (ps4_storage_faults) {
+        strcpy(guest->path, "save:/added.bin");
+        guest->payload[0] ^= 0xff;
+        open_save_file(cpu, guest);
+        read_file(cpu, guest);
+        rt_call(cpu, calls[CLOSE], 1, guest->file);
+    }
     rt_call(cpu, calls[UNMOUNT], 1, U(guest->mount));
     CHECK(!fs_save_busy());
     mem_kernel_free(stack, STACK_BYTES);
@@ -152,4 +215,13 @@ void lab_kernel16_storage_run(Cpu *cpu) {
 
 void lab_kernel16_storage_cleanup(void) {
     if (!keep_profile) CHECK(test_fs_cleanup_dir(directory));
+#ifdef LAB_KERNEL_PS4_STORAGE
+    if (ps4_storage_faults) {
+        CHECK(atomic_load(&wrong_fstat_sizes) && atomic_load(&wrong_listing_sizes));
+        CHECK(restore_profile || atomic_load(&denied_links));
+        printf("PASS PS4 storage fault profile fstat=%u fstatat=%u link_enosys=%u\n",
+            atomic_load(&wrong_fstat_sizes), atomic_load(&wrong_listing_sizes),
+            atomic_load(&denied_links));
+    }
+#endif
 }

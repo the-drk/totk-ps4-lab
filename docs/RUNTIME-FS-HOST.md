@@ -176,14 +176,19 @@ tests run the same save flow with it, plus refusal and racing-publisher cases.
 It is weaker than `RENAME_NOREPLACE`. Only `plat_fs_rename`, `plat_fs_mkdir`,
 `plat_fs_link` and `plat_fs_create` take the lock. Anything else that creates a
 destination between the check and the rename can have a file or empty
-directory replaced. Directory rename and directory `fsync` behavior on PS4
-are unmeasured, so this is not enabled for any console build.
+directory replaced. Schema 4 verified ordinary directory rename and
+directory sync on console through the isolated probe. The runtime
+candidate stays opt-in.
 
 ### Decision and console check
 
 On 2026-12-31 the owner accepted this weaker rename for a private PS4 build,
 on condition that the console shows ordinary directory rename and directory
-sync working. The default stays off until that evidence exists.
+sync working. The [schema 4 console record](ANTIGRAVITY-PS4-TEST.md#first-rename-result)
+satisfies those probe checks. It also records hard links returning errno 78
+and incorrect file metadata sizes. The
+[hosted restart fault profile](RUNTIME-DISPATCH.md#integrated-candidate-runtime)
+exercises the copy fallback with those conditions and checks the backup.
 
 `totk_lab_rename_probe` gathers it. Build with `scripts/build-rename-probe.sh`
 after `python3 tools/lab.py fetch pc-recomp`. It works inside
@@ -191,8 +196,8 @@ after `python3 tools/lab.py fetch pc-recomp`. It works inside
 errno to `rename-probe.log`. `summary usable=1` requires directory rename,
 refusal of an existing destination and every directory sync to succeed. Hard
 link support is recorded but not required. The probe has no screen output and
-does not test power loss. `scripts/package-rename-probe.sh` packages it as `RPLB00002`. Its SDK
-build, EBOOT and packaging are unverified.
+does not test power loss. `scripts/package-rename-probe.sh` packages it as
+`RPLB00002`. The schema 4 package was tested on console.
 
 ## Published renames that report failure
 

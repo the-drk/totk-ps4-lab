@@ -11,6 +11,7 @@ REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
             for unit in ("dispatch", "hostfn") for profile in ("mode", "native_page") for mode in range(3)} | {
     *(f"upstream_runtime_kernel16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_kernel16_restart",
+    "upstream_runtime_kernel16_ps4_storage_restart",
     *(f"upstream_runtime_kernel16_{variant}_{case}"
       for variant in ("integrated", "integrated_serialized")
       for case in ("mode_0", "mode_1", "mode_2", "restart", "inherit")),
@@ -63,6 +64,7 @@ def main():
               args.build / "fs_host_unsynced_candidate.c",
               args.build / "fs_host_recovery_candidate.c",
               root / "tools/check_runtime_kernel16_restart.py",
+              root / "src/platform/file_length.h",
               root / "patches/kernel-inherit-range-check.patch",
               args.build / "kernel_inherit_candidate.c",
               root / "tests/fs_rename_serialized_contract.c",

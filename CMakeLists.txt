@@ -1122,7 +1122,14 @@ if(TOTK_PC_SOURCE)
                 set_tests_properties(upstream_runtime_kernel16_${variant}_restart
                     upstream_runtime_kernel16_${variant}_inherit PROPERTIES TIMEOUT 45)
             endforeach()
-            target_compile_definitions(runtime_kernel16_integrated_serialized_candidate PRIVATE LAB_FS_RENAME_SERIALIZED)
+            target_compile_definitions(runtime_kernel16_integrated_serialized_candidate PRIVATE
+                LAB_FS_RENAME_SERIALIZED LAB_FILE_SIZE_SEEK LAB_KERNEL_PS4_STORAGE)
+            target_link_options(runtime_kernel16_integrated_serialized_candidate PRIVATE
+                -Wl,--wrap=fstat -Wl,--wrap=fstatat -Wl,--wrap=link)
+            add_test(NAME upstream_runtime_kernel16_ps4_storage_restart COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_kernel16_restart.py" --ps4-storage
+                --executable $<TARGET_FILE:runtime_kernel16_integrated_serialized_candidate>)
+            set_tests_properties(upstream_runtime_kernel16_ps4_storage_restart PROPERTIES TIMEOUT 60)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)

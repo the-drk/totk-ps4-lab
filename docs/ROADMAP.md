@@ -39,6 +39,11 @@ The checklist above tracks full milestone acceptance. This table records complet
 | M9 | Synthetic B00–B13 journal and checker report the last success and first checkpoint without a successful completion, including abrupt exit and torn tail. [Boot rehearsal](M8-M9-BRINGUP.md#m9-checkpoint-journal) | Private runtime integration, actual checkpoint observations, three cold boots and save/reload |
 | M15 | Three hosted scene tiers at 720p, 648p and 540p, GPU-pressure hysteresis and fixed 1080p UI dimensions. [Pacing plan](PS4-PRO-BRINGUP-PLAN.md#m15--resolution-and-pacing) | Renderer integration, presentation pacing and measured game speed |
 
+The [M5 hosted save restart](RUNTIME-DISPATCH.md#integrated-candidate-runtime)
+now reproduces the console metadata-size and hard-link failures together.
+It verifies copy fallback, the previous-generation backup and both files
+after a fresh launch of the integrated candidate.
+
 ## Historical engineering checklist
 
 The earlier five phases below use the original numbering. Use the tracker
