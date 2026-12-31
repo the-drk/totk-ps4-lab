@@ -110,7 +110,10 @@ to CPU replay, GPU execution or wait time without changing the baseline.
 A separate hosted `lazy_stack_contract` models the reference platform layer's
 lazy thread-stack backing policy against the lab's 64 MiB console stack limit.
 The M8 `pad_motion_contract` covers synthetic controller calibration, scaled
-motion samples and bounded rumble expiry without a device adapter.
+motion samples and bounded rumble expiry without a device adapter. The M7
+`pipeline_cache_file_contract` checks a synthetic cache artifact envelope bound
+to build, driver and GPU identity with header and blob checksums; real RADV
+cache artifacts still need qualification on the target driver and GPU.
 Odyssey's offline RADV cache workflow and real resource storage remain later
 references. Its build guide
 uses one ps4-kit revision to build the patched Mesa driver and another to

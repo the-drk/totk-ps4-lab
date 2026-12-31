@@ -93,9 +93,16 @@ else()
     add_test(NAME hosted_pad_motion_contract COMMAND pad_motion_contract)
     set_tests_properties(hosted_pad_motion_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS pad motion and rumble contract: gyro_dps=2000 accel_g=4 disconnect_zero=1 rejected=1 rumble_ms=60")
+    add_executable(pipeline_cache_file_contract tests/pipeline_cache_file_contract.c
+        src/experimental/pipeline_cache_file.c)
+    target_include_directories(pipeline_cache_file_contract PRIVATE src/experimental)
+    add_test(NAME hosted_pipeline_cache_file_contract COMMAND pipeline_cache_file_contract)
+    set_tests_properties(hosted_pipeline_cache_file_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS pipeline cache artifact contract: header=56 blob=200 stale_build=1 stale_driver=1 stale_gpu=1 bad_magic=1 bad_blob=1 truncated=1")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
-            present_counters_contract lazy_stack_contract pad_motion_contract)
+            present_counters_contract lazy_stack_contract pad_motion_contract
+            pipeline_cache_file_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()

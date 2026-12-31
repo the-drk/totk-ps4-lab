@@ -237,6 +237,23 @@ The probes report `recorder_ring_capacity=2 recorder_ring_backpressure=1
 recorder_ring_fence_reused=4`. This is a hosted model and does not extend the
 PS4 serial recording path or qualify queue submission timing on the console.
 
+## M7 pipeline cache artifact identity
+
+`pipeline_cache_file_contract` checks a hosted envelope for a persisted
+pipeline cache blob. The fixed-size header holds a magic value, format version,
+header size, blob size, build identity, driver identity, GPU identity, a blob
+checksum and a header checksum. Both checksums use FNV-1a over little-endian
+bytes. Decode rejects missing or truncated data, wrong magic or version, a bad
+header size or checksum, empty or oversized blobs, trailing bytes, stale build,
+driver or GPU identities, and a changed blob. Failed decodes clear the returned
+blob and size.
+
+The contract reports `PASS pipeline cache artifact contract: header=56 blob=200
+stale_build=1 stale_driver=1 stale_gpu=1 bad_magic=1 bad_blob=1 truncated=1`.
+This is a synthetic envelope only. It is not a RADV cache format and does not
+read or write driver cache files. The Odyssey cache workflow and real RADV
+artifact qualification on the console remain open.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built
