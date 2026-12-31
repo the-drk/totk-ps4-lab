@@ -77,6 +77,8 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
     add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c)
     set(draw_probe_targets vulkan_draw_probe)
     if(TOTK_LAB_PS4)
+        set_property(SOURCE "${PS4_KIT}/gpu/ps4_vk_wsi.cpp" APPEND PROPERTY
+            COMPILE_OPTIONS "-Wno-missing-field-initializers")
         target_compile_definitions(vulkan_draw_probe PRIVATE LAB_KIT_VULKAN)
         ps4_kit_app(vulkan_draw_probe)
         ps4_kit_link_mesa(vulkan_draw_probe)
