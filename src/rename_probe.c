@@ -7,6 +7,7 @@
 #include "platform.h"
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -50,6 +51,44 @@ static int sync_dir(const char *name, const char *path) {
     return step(name, !error, error);
 }
 
+static const char payload[] = "probe";
+
+static int check_size(const char *name, const char *path) {
+    errno = 0;
+    int64_t size = plat_file_size(path);
+    int error = errno;
+    record("observation=%s bytes=%" PRId64 " errno=%d", name, size, error);
+    return step(name, size == (int64_t)(sizeof(payload) - 1), error);
+}
+
+static int check_source_missing(const char *path) {
+    int kind = plat_fs_kind(path);
+    int error = plat_fs_os_error();
+    record("observation=source_missing kind=%d fs_errno=%d", kind, error);
+    return step("source_missing", kind == PLAT_FS_MISSING && error == ENOENT, error);
+}
+
+static int check_moved_payload(const char *path) {
+    // Read one extra byte to detect a wrong length independently of stat.
+    char bytes[sizeof(payload)];
+    int fd;
+    do { fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK); } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return step("moved_payload", 0, errno);
+    size_t total = 0;
+    int error = 0;
+    while (total < sizeof(bytes)) {
+        ssize_t count = read(fd, bytes + total, sizeof(bytes) - total);
+        if (count < 0 && errno == EINTR) continue;
+        if (count < 0) error = errno;
+        if (count <= 0) break;
+        total += (size_t)count;
+    }
+    if (close(fd) && !error) error = errno;
+    record("observation=moved_payload bytes_read=%zu errno=%d", total, error);
+    return step("moved_payload", !error && total == sizeof(payload) - 1
+                && !memcmp(bytes, payload, sizeof(payload) - 1), error);
+}
+
 static int join(char *out, const char *base, const char *leaf) {
     return snprintf(out, PLAT_PATH_MAX, "%s/%s", base, leaf) < PLAT_PATH_MAX;
 }
@@ -67,11 +106,14 @@ static int probe(const char *root) {
         || !join(moved, b, "data") || !join(alias, run, "alias")) return 0;
 
     int ok = fs_step("make_source_dir", plat_fs_mkdir(a));
-    ok &= step("write_file", plat_file_write(file, "probe", 5), errno);
+    ok &= step("write_file", plat_file_write(file, payload, sizeof(payload) - 1), errno);
     ok &= step("sync_file", plat_file_flush(file), errno);
+    ok &= check_size("source_size_before", file);
     // Non-durable first, so a failed directory sync cannot hide a working rename.
     ok &= fs_step("rename_dir", plat_fs_rename(a, b, 0));
-    ok &= step("moved_contents", plat_file_size(moved) == 5 && plat_fs_kind(a) == PLAT_FS_MISSING, 0);
+    ok &= check_size("moved_size", moved);
+    ok &= check_source_missing(a);
+    ok &= check_moved_payload(moved);
     ok &= fs_step("make_occupied_dir", plat_fs_mkdir(c));
     ok &= step("refuse_existing", plat_fs_rename(b, c, 0) == PLAT_FS_EXISTS
                && plat_fs_kind(b) == PLAT_FS_DIR, plat_fs_os_error());
@@ -102,7 +144,7 @@ int main(int argc, char **argv) {
 #endif
     char path[PLAT_PATH_MAX];
     if (!join(path, root, "rename-probe.log") || !lab_journal_open(&journal, path)) journal_ok = 0;
-    record("begin probe=rename schema=1");
+    record("begin probe=rename schema=2");
     int usable = probe(root);
     record("summary usable=%d", usable);
     if (!lab_journal_close(&journal)) journal_ok = 0;

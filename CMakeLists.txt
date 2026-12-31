@@ -238,14 +238,18 @@ if(TOTK_PC_SOURCE)
     else()
         list(APPEND rename_probe_targets rename_probe_fault_contract)
         add_executable(rename_probe_fault_contract ${rename_probe_sources} tests/rename_probe_fault.c)
-        target_link_options(rename_probe_fault_contract PRIVATE -Wl,--wrap=fsync)
-        foreach(case "totk_lab_rename_probe;rename_probe;0;1" "rename_probe_fault_contract;rename_probe_no_dirsync;1;0")
+        target_link_options(rename_probe_fault_contract PRIVATE -Wl,--wrap=fsync -Wl,--wrap=stat)
+        foreach(case "totk_lab_rename_probe;rename_probe;0;1;none"
+                     "rename_probe_fault_contract;rename_probe_no_dirsync;1;0;dirsync"
+                     "rename_probe_fault_contract;rename_probe_bad_moved_size;1;0;size")
             list(GET case 0 target)
             list(GET case 1 name)
             list(GET case 2 status)
             list(GET case 3 usable)
+            list(GET case 4 fault)
             add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -DPROBE=$<TARGET_FILE:${target}>
                 -DDIR=${CMAKE_CURRENT_BINARY_DIR}/${name}-fixture -DSTATUS=${status} -DUSABLE=${usable}
+                -DFAULT=${fault}
                 -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_rename_probe.cmake)
             set_tests_properties(${name} PROPERTIES TIMEOUT 30)
         endforeach()

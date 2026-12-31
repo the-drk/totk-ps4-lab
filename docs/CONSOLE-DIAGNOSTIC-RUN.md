@@ -29,7 +29,13 @@ and package using existing reviewed kit tools. It never uploads or deploys.
 The package contains the diagnostic and toolchain runtime modules only; it is
 not redistributable game content or a playable port. Keep it local, out of Git.
 
-## Actual hardware acceptance (not yet performed)
+## Console observations and remaining acceptance
+
+The first user-supplied console journal contains a complete basic diagnostic
+run. The single-run checker passed all 11 suites with zero failures and
+`journal_error=false`. The two-run checker still requires a relaunch and
+an appended second complete run. The journal does not capture the final
+screen or shell exit, so record those observations during the next launch.
 
 1. Record console model/firmware and the user's existing install/launch method;
    check `RPLB00001` is not an unrelated installed title. No network scanning.

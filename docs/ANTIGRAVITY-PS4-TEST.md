@@ -115,8 +115,9 @@ measured clock as `machine cpu_mhz=`: about 1600, or about 2130 with Boost Mode.
    and a clean exit. Record memory observations where available. If progress
    stops, capture the last line and stop using the normal test-runner controls.
 4. **Rename and sync.** Run `totk_lab_rename_probe`. Copy
-   `/data/totk-ps4-lab/rename-probe.log`. Require successful `rename_dir`,
-   `refuse_existing`, `sync_parent_dir`, `sync_child_dir` and
+   `/data/totk-ps4-lab/rename-probe.log`. In package 00.02 (schema 2), require
+   successful `source_size_before`, `rename_dir`, `moved_size`,
+   `source_missing`, `moved_payload`, `refuse_existing`, `sync_parent_dir`, `sync_child_dir` and
    `rename_dir_durable` steps and `summary usable=1`. Record the hard-link
    result independently. The probe uses synthetic data and exercises live
    namespace and sync calls. Save recovery needs a separate runtime test.
@@ -148,3 +149,13 @@ python3 tools/check_diagnostic.py --native --before private/native-first.jsonl \
 Save failed journal copies and the launch context before rerunning. Record
 the platform soak and VideoOut runs separately. Game performance targets
 need a playable build.
+
+### First rename result
+
+The console's 00.01 run reported `usable=0` at the combined `moved_contents`
+check. Rename, occupied-destination refusal, directory sync and the return
+rename each reported success. Hard linking reported errno 78 and remains
+optional for this verdict. Rebuild only the rename EBOOT and PKG with a fresh
+output directory, then capture the schema 2 run. It reports the file size
+before and after the move, the source lookup result and a direct comparison
+of the moved payload.
