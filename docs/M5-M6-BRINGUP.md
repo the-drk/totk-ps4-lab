@@ -270,6 +270,28 @@ This is a synthetic envelope only. It is not a RADV cache format and does not
 read or write driver cache files. The Odyssey cache workflow and real RADV
 artifact qualification on the console remain open.
 
+## M7 live texture cache invalidation
+
+`texture_cache_contract` checks a hosted model for a bounded texture cache with
+live invalidation. Four entries are keyed by guest address, width, height and
+format. A new entry starts with a full upload pending. Guest stores mark dirty
+rectangles for the next upload; touching or overlapping rectangles merge into
+their bounding box, and a full-texture store marks a full upload pending. A
+clean resident entry returns no upload rectangles. Stores during GPU use are
+tracked and upload only the changed rectangles after the use ends.
+
+Upload while a GPU copy is in flight fails without clearing dirty state. A
+changed geometry or format invalidates the old entry, but refused while its GPU
+copy is in flight. Eviction picks the oldest idle entry and fails when every
+entry is busy. Out-of-range rectangles, unknown addresses, oversized geometry
+and small upload capacity fail without changing state. Release removes an idle
+entry and refuses an in-flight one.
+
+The contract reports `PASS texture cache contract: slots=4 rects=2 invalidated=2
+evicted=3 dirty_merges=1 uploads=8`. This is a synthetic model. It does not
+integrate with the Vulkan replay path or prove live NVN texture invalidation
+on the console.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built
