@@ -147,13 +147,32 @@ else()
     add_test(NAME hosted_pipeline_cache_store_contract COMMAND pipeline_cache_store_contract)
     set_tests_properties(hosted_pipeline_cache_store_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS pipeline cache store contract: failures=4 rejected=16 published=104")
+    add_executable(nvn_texture_lifetime_contract tests/nvn_texture_lifetime_contract.c
+        src/experimental/nvn_texture_lifetime.c)
+    target_include_directories(nvn_texture_lifetime_contract PRIVATE src/experimental)
+    add_test(NAME hosted_nvn_texture_lifetime_contract COMMAND nvn_texture_lifetime_contract)
+    set_tests_properties(hosted_nvn_texture_lifetime_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS nvn texture lifetime contract: retired=4 destroyed=4 rejected=43")
+    add_executable(gob_deswizzle_contract tests/gob_deswizzle_contract.c
+        src/experimental/gob_deswizzle.c)
+    target_include_directories(gob_deswizzle_contract PRIVATE src/experimental)
+    add_test(NAME hosted_gob_deswizzle_contract COMMAND gob_deswizzle_contract)
+    set_tests_properties(hosted_gob_deswizzle_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS gob deswizzle contract: cases=5 levels=35 strips=161 rejected=16")
+    add_executable(linear_target_contract tests/linear_target_contract.c
+        src/experimental/linear_target.c)
+    target_include_directories(linear_target_contract PRIVATE src/experimental)
+    add_test(NAME hosted_linear_target_contract COMMAND linear_target_contract)
+    set_tests_properties(hosted_linear_target_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS linear target contract: cases=64 render_target_ignored=1 explicit_honored=1 rejected=12")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
             pipeline_cache_file_contract module_symbols_contract
             texture_cache_contract profile_service_contract av_sync_contract
             module_manifest_contract pad_report_contract compressed_target_contract
-            pipeline_cache_store_contract)
+            pipeline_cache_store_contract nvn_texture_lifetime_contract
+            gob_deswizzle_contract linear_target_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()

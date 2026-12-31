@@ -160,6 +160,12 @@ jobs:
             --output-on-failure --output-junit compressed-target-contract.xml
           ctest --test-dir build/contracts -R '^hosted_pipeline_cache_store_contract$' --no-tests=error \
             --output-on-failure --output-junit pipeline-cache-store-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_nvn_texture_lifetime_contract$' --no-tests=error \
+            --output-on-failure --output-junit nvn-texture-lifetime-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_gob_deswizzle_contract$' --no-tests=error \
+            --output-on-failure --output-junit gob-deswizzle-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_linear_target_contract$' --no-tests=error \
+            --output-on-failure --output-junit linear-target-contract.xml
           ctest --test-dir build/contracts -R '^experimental_native_zstd16_contract$' --no-tests=error \
             --repeat until-fail:10 --output-on-failure --output-junit zstd-contract.xml
           ctest --test-dir build/contracts -R '(upstream_runtime_(dispatch|hostfn)_(mode|native_page)_|upstream_runtime_fs_host_contract)' --repeat until-fail:10 --output-on-failure
@@ -187,6 +193,9 @@ jobs:
             build/contracts/pad-report-contract.xml
             build/contracts/compressed-target-contract.xml
             build/contracts/pipeline-cache-store-contract.xml
+            build/contracts/nvn-texture-lifetime-contract.xml
+            build/contracts/gob-deswizzle-contract.xml
+            build/contracts/linear-target-contract.xml
             build/contracts/media-tools.txt
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14

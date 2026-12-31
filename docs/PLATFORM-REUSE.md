@@ -130,6 +130,10 @@ The M7 `pipeline_cache_store_contract` models publish failures for a persisted
 cache artifact, including short write, failed flush, failed sync, skipped sync,
 failed close and failed rename, and verifies that the previous artifact stays
 readable after each failure.
+The M7 `nvn_texture_lifetime_contract`, `gob_deswizzle_contract` and
+`linear_target_contract` cover synthetic shared texture references and deferred
+release, whole-versus-strip GOB deswizzle and linear render-target stride
+handling.
 The M8 `profile_service_contract` checks bounded UTF-8 UI text, locale fallback
 and staged user profile updates. The M8 `av_sync_contract` accounts synthetic
 input latency and audio/video drift against budgets over a bounded window.
@@ -196,10 +200,11 @@ check third-party terms and file-level SPDX headers before adoption.
 
 Recommended next reuse, in order: adapt the upstream MIT save atomic-write,
 recovery and profile-lock checks to the lab's hosted M2/M5 storage contracts;
-use TOTKDroid's NVN lifetime, GOB strip deswizzle and linear render-target
-checks as the next M7 hosted contracts; and evaluate a controlled kit update
-after the current console baseline for the async present hooks and GPU load
-measurement. No external code was copied in this recheck.
+evaluate a controlled kit update after the current console baseline for the
+async present hooks and GPU load measurement. The M7 hosted contracts now
+cover the TOTKDroid NVN lifetime, GOB strip deswizzle and linear render-target
+patterns with original synthetic models. No external code was copied in this
+recheck.
 
 ### Optional external motion check
 

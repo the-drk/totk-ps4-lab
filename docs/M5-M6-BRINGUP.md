@@ -384,6 +384,59 @@ output capacity fails without changing the dirty set. The contract reports
 This is a synthetic block and tile model. It is not the NVN layout, a BC1
 encoder, a renderer integration or evidence of console compressed-target writes.
 
+## M7 NVN texture lifetime model
+
+`nvn_texture_lifetime_contract` checks a hosted model for shared NVN texture
+lifetime based on the TOTKDroid test pattern. Guest objects with the same
+texture description share one host texture. Each owner and each descriptor slot
+holds its own reference. Re-registering the same texture in a descriptor slot
+does not add a reference. A shallow guest copy adds no reference, and finalizing
+that copy after the texture is already finalized only clears the copy.
+
+A virtual pool can alias a range of a mapped physical pool only when the byte
+count matches its declared size and fits in the physical pool. A rejected map
+keeps the old alias. Reinitializing an object with the same description keeps
+its texture; a changed description acquires a new texture before releasing the
+old owner. When the reference count reaches zero, the texture waits for two
+frames before destruction. A full texture table rejects a new description until
+the deferred release frees a slot.
+
+The contract reports `PASS nvn texture lifetime contract: retired=4
+destroyed=4 rejected=43`. This is a synthetic lifetime model. It is not the NVN
+object layout, a real texture owner, a renderer integration or a console driver
+path.
+
+## M7 GOB strip deswizzle
+
+`gob_deswizzle_contract` checks a hosted model for block-linear GOB strip
+deswizzling based on the TOTKDroid test pattern. Blocks are arranged in
+64-byte-wide, 8-block-high GOB tiles. A strip is a vertical group of
+`8 << block_height_log2` block rows. The layout builds a bounded mip chain with
+aligned levels. The contract converts each level in one call and again as
+aligned strips, then compares the linear bytes and checks the trailing guard
+bytes. It also checks strip-size bounds against the next level and rejects bad
+dimensions, block sizes, mip counts and block-height values.
+
+The contract reports `PASS gob deswizzle contract: cases=5 levels=35 strips=161
+rejected=16`. This is a synthetic GOB layout and copy check. It is not the NVN
+layout, a texture loader, a renderer integration or a console GPU path.
+
+## M7 linear render-target upload
+
+`linear_target_contract` checks a hosted model for linear texture row strides
+based on the TOTKDroid test pattern. A linear render target ignores the
+builder's stride value and uses the device row alignment. An ordinary linear
+texture honors an explicit builder stride; without one it uses the aligned
+pitch. The model copies padded source rows into packed destination rows and
+checks the samples and untouched padding. It covers 64 combinations of row
+bytes, alignments and explicit-stride modes, plus invalid arguments, short
+source buffers and overflow.
+
+The contract reports `PASS linear target contract: cases=64
+render_target_ignored=1 explicit_honored=1 rejected=12`. This is a synthetic
+copy model. It does not perform a Vulkan upload or prove NVN upload behavior on
+the console.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built
