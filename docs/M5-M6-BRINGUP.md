@@ -70,7 +70,12 @@ time, render timestamps and fence wait time per sample.
 `vulkan_present_probe` creates a 1920×1080 FIFO swapchain with three frames
 in flight. Each frame clears the acquired image to a cycling color, writes
 start and end timestamps around the render pass, submits, and presents with
-the standard acquire and rendered semaphores. It reports the selected format,
+the standard acquire and rendered semaphores. The first six frames also copy
+one pixel from the swapchain image into a per-frame mapped buffer and compare
+it with the expected clear color. The surface must use an R8G8B8A8 or
+B8G8R8A8 UNORM format with transfer-source swapchain usage. The probe reports
+`color_checks` and `color_mismatches` and fails on a mismatch or missing
+check. It also reports the selected format,
 image count, mean and maximum recording, submission, present, acquire, fence
 wait and GPU times, plus frame-interval p50/p95/p99 and count of gaps over
 25 ms. Every 10 seconds it prints a window summary with heap use in MiB. The
@@ -82,8 +87,9 @@ The PS4 target uses `ps4_kit_app`, `ps4_kit_link_mesa` and the kit's
 `VK_EXT_headless_surface` and `VK_KHR_swapchain` through the standard loader.
 On the kit path the probe also logs `flip_info()`, `present_stats()`,
 `vblank_rate()` and kit heap use. Hosted runs on Mesa lavapipe 25.2.8 with
-the synchronization validation layer pass with no validation errors. The
-probe waits at `TOP_OF_PIPE` because the render pass layout transition starts
+the synchronization validation layer pass with six color checks, no
+mismatches and no validation errors. The probe waits at `TOP_OF_PIPE` because
+the render pass layout transition starts
 before color attachment output. Console linking needs the external toolchain
 and Mesa libraries, and a 30-minute hardware presentation run remains open.
 
@@ -104,8 +110,8 @@ Real NVN commands, parallel replay and PS4 frame timing remain open.
 
 ```bash
 cmake -S . -B build/vulkan -G Ninja -DTOTK_LAB_HOST_VULKAN=ON
-cmake --build build/vulkan --target vulkan_draw_probe vulkan_draw_kit_contract
-ctest --test-dir build/vulkan -R '^hosted_vulkan_draw_(probe|kit_contract)$' -V
+cmake --build build/vulkan --target vulkan_draw_probe vulkan_draw_kit_contract vulkan_present_probe
+ctest --test-dir build/vulkan -R '^hosted_vulkan_(draw_(probe|kit_contract)|present_probe)$' -V
 ```
 
 The hosted build needs Vulkan headers and a loader, `glslangValidator` and
