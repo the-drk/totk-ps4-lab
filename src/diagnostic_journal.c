@@ -7,10 +7,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 static int fail(LabJournal *journal) { journal->failed = 1; return 0; }
-int lab_journal_open(LabJournal *journal, const char *path) {
+static int open_journal(LabJournal *journal, const char *path, int extra_flags) {
     if (journal->fd >= 0 || journal->failed || !path || !*path) return fail(journal);
     int fd;
-    do { fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0600); }
+    do { fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | extra_flags, 0600); }
     while (fd < 0 && errno == EINTR);
     if (fd < 0) return fail(journal);
     struct stat info;
@@ -23,6 +23,12 @@ int lab_journal_open(LabJournal *journal, const char *path) {
     journal->fd = fd;
     journal->bytes = (size_t)info.st_size;
     return 1;
+}
+int lab_journal_open(LabJournal *journal, const char *path) {
+    return open_journal(journal, path, 0);
+}
+int lab_journal_open_new(LabJournal *journal, const char *path) {
+    return open_journal(journal, path, O_EXCL);
 }
 int lab_journal_append(LabJournal *journal, const char *line) {
     if (journal->failed || journal->fd < 0 || !line) return fail(journal);

@@ -5,6 +5,7 @@ set(TOTK_PC_SOURCE "" CACHE PATH "Pinned PC reference for asset-free contract ch
 
 option(TOTK_LAB_PS4 "Build the asset-free PS4 platform probe" OFF)
 option(TOTK_LAB_HOST_ZSTD "Build the hosted Zstandard resource contract" OFF)
+option(TOTK_LAB_HOST_MEDIA_CODECS "Exercise generated Opus/VP9 fixtures through FFmpeg" OFF)
 option(TOTK_LAB_HOST_VULKAN "Build the offscreen Vulkan draw probe" OFF)
 option(TOTK_LAB_PS4_VULKAN "Build the offscreen draw probe with ps4-kit RADV" OFF)
 set(LAB_VMA_HEADER_DIR "" CACHE PATH "VMA 3.4.0 header directory for the hosted pinned NVN texture probe")
@@ -52,6 +53,29 @@ else()
     endforeach()
     add_test(NAME diagnostic_journal_contract COMMAND diagnostic_journal_contract)
     set_tests_properties(diagnostic_journal_contract PROPERTIES TIMEOUT 30)
+
+    add_executable(media_session_contract tests/media_session_contract.c src/experimental/media_session.c)
+    add_executable(boot_checkpoint_contract tests/boot_checkpoint_contract.c
+        src/experimental/boot_checkpoint.c src/diagnostic_journal.c)
+    foreach(target media_session_contract boot_checkpoint_contract)
+        target_include_directories(${target} PRIVATE src)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+    endforeach()
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME hosted_media_session_contract COMMAND media_session_contract)
+    add_test(NAME hosted_boot_checkpoint_contract COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_boot_checkpoint_contract.py"
+        "$<TARGET_FILE:boot_checkpoint_contract>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_boot_checkpoints.py")
+    set_tests_properties(hosted_media_session_contract hosted_boot_checkpoint_contract PROPERTIES TIMEOUT 15)
+    if(TOTK_LAB_HOST_MEDIA_CODECS)
+        find_program(LAB_FFMPEG ffmpeg REQUIRED)
+        find_program(LAB_FFPROBE ffprobe REQUIRED)
+        add_test(NAME hosted_media_codec_contract COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_media_codec_contract.py"
+            "${LAB_FFMPEG}" "${LAB_FFPROBE}" "$<TARGET_FILE:media_session_contract>")
+        set_tests_properties(hosted_media_codec_contract PROPERTIES TIMEOUT 25)
+    endif()
 endif()
 
 if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_LAB_PS4))

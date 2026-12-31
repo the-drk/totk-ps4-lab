@@ -117,8 +117,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch exact read-only PC reference
         run: python3 tools/lab.py fetch pc-recomp
-      - name: Install hosted resource decoder dependency
-        run: sudo apt-get update && sudo apt-get install -y libzstd-dev
+      - name: Install hosted resource and media tools
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev ffmpeg
       - name: Compile and test Jaguar platform subset with sanitizers
         run: |
           python3 tools/check_host_cpu.py
@@ -126,14 +126,18 @@ jobs:
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DTOTK_LAB_HOST_ZSTD=ON \
+            -DTOTK_LAB_HOST_MEDIA_CODECS=ON \
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           zstd_headers=$(sed -n 's/^LAB_ZSTD_INCLUDE_DIR:PATH=//p' build/contracts/CMakeCache.txt)
           zstd_library=$(sed -n 's/^LAB_ZSTD_LIBRARY:FILEPATH=//p' build/contracts/CMakeCache.txt)
           test -n "$zstd_headers" && test -n "$zstd_library"
           sha256sum "$zstd_headers/zstd.h" "$zstd_library" > build/contracts/zstd-inputs.sha256
+          { ffmpeg -version && ffprobe -version; } > build/contracts/media-tools.txt
           cmake --build build/contracts --parallel 2
           ctest --test-dir build/contracts --output-on-failure
+          ctest --test-dir build/contracts -R '^hosted_(media_(session|codec)|boot_checkpoint)_contract$' \
+            --no-tests=error --output-on-failure --output-junit media-boot-contracts.xml
           ctest --test-dir build/contracts -R '^experimental_native_zstd16_contract$' --no-tests=error \
             --repeat until-fail:10 --output-on-failure --output-junit zstd-contract.xml
           ctest --test-dir build/contracts -R '(upstream_runtime_(dispatch|hostfn)_(mode|native_page)_|upstream_runtime_fs_host_contract)' --repeat until-fail:10 --output-on-failure
@@ -149,6 +153,8 @@ jobs:
             build/platform-audit.json
             build/contracts/zstd-inputs.sha256
             build/contracts/zstd-contract.xml
+            build/contracts/media-boot-contracts.xml
+            build/contracts/media-tools.txt
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14
   graphics:
