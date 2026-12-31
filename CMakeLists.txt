@@ -57,6 +57,13 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             DEPENDS "${shader}" VERBATIM)
         list(APPEND draw_probe_shaders "${header}")
     endforeach()
+    set(tex_shader "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/draw_probe_tex.comp")
+    set(tex_header "${CMAKE_CURRENT_BINARY_DIR}/draw_probe_tex.h")
+    add_custom_command(OUTPUT "${tex_header}"
+        COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1
+            --vn lab_probe_tex -o "${tex_header}" "${tex_shader}"
+        DEPENDS "${tex_shader}" VERBATIM)
+    list(APPEND draw_probe_shaders "${tex_header}")
     add_custom_target(draw_probe_shaders DEPENDS ${draw_probe_shaders})
     add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c)
     set(draw_probe_targets vulkan_draw_probe)

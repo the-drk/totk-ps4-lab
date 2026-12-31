@@ -4,6 +4,7 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
 #define LAB_VK_INSTANCE(X) \
     X(vkCreateDevice) \
     X(vkDestroyInstance) \
+    X(vkEnumerateDeviceExtensionProperties) \
     X(vkEnumeratePhysicalDevices) \
     X(vkGetDeviceProcAddr) \
     X(vkGetPhysicalDeviceFormatProperties) \
@@ -21,6 +22,7 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
     X(vkCmdBeginRenderPass) \
     X(vkCmdBindPipeline) \
     X(vkCmdBindDescriptorSets) \
+    X(vkCmdCopyBufferToImage) \
     X(vkCmdCopyImageToBuffer) \
     X(vkCmdDraw) \
     X(vkCmdDispatch) \
@@ -43,6 +45,7 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
     X(vkCreatePipelineLayout) \
     X(vkCreateQueryPool) \
     X(vkCreateRenderPass) \
+    X(vkCreateSampler) \
     X(vkCreateSemaphore) \
     X(vkCreateShaderModule) \
     X(vkDestroyBuffer) \
@@ -58,6 +61,7 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
     X(vkDestroyPipelineLayout) \
     X(vkDestroyQueryPool) \
     X(vkDestroyRenderPass) \
+    X(vkDestroySampler) \
     X(vkDestroySemaphore) \
     X(vkDestroyShaderModule) \
     X(vkEndCommandBuffer) \

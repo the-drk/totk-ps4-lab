@@ -1,0 +1,10 @@
+#version 450
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D source_texture;
+layout(std430, set = 0, binding = 1) writeonly buffer Result { uint values[]; } output_buffer;
+void main() {
+    ivec2 coord = ivec2(gl_GlobalInvocationID.xy);
+    uvec4 px = uvec4(round(texelFetch(source_texture, coord, 0) * 255.0));
+    uint packed = px.r | (px.g << 8u) | (px.b << 16u) | (px.a << 24u);
+    output_buffer.values[gl_GlobalInvocationID.y * 64u + gl_GlobalInvocationID.x] = packed;
+}

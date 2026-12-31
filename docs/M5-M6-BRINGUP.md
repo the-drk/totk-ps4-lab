@@ -41,9 +41,15 @@ storage-buffer descriptor and checks every word after a shader-to-host
 barrier.
 
 The executable reports the selected device, timestamp support and
-descriptor and push-constant limits. It runs 100, 500, 1,000 and 2,500 draws
-three times each and reports CPU recording time, queue submission time,
-render timestamps and fence wait time per sample.
+descriptor and push-constant limits, plus whether
+`VK_EXT_external_memory_host` is exposed. It also uploads a 64×64 RGBA8
+pattern through a host-visible staging buffer into an optimal-tiling texture,
+transitions `UNDEFINED → TRANSFER_DST_OPTIMAL → SHADER_READ_ONLY_OPTIMAL`,
+retires and zeroes the staging buffer after the upload fence signals, samples
+every texel via a combined image sampler in a compute shader, and verifies the
+packed readback byte-for-byte against an oracle. It runs 100, 500, 1,000 and
+2,500 draws three times each and reports CPU recording time, queue submission
+time, render timestamps and fence wait time per sample.
 
 ## M7 mid-pass uniform snapshots
 
