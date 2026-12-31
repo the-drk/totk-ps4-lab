@@ -191,7 +191,8 @@ after `python3 tools/lab.py fetch pc-recomp`. It works inside
 errno to `rename-probe.log`. `summary usable=1` requires directory rename,
 refusal of an existing destination and every directory sync to succeed. Hard
 link support is recorded but not required. The probe has no screen output and
-does not test power loss. Its SDK build, EBOOT and packaging are unverified.
+does not test power loss. `scripts/package-rename-probe.sh` packages it as `RPLB00002`. Its SDK
+build, EBOOT and packaging are unverified.
 
 ## Published renames that report failure
 
