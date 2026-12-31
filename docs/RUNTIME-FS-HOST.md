@@ -189,6 +189,9 @@ satisfies those probe checks. It also records hard links returning errno 78
 and incorrect file metadata sizes. The
 [hosted restart fault profile](RUNTIME-DISPATCH.md#integrated-candidate-runtime)
 exercises the copy fallback with those conditions and checks the backup.
+It also checks recovery from exits immediately before and after the ready
+rename with both console faults active, then verifies that a second
+restart preserves the same contents.
 
 `totk_lab_rename_probe` gathers it. Build with `scripts/build-rename-probe.sh`
 after `python3 tools/lab.py fetch pc-recomp`. It works inside

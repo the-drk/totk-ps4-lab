@@ -226,6 +226,21 @@ checks that the previous generation remains in backup and the transaction
 directory is empty. This is a hosted replay of the observed console
 behavior. Save recovery still needs a console runtime test.
 
+Two more cases terminate the hosted process during its second commit,
+while both filesystem faults are active. The driver inspects the staged
+bytes on disk before recovery and starts two independent readers under
+dispatch modes 2 and 1.
+
+| Interruption | State at exit | Expected after each restart |
+| --- | --- | --- |
+| Before the publication rename | Old save committed. Both files exist in `save-tx/new`. | Old save only. The added file is absent and no backup is created. |
+| After the publication rename | Old save committed. Both files exist in `save-tx/ready-*`. | Both new-generation files are readable. The original generation is preserved byte-for-byte in backup. |
+
+Each restart must empty the transaction directory. The post-rename
+interruption follows a successful directory sync. These process-exit cases
+exercise recovery with persisted host filesystem state. Console power-loss
+durability is a separate gate.
+
 ## Hosted lazy thread-stack backing model
 
 The PS4 reference platform layer asks the kit to back thread stacks of 32 MiB
@@ -247,7 +262,7 @@ backing or fault behavior.
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.
-Each lane repeats 49 contracts ten times, then runs the million-call
+Each lane repeats 51 contracts ten times, then runs the million-call
 chain with a 256 KiB native stack. A separate TSan lane tests dispatcher readers
 without intentional fork/fault probes; static analysis checks the adapter.
 Pinned source bytes remain unchanged. One source-specific warning exception

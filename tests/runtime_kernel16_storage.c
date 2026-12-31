@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #define CHECK(expr) do { if (!(expr)) { \
     fprintf(stderr, "kernel storage line %d: %s\n", __LINE__, #expr); abort(); \
@@ -45,10 +46,13 @@ static char directory[] = "/tmp/lab-kernel-storage-XXXXXX";
 static uint64_t calls[CALLS], peer_entry;
 static atomic_uintptr_t gated_destination;
 static atomic_int read_entered, peer_completed;
-static int keep_profile, restore_profile, ps4_storage_faults;
+static int keep_profile, restore_profile, ps4_storage_faults, expect_first_save;
 
 #ifdef LAB_KERNEL_PS4_STORAGE
 static atomic_uint wrong_fstat_sizes, wrong_listing_sizes, denied_links;
+enum { RUN_COMMIT, EXIT_BEFORE_READY, EXIT_AFTER_READY };
+static int interruption;
+static atomic_int armed_interruption;
 
 static int inject_size(int rc, struct stat *info, atomic_uint *counter) {
     if (!rc && ps4_storage_faults && S_ISREG(info->st_mode)
@@ -75,6 +79,31 @@ int __wrap_link(const char *from, const char *to) {
     atomic_fetch_add(&denied_links, 1);
     errno = ENOSYS;
     return -1;
+}
+
+static _Noreturn void stop_at_publication(int stage) {
+    static const char before[] = "PASS interrupted before ready publication\n";
+    static const char after[] = "PASS interrupted after ready publication\n";
+    CHECK(atomic_load(&denied_links));
+    if (stage == EXIT_BEFORE_READY) {
+        (void)write(STDOUT_FILENO, before, sizeof(before) - 1);
+        _exit(81);
+    }
+    (void)write(STDOUT_FILENO, after, sizeof(after) - 1);
+    _exit(82);
+}
+
+int __real_plat_fs_rename(const char *from, const char *to, int durable);
+int __wrap_plat_fs_rename(const char *from, const char *to, int durable) {
+    int stage = atomic_load(&armed_interruption);
+    size_t prefix = strlen(lab_fs_profile);
+    if (!stage || !durable || strncmp(from, lab_fs_profile, prefix)
+            || strcmp(from + prefix, "/save-tx/new") || strncmp(to, lab_fs_profile, prefix)
+            || strncmp(to + prefix, "/save-tx/ready-", sizeof("/save-tx/ready-") - 1))
+        return __real_plat_fs_rename(from, to, durable);
+    if (stage == EXIT_BEFORE_READY) stop_at_publication(stage);
+    CHECK(__real_plat_fs_rename(from, to, durable) == PLAT_FS_OK);
+    stop_at_publication(stage);
 }
 #endif
 
@@ -117,6 +146,13 @@ void lab_kernel16_storage_init(const char *base, int restore) {
 #ifdef LAB_KERNEL_PS4_STORAGE
     const char *faults = getenv("LAB_KERNEL_PS4_STORAGE");
     ps4_storage_faults = faults && !strcmp(faults, "1");
+    const char *stop = getenv("LAB_KERNEL_PS4_INTERRUPT");
+    if (stop && !strcmp(stop, "before-ready")) interruption = EXIT_BEFORE_READY;
+    if (stop && !strcmp(stop, "after-ready")) interruption = EXIT_AFTER_READY;
+    const char *first = getenv("LAB_KERNEL_PS4_EXPECT_FIRST");
+    expect_first_save = first && !strcmp(first, "1");
+    CHECK(!interruption || (ps4_storage_faults && keep_profile && !restore_profile));
+    CHECK(!expect_first_save || (ps4_storage_faults && restore_profile));
 #endif
     if (!base) base = mkdtemp(directory);
     CHECK(base && plat_fs_kind(base) == PLAT_FS_DIR);
@@ -175,7 +211,13 @@ void lab_kernel16_storage_run(Cpu *cpu) {
         if (ps4_storage_faults) {
             strcpy(guest->path, "save:/added.bin");
             guest->payload[0] ^= 0xff;
+#ifdef LAB_KERNEL_PS4_STORAGE
+            atomic_store(&armed_interruption, interruption);
+#endif
             commit_save_file(cpu, guest);
+#ifdef LAB_KERNEL_PS4_STORAGE
+            CHECK(!interruption);
+#endif
             guest->payload[0] ^= 0xff;
             strcpy(guest->path, "save:/synthetic.bin");
         }
@@ -200,10 +242,15 @@ void lab_kernel16_storage_run(Cpu *cpu) {
     rt_call(cpu, calls[CLOSE], 1, guest->file);
     if (ps4_storage_faults) {
         strcpy(guest->path, "save:/added.bin");
-        guest->payload[0] ^= 0xff;
-        open_save_file(cpu, guest);
-        read_file(cpu, guest);
-        rt_call(cpu, calls[CLOSE], 1, guest->file);
+        if (expect_first_save) {
+            CHECK(rt_call(cpu, calls[OPEN], 3, U(&guest->file), U(guest->path),
+                (uint64_t)FS_OPEN_READ) == FS_R_PATH_NOT_FOUND);
+        } else {
+            guest->payload[0] ^= 0xff;
+            open_save_file(cpu, guest);
+            read_file(cpu, guest);
+            rt_call(cpu, calls[CLOSE], 1, guest->file);
+        }
     }
     rt_call(cpu, calls[UNMOUNT], 1, U(guest->mount));
     CHECK(!fs_save_busy());

@@ -12,6 +12,8 @@ REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
     *(f"upstream_runtime_kernel16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_kernel16_restart",
     "upstream_runtime_kernel16_ps4_storage_restart",
+    "upstream_runtime_kernel16_ps4_storage_before_ready",
+    "upstream_runtime_kernel16_ps4_storage_after_ready",
     *(f"upstream_runtime_kernel16_{variant}_{case}"
       for variant in ("integrated", "integrated_serialized")
       for case in ("mode_0", "mode_1", "mode_2", "restart", "inherit")),
