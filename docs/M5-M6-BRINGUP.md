@@ -38,6 +38,21 @@ descriptor and push-constant limits. It runs 100, 500, 1,000 and 2,500 draws
 three times each and reports CPU recording time, queue submission time,
 render timestamps and fence wait time per sample.
 
+## M7 mid-pass uniform snapshots
+
+The 1,000- and 2,500-draw workloads now include paired frames with 38
+uniform rewrites within a single pass. Each rewrite writes an aligned slot
+and binds its dynamic uniform offset. A slot stays immutable until the
+frame fence retires. The color oracle checks which snapshot each draw used,
+including after later updates have been recorded. A flush before submission
+supports non-coherent host-visible memory. Both the normal Vulkan loader
+and the kit-style ordered submission exercise this path.
+
+The 38 rewrites model the frequency reported by the
+[legacy PS4 port](https://github.com/iHaiDeeZ/TOTK-PS4/blob/v00.72/README.md).
+The hosted probe covers the snapshot lifetime and ordered consumption.
+Real NVN commands, parallel replay and PS4 frame timing remain open.
+
 ```bash
 cmake -S . -B build/vulkan -G Ninja -DTOTK_LAB_HOST_VULKAN=ON
 cmake --build build/vulkan --target vulkan_draw_probe vulkan_draw_kit_contract

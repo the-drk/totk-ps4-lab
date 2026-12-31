@@ -62,6 +62,7 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
     X(vkDestroyShaderModule) \
     X(vkEndCommandBuffer) \
     X(vkFreeMemory) \
+    X(vkFlushMappedMemoryRanges) \
     X(vkGetBufferMemoryRequirements) \
     X(vkGetDeviceQueue) \
     X(vkGetImageMemoryRequirements) \

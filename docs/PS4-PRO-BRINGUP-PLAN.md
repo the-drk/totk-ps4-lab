@@ -205,6 +205,9 @@ Prefer two refresh periods at 60 Hz in normal scenes and allow three in
 preclassified heavy scenes. Preserve real-time physics, animation and audio.
 Disable frame generation and exclude repeated images from frame counts.
 
+The hosted controller steps one tier at a time after eight consecutive
+GPU-bound frames above the 30 FPS budget. Recovery requires 45 consecutive
+frames at or below 28 ms. A slow CPU-bound frame resets the recovery streak.
 The hosted `frame_policy_contract` exercises the resolution controller's
 hysteresis and UI invariant. It does not authorize enabling the controller in
 the renderer until GPU timestamps and presentation behavior are measured on

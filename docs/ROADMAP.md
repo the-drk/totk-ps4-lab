@@ -22,32 +22,20 @@
 - [ ] M17 Stability and campaign qualification (M16).
 - [ ] M18 Reproducible private build and rollback (M17).
 
-## Hosted progress toward M2–M6
+## Verified checkpoints and remaining gates
 
-The [service census](PLATFORM-SERVICE-COMPLETION.md#m2-service-inventory-for-the-ps4-pro-plan)
-tracks 72 adapter gaps, with 46 observed across compiled runtime objects.
-The [kernel contract](RUNTIME-DISPATCH.md#hosted-kernel) runs the pinned
-scheduler with synthetic guest memory. Hardware gates remain open. The next
-integration needs a real layout provider, console memory measurements and
-validated platform services before attempting a private runtime link.
+The checklist above tracks full milestone acceptance. This table records completed work within milestones.
 
-The pinned filesystem runtime now passes fresh-process recovery checks at five
-save commit boundaries, including two-file consistency and backup preservation.
-See [save recovery across process exits](RUNTIME-FS-HOST.md#save-recovery-across-process-exits).
-
-The M5 resource contract loads bounded Zstandard frames from memory or file
-slices into read-only 16 KiB images using synthetic payloads. Private resource
-indexing and the console decoder build remain open.
-See [bounded compressed resource loading](NATIVE-VM-CONSUMERS.md#bounded-compressed-resource-loading).
-
-M5 also validates ELF64 RELR relocation when building native data images.
-M6 runs the four draw workloads offscreen with Vulkan validation and checks
-each rendered pixel. See [loader and graphics evidence](M5-M6-BRINGUP.md).
-
-The hosted frame-policy contract now covers the M15 control logic. It starts at
-1280×720, drops to 960×540 after sustained GPU-bound pressure, recovers only
-after a longer healthy interval, and preserves a 1920×1080 UI surface. It is a
-deterministic policy test, not a console frame-rate result.
+| Milestone | Verified checkpoint | Remaining gate |
+| --- | --- | --- |
+| M1 | Asset-free diagnostics, journal checks, and prior diagnostic EBOOT validation. [Run order](CONSOLE-DIAGNOSTIC-RUN.md) | Basic and native diagnostics on PS4 Pro |
+| M2 | Platform API census and synthetic save-rename failure coverage. [Service inventory](PLATFORM-SERVICE-COMPLETION.md) | Remaining adapters, console dependency provenance and save durability |
+| M3 | 16 KiB reservations, permissions, watched I/O, dirty tracking and quiescent invalidation. [Memory contracts](NATIVE-VM16.md) | Production layout integration and console backing and fault behavior |
+| M4 | Pinned kernel cooperative scheduling, thread and handle lifetime, fiber exit and IPC. [Kernel contract](RUNTIME-DISPATCH.md#hosted-kernel) | Production scheduler integration and native interruption validation |
+| M5 | ELF64 RELR, bounded file-backed Zstandard resources, IPC and fresh-process save recovery. [Loader and storage evidence](M5-M6-BRINGUP.md) | Private 1.4.3 layout and resource index, full runtime link and console self-test |
+| M6 | Hosted 100, 500, 1,000 and 2,500 draw workloads, depth, blending, compute and ordered submission, with a ps4-kit EBOOT build target. [Graphics evidence](M5-M6-BRINGUP.md#m6-vulkan-draw-and-readback) | PS4 cross-build, host-memory imports, VideoOut integration and sustained presentation |
+| M7 | Hosted uniform snapshot readback with 38 rewrites within one render pass. [Uniform snapshot contract](M5-M6-BRINGUP.md#m7-mid-pass-uniform-snapshots) | Real NVN producer integration, texture and descriptor handling, and parallel replay retirement |
+| M15 | Three hosted scene tiers at 720p, 648p and 540p, GPU-pressure hysteresis and fixed 1080p UI dimensions. [Pacing plan](PS4-PRO-BRINGUP-PLAN.md#m15--resolution-and-pacing) | Renderer integration, presentation pacing and measured game speed |
 
 ## Historical engineering checklist
 

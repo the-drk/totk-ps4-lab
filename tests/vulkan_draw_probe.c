@@ -27,6 +27,7 @@ enum { use_binary_semaphore = 1 };
 #include "draw_probe_frag.h"
 #include "draw_probe_comp.h"
 enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
+enum { UNIFORM_REWRITES = 38, UNIFORM_SLOTS = 1 + UNIFORM_REWRITES, UNIFORM_BYTES = 16 };
 static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
 static const VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
 static const VkShaderStageFlags draw_stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -171,7 +172,57 @@ typedef struct {
     VkSemaphore rendered;
     VkQueryPool timestamps;
     const unsigned char *pixels;
+    VkBuffer uniforms;
+    VkDeviceMemory uniform_memory;
+    VkDescriptorSetLayout uniform_layout;
+    VkDescriptorPool uniform_pool;
+    VkDescriptorSet uniform_set;
+    unsigned char *uniform_mapping;
+    uint32_t uniform_stride;
 } Probe;
+
+static void create_uniforms(Probe *probe, DeviceChoice choice) {
+    VkDeviceSize alignment = choice.properties.limits.minUniformBufferOffsetAlignment;
+    REQUIRE(alignment && alignment <= UINT32_MAX / UNIFORM_SLOTS);
+    probe->uniform_stride = (uint32_t)((UNIFORM_BYTES + alignment - 1) / alignment * alignment);
+    VkBufferCreateInfo info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = (VkDeviceSize)probe->uniform_stride * UNIFORM_SLOTS, .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT};
+    VK_CHECK(vkCreateBuffer(probe->device, &info, NULL, &probe->uniforms));
+    VkMemoryRequirements requirements;
+    vkGetBufferMemoryRequirements(probe->device, probe->uniforms, &requirements);
+    probe->uniform_memory = allocate(probe->device, choice.physical, requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    VK_CHECK(vkBindBufferMemory(probe->device, probe->uniforms, probe->uniform_memory, 0));
+    void *mapped;
+    VK_CHECK(vkMapMemory(probe->device, probe->uniform_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+    probe->uniform_mapping = mapped;
+
+    VkDescriptorSetLayoutBinding binding = {.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+        .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT};
+    VkDescriptorSetLayoutCreateInfo layout = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 1, .pBindings = &binding};
+    VK_CHECK(vkCreateDescriptorSetLayout(probe->device, &layout, NULL, &probe->uniform_layout));
+    VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1};
+    VkDescriptorPoolCreateInfo pool = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &size};
+    VK_CHECK(vkCreateDescriptorPool(probe->device, &pool, NULL, &probe->uniform_pool));
+    VkDescriptorSetAllocateInfo allocation = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = probe->uniform_pool, .descriptorSetCount = 1, .pSetLayouts = &probe->uniform_layout};
+    VK_CHECK(vkAllocateDescriptorSets(probe->device, &allocation, &probe->uniform_set));
+    VkDescriptorBufferInfo buffer = {probe->uniforms, 0, UNIFORM_BYTES};
+    VkWriteDescriptorSet write = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = probe->uniform_set, .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &buffer};
+    vkUpdateDescriptorSets(probe->device, 1, &write, 0, NULL);
+}
+
+static void bind_snapshot(const Probe *probe, unsigned slot, uint32_t shift) {
+    REQUIRE(slot < UNIFORM_SLOTS);
+    uint32_t offset = probe->uniform_stride * slot;
+    uint32_t uniform[UNIFORM_BYTES / sizeof(uint32_t)] = {shift, 0, 0, 0};
+    memcpy(probe->uniform_mapping + offset, uniform, sizeof(uniform));
+    vkCmdBindDescriptorSets(probe->draw, VK_PIPELINE_BIND_POINT_GRAPHICS, probe->layout,
+        0, 1, &probe->uniform_set, 1, &offset);
+}
 
 static unsigned pixel_index(unsigned draw, unsigned sample) {
     return (draw * 17 + sample) % (SIDE * SIDE);
@@ -190,7 +241,8 @@ static void draw_pixel(const Probe *probe, unsigned pixel, unsigned pattern, flo
     vkCmdDraw(probe->draw, 3, 1, 0, 0);
 }
 
-static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, unsigned sample) {
+static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, unsigned sample,
+    unsigned rewrites) {
     uint64_t begin = now_ns();
     VK_CHECK(vkResetFences(probe->device, 1, &probe->fence));
     VK_CHECK(vkResetCommandBuffer(probe->draw, 0));
@@ -205,10 +257,22 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
         .renderArea = {{0, 0}, {SIDE, SIDE}}, .clearValueCount = 2, .pClearValues = clear};
     vkCmdBeginRenderPass(probe->draw, &render, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(probe->draw, VK_PIPELINE_BIND_POINT_GRAPHICS, probe->pipeline);
+    unsigned snapshots = 0;
     if (draws) {
-        for (unsigned i = 0; i < draws; ++i)
+        REQUIRE(rewrites < draws && rewrites <= UNIFORM_REWRITES);
+        unsigned current = UNIFORM_SLOTS;
+        for (unsigned i = 0; i < draws; ++i) {
+            unsigned epoch = i * (rewrites + 1) / draws;
+            if (current != epoch) {
+                bind_snapshot(probe, epoch, epoch + (rewrites ? sample : 0));
+                current = epoch;
+                ++snapshots;
+            }
             draw_pixel(probe, pixel_index(i, sample), color_pattern(i, sample), 0.5f);
+        }
+        REQUIRE(snapshots == rewrites + 1);
     } else {
+        bind_snapshot(probe, 0, 0);
         // Red plus nearer green gives yellow. Farther blue must be rejected.
         draw_pixel(probe, 0, 1, 0.5f);
         draw_pixel(probe, 0, 2, 0.25f);
@@ -224,6 +288,11 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
     vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &image_barrier);
     VK_CHECK(vkEndCommandBuffer(probe->draw));
+    // The previous frame's fence retired all buffer reads. Flush the new
+    // snapshots before submit, including on non-coherent host-visible memory.
+    VkMappedMemoryRange uniforms = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = probe->uniform_memory, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &uniforms));
     uint64_t record = now_ns() - begin;
     VkPipelineStageFlags transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
     VkSubmitInfo submits[] = {
@@ -256,13 +325,19 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
         .memory = probe->readback_memory, .offset = 0, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
     unsigned char expected[SIDE * SIDE] = {0};
+    unsigned char alpha[SIDE * SIDE];
+    memset(alpha, 255, sizeof(alpha));
     if (!draws) expected[0] = 3;
-    for (unsigned i = 0; i < draws; ++i)
-        expected[pixel_index(i, sample)] = (unsigned char)color_pattern(i, sample);
+    for (unsigned i = 0; i < draws; ++i) {
+        unsigned shift = rewrites ? i * (rewrites + 1) / draws + sample : 0;
+        unsigned pixel = pixel_index(i, sample);
+        expected[pixel] = (unsigned char)(1 + (color_pattern(i, sample) - 1 + shift) % 7);
+        if (shift) alpha[pixel] = (unsigned char)(128 + shift);
+    }
     for (unsigned i = 0; i < SIDE * SIDE; ++i) {
         unsigned pattern = expected[i];
         unsigned char color[] = {pattern & 1 ? 255 : 0, pattern & 2 ? 255 : 0,
-                                 pattern & 4 ? 255 : 0, 255};
+                                 pattern & 4 ? 255 : 0, alpha[i]};
         if (memcmp(probe->pixels + i * 4, color, sizeof(color))) {
             fprintf(stderr, "draw count %u, sample %u, pixel %u does not match RGBA oracle\n",
                 draws, sample, i);
@@ -273,8 +348,8 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
         puts("PASS depth and additive blend readback");
         return;
     }
-    printf("draws=%u sample=%u record_ns=%llu submit_ns=%llu render_device_ns=%.0f fence_wait_ns=%llu\n",
-        draws, sample, (unsigned long long)record, (unsigned long long)submission,
+    printf("draws=%u sample=%u uniform_rewrites=%u record_ns=%llu submit_ns=%llu render_device_ns=%.0f fence_wait_ns=%llu\n",
+        draws, sample, rewrites, (unsigned long long)record, (unsigned long long)submission,
         device_time, (unsigned long long)wait);
 }
 
@@ -439,7 +514,9 @@ int main(void) {
         .renderPass = probe.pass, .attachmentCount = 2, .pAttachments = views, .width = SIDE, .height = SIDE, .layers = 1};
     VK_CHECK(vkCreateFramebuffer(probe.device, &framebuffer_info, NULL, &probe.framebuffer));
     VkPushConstantRange color_range = {.stageFlags = draw_stages, .offset = 0, .size = 5 * sizeof(float)};
+    create_uniforms(&probe, choice);
     VkPipelineLayoutCreateInfo layout_info = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1, .pSetLayouts = &probe.uniform_layout,
         .pushConstantRangeCount = 1, .pPushConstantRanges = &color_range};
     VK_CHECK(vkCreatePipelineLayout(probe.device, &layout_info, NULL, &probe.layout));
     probe.pipeline = make_pipeline(probe.device, probe.layout, probe.pass);
@@ -464,10 +541,14 @@ int main(void) {
         .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK_CHECK(vkCreateQueryPool(probe.device, &query_info, NULL, &probe.timestamps));
     run_compute(&probe);
-    run_frame(&probe, choice, 0, 0);
+    run_frame(&probe, choice, 0, 0, 0);
     const unsigned draws[] = {100, 500, 1000, 2500};
-    for (size_t i = 0; i < sizeof(draws) / sizeof(*draws); ++i)
-        for (unsigned sample = 0; sample < 3; ++sample) run_frame(&probe, choice, draws[i], sample);
+    for (size_t i = 0; i < sizeof(draws) / sizeof(*draws); ++i) {
+        for (unsigned sample = 0; sample < 3; ++sample) {
+            run_frame(&probe, choice, draws[i], sample, 0);
+            if (draws[i] >= 1000) run_frame(&probe, choice, draws[i], sample, UNIFORM_REWRITES);
+        }
+    }
 
     vkDestroyQueryPool(probe.device, probe.timestamps, NULL);
     if (probe.rendered) vkDestroySemaphore(probe.device, probe.rendered, NULL);
@@ -475,6 +556,11 @@ int main(void) {
     vkDestroyCommandPool(probe.device, pool, NULL);
     vkDestroyPipeline(probe.device, probe.pipeline, NULL);
     vkDestroyPipelineLayout(probe.device, probe.layout, NULL);
+    vkDestroyDescriptorPool(probe.device, probe.uniform_pool, NULL);
+    vkDestroyDescriptorSetLayout(probe.device, probe.uniform_layout, NULL);
+    vkUnmapMemory(probe.device, probe.uniform_memory);
+    vkDestroyBuffer(probe.device, probe.uniforms, NULL);
+    vkFreeMemory(probe.device, probe.uniform_memory, NULL);
     vkDestroyFramebuffer(probe.device, probe.framebuffer, NULL);
     vkDestroyRenderPass(probe.device, probe.pass, NULL);
     vkDestroyImageView(probe.device, depth_view, NULL);
