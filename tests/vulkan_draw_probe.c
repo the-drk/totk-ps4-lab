@@ -557,6 +557,10 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
         (unsigned long long)alignment);
 }
 
+#ifdef LAB_PINNED_NVN_TEXTURE
+void lab_nvn_texture_stage(void *staging, uint8_t *expected, size_t bytes);
+#endif
+
 static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
     // 1. Bounded host-visible staging buffer populated with deterministic RGBA texels.
     VkBufferCreateInfo staging_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -580,7 +584,11 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
             expected[off + 3] = (uint8_t)(255u - (x + y));
         }
     }
+#ifdef LAB_PINNED_NVN_TEXTURE
+    lab_nvn_texture_stage(mapped, expected, sizeof(expected));
+#else
     memcpy(mapped, expected, sizeof(expected));
+#endif
     VkMappedMemoryRange flush_range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
         .memory = staging_mem, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &flush_range));
@@ -724,6 +732,9 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
     vkDestroyImage(probe->device, texture, NULL);
     vkFreeMemory(probe->device, tex_mem, NULL);
     puts("PASS staged texture upload, layout transition, sampler readback and fence-gated retirement");
+#ifdef LAB_PINNED_NVN_TEXTURE
+    puts("PASS pinned NVN boxed update and block-linear conversion through Vulkan sampling");
+#endif
 }
 
 int main(void) {
