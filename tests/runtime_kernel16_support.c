@@ -1,7 +1,8 @@
-// Hosted kernel boundary. No generated layout, general SVC service, IPC or loader.
+// Hosted kernel and IPC boundary with synthetic layout and no private loader.
 #define _GNU_SOURCE
 #include "cfg.h"
 #include "host.h"
+#include "ipc.h"
 #include "dispatch.h"
 #include "platform.h"
 #include "prof.h"
@@ -9,6 +10,7 @@
 #include "native_vm16.h"
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 
 unsigned rt_trace;
 volatile uint32_t prof_render_tid, prof_replay_tid;
@@ -56,9 +58,31 @@ volatile uint32_t prof_main_tid;
 void perf_core_thread(int role) {
     if (role != PCORE_MAIN || prof_main_tid != plat_thread_id()) abort();
 }
-void ipc_handle_closed(int kind, void *obj) { (void)kind; (void)obj; abort(); }
+int mem_heap_lazy(void) { return 0; }
+int plat_mem_readable(uint64_t address, uint64_t bytes) {
+    const RtRange *range = &fixture.kernel;
+    return kernel_arena && bytes && address >= range->base &&
+        address - range->base < range->size && bytes <= range->size - (address - range->base);
+}
+int mem_guest_readable(uint64_t address, uint64_t bytes) {
+    return plat_mem_readable(address, bytes);
+}
+void rt_logf(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
+}
+void audren_manager_handler(IpcSession *s, const IpcRequest *request, IpcResponse *response) {
+    (void)response;
+    ipc_unimplemented(s, request);
+}
+void nfp_user_manager_handler(IpcSession *s, const IpcRequest *request, IpcResponse *response) {
+    (void)response;
+    ipc_unimplemented(s, request);
+}
 void rt_svc(Cpu *c, uint32_t imm, uint64_t pc) {
     (void)pc;
     kern_checkpoint();
-    if (!kern_svc(c, imm)) abort();
+    if (!kern_svc(c, imm) && !ipc_svc(c, imm)) abort();
 }

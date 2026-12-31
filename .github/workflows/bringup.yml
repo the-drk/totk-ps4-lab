@@ -161,13 +161,13 @@ jobs:
       - name: Run offscreen draws under Vulkan validation
         run: |
           cmake -S . -B build/vulkan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTOTK_LAB_HOST_VULKAN=ON
-          cmake --build build/vulkan --target vulkan_draw_probe
+          cmake --build build/vulkan --target vulkan_draw_probe vulkan_draw_kit_contract
           lvp_icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
           test "${#lvp_icds[@]}" -eq 1 && test -f "${lvp_icds[0]}"
           export VK_DRIVER_FILES="${lvp_icds[0]}"
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
           export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
-          ctest --test-dir build/vulkan -R '^hosted_vulkan_draw_probe$' --no-tests=error --output-on-failure --output-junit draw-probe.xml
+          ctest --test-dir build/vulkan -R '^hosted_vulkan_draw_(probe|kit_contract)$' --no-tests=error --output-on-failure --output-junit draw-probe.xml
           if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD' build/vulkan/Testing/Temporary/LastTest.log; then
             cat build/vulkan/Testing/Temporary/LastTest.log
             exit 1

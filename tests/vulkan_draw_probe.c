@@ -1,4 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
+#ifdef LAB_KIT_VULKAN
+#define VK_NO_PROTOTYPES
+#endif
 #include <vulkan/vulkan.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,8 +16,20 @@
     fprintf(stderr, "Vulkan draw probe line %d: %s\n", __LINE__, #expr); exit(1); \
 } } while (0)
 
+#ifdef LAB_KIT_VULKAN
+#include "vulkan_kit_dispatch.h"
+enum { use_binary_semaphore = 0 };
+#else
+enum { use_binary_semaphore = 1 };
+#endif
+
+#include "draw_probe_vert.h"
+#include "draw_probe_frag.h"
+#include "draw_probe_comp.h"
 enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
 static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+static const VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
+static const VkShaderStageFlags draw_stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
 typedef struct {
     VkPhysicalDevice physical;
@@ -34,15 +49,18 @@ static DeviceChoice select_device(VkInstance instance) {
         VkFormatProperties formats;
         vkGetPhysicalDeviceFormatProperties(devices[i], format, &formats);
         VkFormatFeatureFlags required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
-            VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+            VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
         if ((formats.optimalTilingFeatures & required) != required) continue;
+        vkGetPhysicalDeviceFormatProperties(devices[i], depth_format, &formats);
+        if (!(formats.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) continue;
         uint32_t families = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &families, NULL);
         VkQueueFamilyProperties *queues = calloc(families, sizeof(*queues));
         REQUIRE(queues);
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &families, queues);
+        VkQueueFlags queue_flags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT;
         for (uint32_t j = 0; j < families; ++j) {
-            if (queues[j].queueCount && (queues[j].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
+            if (queues[j].queueCount && (queues[j].queueFlags & queue_flags) == queue_flags &&
                 queues[j].timestampValidBits) {
                 choice.physical = devices[i];
                 choice.family = j;
@@ -77,30 +95,22 @@ static VkDeviceMemory allocate(VkDevice device, VkPhysicalDevice physical,
     return VK_NULL_HANDLE;
 }
 
-static VkShaderModule load_shader(VkDevice device, const char *path) {
-    FILE *file = fopen(path, "rb");
-    REQUIRE(file && fseek(file, 0, SEEK_END) == 0);
-    long length = ftell(file);
-    REQUIRE(length > 0 && length <= 65536 && length % 4 == 0);
-    rewind(file);
-    uint32_t *words = malloc((size_t)length);
-    REQUIRE(words && fread(words, 1, (size_t)length, file) == (size_t)length);
-    REQUIRE(fclose(file) == 0);
+static VkShaderModule load_shader(VkDevice device, const uint32_t *words, size_t length) {
     VkShaderModuleCreateInfo info = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
-        .codeSize = (size_t)length, .pCode = words};
+        .codeSize = length, .pCode = words};
     VkShaderModule shader;
     VK_CHECK(vkCreateShaderModule(device, &info, NULL, &shader));
-    free(words);
     return shader;
 }
 
-static VkPipeline make_pipeline(VkDevice device, VkPipelineLayout layout, VkRenderPass pass,
-    const char *vertex, const char *fragment) {
+static VkPipeline make_pipeline(VkDevice device, VkPipelineLayout layout, VkRenderPass pass) {
     VkPipelineShaderStageCreateInfo stages[] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-         .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = load_shader(device, vertex), .pName = "main"},
+         .stage = VK_SHADER_STAGE_VERTEX_BIT,
+         .module = load_shader(device, lab_probe_vert, sizeof(lab_probe_vert)), .pName = "main"},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
-         .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = load_shader(device, fragment), .pName = "main"},
+         .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
+         .module = load_shader(device, lab_probe_frag, sizeof(lab_probe_frag)), .pName = "main"},
     };
     VkPipelineVertexInputStateCreateInfo input = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
     VkPipelineInputAssemblyStateCreateInfo assembly = {
@@ -115,6 +125,11 @@ static VkPipeline make_pipeline(VkDevice device, VkPipelineLayout layout, VkRend
     VkPipelineMultisampleStateCreateInfo samples = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
         .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
     VkPipelineColorBlendAttachmentState channels = {
+        .blendEnable = VK_TRUE,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE, .dstColorBlendFactor = VK_BLEND_FACTOR_ONE,
+        .colorBlendOp = VK_BLEND_OP_ADD,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE, .dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+        .alphaBlendOp = VK_BLEND_OP_ADD,
         .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT};
     VkPipelineColorBlendStateCreateInfo blend = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
@@ -122,10 +137,13 @@ static VkPipeline make_pipeline(VkDevice device, VkPipelineLayout layout, VkRend
     VkDynamicState scissor = VK_DYNAMIC_STATE_SCISSOR;
     VkPipelineDynamicStateCreateInfo dynamic = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .dynamicStateCount = 1, .pDynamicStates = &scissor};
+    VkPipelineDepthStencilStateCreateInfo depth = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .depthTestEnable = VK_TRUE, .depthWriteEnable = VK_TRUE, .depthCompareOp = VK_COMPARE_OP_LESS};
     VkGraphicsPipelineCreateInfo info = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .stageCount = 2, .pStages = stages, .pVertexInputState = &input, .pInputAssemblyState = &assembly,
         .pViewportState = &area, .pRasterizationState = &raster, .pMultisampleState = &samples,
-        .pColorBlendState = &blend, .pDynamicState = &dynamic, .layout = layout, .renderPass = pass};
+        .pColorBlendState = &blend, .pDepthStencilState = &depth, .pDynamicState = &dynamic,
+        .layout = layout, .renderPass = pass};
     VkPipeline pipeline;
     VK_CHECK(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, NULL, &pipeline));
     for (size_t i = 0; i < 2; ++i) vkDestroyShaderModule(device, stages[i].module, NULL);
@@ -163,6 +181,15 @@ static unsigned color_pattern(unsigned draw, unsigned sample) {
     return 1 + (draw + sample) % 7;
 }
 
+static void draw_pixel(const Probe *probe, unsigned pixel, unsigned pattern, float depth) {
+    VkRect2D scissor = {{(int32_t)(pixel % SIDE), (int32_t)(pixel / SIDE)}, {1, 1}};
+    vkCmdSetScissor(probe->draw, 0, 1, &scissor);
+    float state[] = {(float)(pattern & 1), (float)((pattern >> 1) & 1),
+                     (float)((pattern >> 2) & 1), 1, depth};
+    vkCmdPushConstants(probe->draw, probe->layout, draw_stages, 0, sizeof(state), state);
+    vkCmdDraw(probe->draw, 3, 1, 0, 0);
+}
+
 static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, unsigned sample) {
     uint64_t begin = now_ns();
     VK_CHECK(vkResetFences(probe->device, 1, &probe->fence));
@@ -172,22 +199,20 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
     VK_CHECK(vkBeginCommandBuffer(probe->draw, &command_info));
     vkCmdResetQueryPool(probe->draw, probe->timestamps, 0, 2);
     vkCmdWriteTimestamp(probe->draw, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, probe->timestamps, 0);
-    VkClearValue clear = {.color = {.float32 = {0, 0, 0, 1}}};
+    VkClearValue clear[] = {{.color = {.float32 = {0, 0, 0, 1}}}, {.depthStencil = {1, 0}}};
     VkRenderPassBeginInfo render = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
         .renderPass = probe->pass, .framebuffer = probe->framebuffer,
-        .renderArea = {{0, 0}, {SIDE, SIDE}}, .clearValueCount = 1, .pClearValues = &clear};
+        .renderArea = {{0, 0}, {SIDE, SIDE}}, .clearValueCount = 2, .pClearValues = clear};
     vkCmdBeginRenderPass(probe->draw, &render, VK_SUBPASS_CONTENTS_INLINE);
     vkCmdBindPipeline(probe->draw, VK_PIPELINE_BIND_POINT_GRAPHICS, probe->pipeline);
-    for (unsigned i = 0; i < draws; ++i) {
-        unsigned pixel = pixel_index(i, sample);
-        unsigned pattern = color_pattern(i, sample);
-        VkRect2D scissor = {{(int32_t)(pixel % SIDE), (int32_t)(pixel / SIDE)}, {1, 1}};
-        vkCmdSetScissor(probe->draw, 0, 1, &scissor);
-        float color[] = {(float)(pattern & 1), (float)((pattern >> 1) & 1),
-                         (float)((pattern >> 2) & 1), 1};
-        vkCmdPushConstants(probe->draw, probe->layout, VK_SHADER_STAGE_FRAGMENT_BIT,
-            0, sizeof(color), color);
-        vkCmdDraw(probe->draw, 3, 1, 0, 0);
+    if (draws) {
+        for (unsigned i = 0; i < draws; ++i)
+            draw_pixel(probe, pixel_index(i, sample), color_pattern(i, sample), 0.5f);
+    } else {
+        // Red plus nearer green gives yellow. Farther blue must be rejected.
+        draw_pixel(probe, 0, 1, 0.5f);
+        draw_pixel(probe, 0, 2, 0.25f);
+        draw_pixel(probe, 0, 4, 0.75f);
     }
     vkCmdEndRenderPass(probe->draw);
     vkCmdWriteTimestamp(probe->draw, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, probe->timestamps, 1);
@@ -208,7 +233,16 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
          .waitSemaphoreCount = 1, .pWaitSemaphores = &probe->rendered, .pWaitDstStageMask = &transfer},
     };
     begin = now_ns();
-    VK_CHECK(vkQueueSubmit(probe->queue, 2, submits, probe->fence));
+    if (use_binary_semaphore) {
+        VK_CHECK(vkQueueSubmit(probe->queue, 2, submits, probe->fence));
+    } else {
+        // Both commands run on the same queue. The image barrier in the
+        // first command orders its attachment writes before the second copy.
+        VkCommandBuffer commands[] = {probe->draw, probe->copy};
+        VkSubmitInfo ordered = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+            .commandBufferCount = 2, .pCommandBuffers = commands};
+        VK_CHECK(vkQueueSubmit(probe->queue, 1, &ordered, probe->fence));
+    }
     uint64_t submission = now_ns() - begin;
     begin = now_ns();
     VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
@@ -222,6 +256,7 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
         .memory = probe->readback_memory, .offset = 0, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
     unsigned char expected[SIDE * SIDE] = {0};
+    if (!draws) expected[0] = 3;
     for (unsigned i = 0; i < draws; ++i)
         expected[pixel_index(i, sample)] = (unsigned char)color_pattern(i, sample);
     for (unsigned i = 0; i < SIDE * SIDE; ++i) {
@@ -233,6 +268,10 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
                 draws, sample, i);
             exit(1);
         }
+    }
+    if (!draws) {
+        puts("PASS depth and additive blend readback");
+        return;
     }
     printf("draws=%u sample=%u record_ns=%llu submit_ns=%llu render_device_ns=%.0f fence_wait_ns=%llu\n",
         draws, sample, (unsigned long long)record, (unsigned long long)submission,
@@ -253,13 +292,81 @@ static void record_copy(const Probe *probe) {
     VK_CHECK(vkEndCommandBuffer(probe->copy));
 }
 
-int main(int argc, char **argv) {
-    REQUIRE(argc == 3);
+static void run_compute(const Probe *probe) {
+    enum { WORDS = PIXEL_BYTES / 4, LOCAL_SIZE = 32 };
+    VkDescriptorSetLayoutBinding binding = {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT};
+    VkDescriptorSetLayoutCreateInfo set_info = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 1, .pBindings = &binding};
+    VkDescriptorSetLayout set_layout;
+    VK_CHECK(vkCreateDescriptorSetLayout(probe->device, &set_info, NULL, &set_layout));
+    VkDescriptorPoolSize size = {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+    VkDescriptorPoolCreateInfo pool_info = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &size};
+    VkDescriptorPool pool;
+    VK_CHECK(vkCreateDescriptorPool(probe->device, &pool_info, NULL, &pool));
+    VkDescriptorSetAllocateInfo set_alloc = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = pool, .descriptorSetCount = 1, .pSetLayouts = &set_layout};
+    VkDescriptorSet set;
+    VK_CHECK(vkAllocateDescriptorSets(probe->device, &set_alloc, &set));
+    VkDescriptorBufferInfo buffer = {probe->readback, 0, PIXEL_BYTES};
+    VkWriteDescriptorSet write = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = set, .dstBinding = 0, .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &buffer};
+    vkUpdateDescriptorSets(probe->device, 1, &write, 0, NULL);
+    VkPipelineLayoutCreateInfo layout_info = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1, .pSetLayouts = &set_layout};
+    VkPipelineLayout layout;
+    VK_CHECK(vkCreatePipelineLayout(probe->device, &layout_info, NULL, &layout));
+    VkShaderModule module = load_shader(probe->device, lab_probe_comp, sizeof(lab_probe_comp));
+    VkComputePipelineCreateInfo pipeline_info = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .layout = layout, .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module, .pName = "main"}};
+    VkPipeline pipeline;
+    VK_CHECK(vkCreateComputePipelines(probe->device, VK_NULL_HANDLE, 1, &pipeline_info, NULL, &pipeline));
+    vkDestroyShaderModule(probe->device, module, NULL);
+    VkCommandBufferBeginInfo info = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    VK_CHECK(vkBeginCommandBuffer(probe->draw, &info));
+    vkCmdBindPipeline(probe->draw, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    vkCmdBindDescriptorSets(probe->draw, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &set, 0, NULL);
+    vkCmdDispatch(probe->draw, WORDS / LOCAL_SIZE, 1, 1);
+    VkMemoryBarrier host = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+        0, 1, &host, 0, NULL, 0, NULL);
+    VK_CHECK(vkEndCommandBuffer(probe->draw));
+    VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &probe->draw};
+    VK_CHECK(vkQueueSubmit(probe->queue, 1, &submit, probe->fence));
+    VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
+    VkMappedMemoryRange range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = probe->readback_memory, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
+    for (uint32_t i = 0; i < WORDS; ++i) {
+        uint32_t value;
+        memcpy(&value, probe->pixels + i * sizeof(value), sizeof(value));
+        REQUIRE(value == ((i * 17u) ^ 0x105Au));
+    }
+    vkDestroyPipeline(probe->device, pipeline, NULL);
+    vkDestroyPipelineLayout(probe->device, layout, NULL);
+    vkDestroyDescriptorPool(probe->device, pool, NULL);
+    vkDestroyDescriptorSetLayout(probe->device, set_layout, NULL);
+    puts("PASS storage-buffer compute readback");
+}
+
+int main(void) {
+#ifdef LAB_KIT_VULKAN
+    kit_load_global();
+#endif
     VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pApplicationName = "Asset-free draw probe", .apiVersion = VK_API_VERSION_1_1};
     VkInstanceCreateInfo instance_info = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app};
     VkInstance instance;
     VK_CHECK(vkCreateInstance(&instance_info, NULL, &instance));
+#ifdef LAB_KIT_VULKAN
+    kit_load_instance(instance);
+#endif
     DeviceChoice choice = select_device(instance);
     const VkPhysicalDeviceLimits *limits = &choice.properties.limits;
     printf("device=%s driver=%u timestamp_bits=%u timestamp_period_ns=%.3f push_constant_bytes=%u sampled_images_per_stage=%u\n",
@@ -272,6 +379,9 @@ int main(int argc, char **argv) {
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue_info};
     Probe probe = {0};
     VK_CHECK(vkCreateDevice(choice.physical, &device_info, NULL, &probe.device));
+#ifdef LAB_KIT_VULKAN
+    kit_load_device(probe.device);
+#endif
     vkGetDeviceQueue(probe.device, choice.family, 0, &probe.queue);
     VkImageCreateInfo image_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = {SIDE, SIDE, 1},
@@ -283,7 +393,7 @@ int main(int argc, char **argv) {
     VkDeviceMemory image_memory = allocate(probe.device, choice.physical, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     VK_CHECK(vkBindImageMemory(probe.device, probe.image, image_memory, 0));
     VkBufferCreateInfo buffer_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = PIXEL_BYTES, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+        .size = PIXEL_BYTES, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
     VK_CHECK(vkCreateBuffer(probe.device, &buffer_info, NULL, &probe.readback));
     vkGetBufferMemoryRequirements(probe.device, probe.readback, &requirements);
     probe.readback_memory = allocate(probe.device, choice.physical, requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
@@ -296,24 +406,43 @@ int main(int argc, char **argv) {
         .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
     VkImageView view;
     VK_CHECK(vkCreateImageView(probe.device, &view_info, NULL, &view));
-    VkAttachmentDescription attachment = {.format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
+    VkImage depth_image;
+    image_info.format = depth_format;
+    image_info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+    VK_CHECK(vkCreateImage(probe.device, &image_info, NULL, &depth_image));
+    vkGetImageMemoryRequirements(probe.device, depth_image, &requirements);
+    VkDeviceMemory depth_memory = allocate(probe.device, choice.physical, requirements,
+        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VK_CHECK(vkBindImageMemory(probe.device, depth_image, depth_memory, 0));
+    view_info.image = depth_image;
+    view_info.format = depth_format;
+    view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+    VkImageView depth_view;
+    VK_CHECK(vkCreateImageView(probe.device, &view_info, NULL, &depth_view));
+    VkAttachmentDescription attachments[] = {{.format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL},
+        {.format = depth_format, .samples = VK_SAMPLE_COUNT_1_BIT, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+         .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+         .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+         .finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL}};
     VkAttachmentReference color = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference depth = {1, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL};
     VkSubpassDescription subpass = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
-        .colorAttachmentCount = 1, .pColorAttachments = &color};
+        .colorAttachmentCount = 1, .pColorAttachments = &color, .pDepthStencilAttachment = &depth};
     VkRenderPassCreateInfo pass_info = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-        .attachmentCount = 1, .pAttachments = &attachment, .subpassCount = 1, .pSubpasses = &subpass};
+        .attachmentCount = 2, .pAttachments = attachments, .subpassCount = 1, .pSubpasses = &subpass};
     VK_CHECK(vkCreateRenderPass(probe.device, &pass_info, NULL, &probe.pass));
+    VkImageView views[] = {view, depth_view};
     VkFramebufferCreateInfo framebuffer_info = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
-        .renderPass = probe.pass, .attachmentCount = 1, .pAttachments = &view, .width = SIDE, .height = SIDE, .layers = 1};
+        .renderPass = probe.pass, .attachmentCount = 2, .pAttachments = views, .width = SIDE, .height = SIDE, .layers = 1};
     VK_CHECK(vkCreateFramebuffer(probe.device, &framebuffer_info, NULL, &probe.framebuffer));
-    VkPushConstantRange color_range = {.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT, .offset = 0, .size = 4 * sizeof(float)};
+    VkPushConstantRange color_range = {.stageFlags = draw_stages, .offset = 0, .size = 5 * sizeof(float)};
     VkPipelineLayoutCreateInfo layout_info = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .pushConstantRangeCount = 1, .pPushConstantRanges = &color_range};
     VK_CHECK(vkCreatePipelineLayout(probe.device, &layout_info, NULL, &probe.layout));
-    probe.pipeline = make_pipeline(probe.device, probe.layout, probe.pass, argv[1], argv[2]);
+    probe.pipeline = make_pipeline(probe.device, probe.layout, probe.pass);
     VkCommandPoolCreateInfo pool_info = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = choice.family};
     VkCommandPool pool;
@@ -327,23 +456,30 @@ int main(int argc, char **argv) {
     record_copy(&probe);
     VkFenceCreateInfo fence_info = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
     VK_CHECK(vkCreateFence(probe.device, &fence_info, NULL, &probe.fence));
-    VkSemaphoreCreateInfo semaphore_info = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-    VK_CHECK(vkCreateSemaphore(probe.device, &semaphore_info, NULL, &probe.rendered));
+    if (use_binary_semaphore) {
+        VkSemaphoreCreateInfo semaphore_info = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        VK_CHECK(vkCreateSemaphore(probe.device, &semaphore_info, NULL, &probe.rendered));
+    }
     VkQueryPoolCreateInfo query_info = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
         .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK_CHECK(vkCreateQueryPool(probe.device, &query_info, NULL, &probe.timestamps));
+    run_compute(&probe);
+    run_frame(&probe, choice, 0, 0);
     const unsigned draws[] = {100, 500, 1000, 2500};
     for (size_t i = 0; i < sizeof(draws) / sizeof(*draws); ++i)
         for (unsigned sample = 0; sample < 3; ++sample) run_frame(&probe, choice, draws[i], sample);
 
     vkDestroyQueryPool(probe.device, probe.timestamps, NULL);
-    vkDestroySemaphore(probe.device, probe.rendered, NULL);
+    if (probe.rendered) vkDestroySemaphore(probe.device, probe.rendered, NULL);
     vkDestroyFence(probe.device, probe.fence, NULL);
     vkDestroyCommandPool(probe.device, pool, NULL);
     vkDestroyPipeline(probe.device, probe.pipeline, NULL);
     vkDestroyPipelineLayout(probe.device, probe.layout, NULL);
     vkDestroyFramebuffer(probe.device, probe.framebuffer, NULL);
     vkDestroyRenderPass(probe.device, probe.pass, NULL);
+    vkDestroyImageView(probe.device, depth_view, NULL);
+    vkDestroyImage(probe.device, depth_image, NULL);
+    vkFreeMemory(probe.device, depth_memory, NULL);
     vkDestroyImageView(probe.device, view, NULL);
     vkDestroyImage(probe.device, probe.image, NULL);
     vkFreeMemory(probe.device, image_memory, NULL);

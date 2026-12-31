@@ -6,6 +6,7 @@ set(TOTK_PC_SOURCE "" CACHE PATH "Pinned PC reference for asset-free contract ch
 option(TOTK_LAB_PS4 "Build the asset-free PS4 platform probe" OFF)
 option(TOTK_LAB_HOST_ZSTD "Build the hosted Zstandard resource contract" OFF)
 option(TOTK_LAB_HOST_VULKAN "Build the offscreen Vulkan draw probe" OFF)
+option(TOTK_LAB_PS4_VULKAN "Build the offscreen draw probe with ps4-kit RADV" OFF)
 if(TOTK_LAB_PS4)
     set(PS4_KIT "$ENV{PS4_KIT}" CACHE PATH "External ps4-kit checkout")
     if(NOT EXISTS "${PS4_KIT}/ps4-kit.cmake")
@@ -42,27 +43,46 @@ else()
     endforeach()
     add_test(NAME diagnostic_journal_contract COMMAND diagnostic_journal_contract)
     set_tests_properties(diagnostic_journal_contract PROPERTIES TIMEOUT 30)
-    if(TOTK_LAB_HOST_VULKAN)
+endif()
+
+if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_LAB_PS4))
+    find_program(LAB_GLSLANG_VALIDATOR glslangValidator REQUIRED)
+    set(draw_probe_shaders)
+    foreach(stage vert frag comp)
+        set(shader "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/draw_probe.${stage}")
+        set(header "${CMAKE_CURRENT_BINARY_DIR}/draw_probe_${stage}.h")
+        add_custom_command(OUTPUT "${header}"
+            COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1
+                --vn lab_probe_${stage} -o "${header}" "${shader}"
+            DEPENDS "${shader}" VERBATIM)
+        list(APPEND draw_probe_shaders "${header}")
+    endforeach()
+    add_custom_target(draw_probe_shaders DEPENDS ${draw_probe_shaders})
+    add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c)
+    set(draw_probe_targets vulkan_draw_probe)
+    if(TOTK_LAB_PS4)
+        target_compile_definitions(vulkan_draw_probe PRIVATE LAB_KIT_VULKAN)
+        ps4_kit_app(vulkan_draw_probe)
+        ps4_kit_link_mesa(vulkan_draw_probe)
+        target_link_options(vulkan_draw_probe PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+    else()
         find_package(Vulkan 1.1 REQUIRED)
-        find_program(LAB_GLSLANG_VALIDATOR glslangValidator REQUIRED)
-        set(draw_probe_shaders)
-        foreach(stage vert frag)
-            set(shader "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/draw_probe.${stage}")
-            set(spirv "${CMAKE_CURRENT_BINARY_DIR}/draw_probe.${stage}.spv")
-            add_custom_command(OUTPUT "${spirv}"
-                COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1 -o "${spirv}" "${shader}"
-                DEPENDS "${shader}" VERBATIM)
-            list(APPEND draw_probe_shaders "${spirv}")
+        add_executable(vulkan_draw_kit_contract tests/vulkan_draw_probe.c tests/vulkan_kit_host_loader.c)
+        target_compile_definitions(vulkan_draw_kit_contract PRIVATE LAB_KIT_VULKAN)
+        list(APPEND draw_probe_targets vulkan_draw_kit_contract)
+        foreach(target IN LISTS draw_probe_targets)
+            target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
+            add_test(NAME hosted_${target} COMMAND ${target})
+            set_tests_properties(hosted_${target} PROPERTIES TIMEOUT 45)
         endforeach()
-        add_custom_target(draw_probe_shaders DEPENDS ${draw_probe_shaders})
-        add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c)
-        add_dependencies(vulkan_draw_probe draw_probe_shaders)
-        target_link_libraries(vulkan_draw_probe PRIVATE Vulkan::Vulkan)
-        target_compile_options(vulkan_draw_probe PRIVATE -Wall -Wextra -Werror
-            -march=btver2 -mno-avx2 -mno-fma)
-        add_test(NAME hosted_vulkan_draw_probe COMMAND vulkan_draw_probe ${draw_probe_shaders})
-        set_tests_properties(hosted_vulkan_draw_probe PROPERTIES TIMEOUT 45)
     endif()
+    foreach(target IN LISTS draw_probe_targets)
+        add_dependencies(${target} draw_probe_shaders)
+        target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+            -march=btver2 -mno-avx2 -mno-fma)
+    endforeach()
 endif()
 
 if(TOTK_PC_SOURCE)
@@ -690,17 +710,22 @@ if(TOTK_PC_SOURCE)
             foreach(target runtime_fs_host_contract runtime_reroute16_contract)
                 target_link_libraries(${target} PRIVATE pinned_fs_slice)
             endforeach()
-            # Hosted cooperative kernel only. Keep synthetic layout and SVC
+            # Hosted cooperative kernel and IPC. Keep synthetic layout and SVC
             # dependencies out of every adapter archive and console target.
             set_source_files_properties("${TOTK_PC_SOURCE}/runtime/kernel.c" PROPERTIES
                 COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
+            # Discard the reference's private loader/audio IPC probe entry point.
+            set_source_files_properties("${TOTK_PC_SOURCE}/runtime/ipc.c" PROPERTIES
+                COMPILE_OPTIONS "-ffunction-sections;-fdata-sections;-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
             add_executable(runtime_kernel16_contract tests/runtime_kernel16_contract.c
-                tests/runtime_kernel16_support.c src/experimental/native_arena16.c
+                tests/runtime_kernel16_support.c tests/runtime_kernel16_ipc.c src/experimental/native_arena16.c
                 src/experimental/fiber_posix.c src/experimental/fiber_switch_x86_64.S
                 src/experimental/intr_posix.c src/platform/thread_identity_posix.c
                 src/platform/thread_posix.c src/platform/time_posix.c
                 src/platform/sync_posix.c src/platform/alloc_posix.c
-                "${TOTK_PC_SOURCE}/runtime/kernel.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
+                "${TOTK_PC_SOURCE}/runtime/kernel.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c"
+                "${TOTK_PC_SOURCE}/runtime/ipc.c")
+            target_link_options(runtime_kernel16_contract PRIVATE -Wl,--gc-sections)
             target_sources(runtime_kernel16_contract PRIVATE src/experimental/identity_linux.c)
             target_link_libraries(runtime_kernel16_contract PRIVATE ${CMAKE_DL_LIBS})
             target_compile_definitions(runtime_kernel16_contract PRIVATE LAB_PINNED_KERNEL=1)

@@ -176,10 +176,11 @@ measurements. LeakSanitizer then found 1,824 bytes across 38 conditions.
 The [waiter lifetime fix](HOSTED-BRINGUP.md) removes per-condition heap
 ownership. The shared wait queue lock still needs contention measurements.
 
-Layout, loader, configuration, logging and kernel-only SVC routing are
-test fixtures. The general SVC unit, production VM, IPC and graphics are
-outside this executable. Asynchronous preemption stays off. This does
-not establish console scheduling, game boot or FPS.
+The pinned IPC dispatcher now runs alongside the kernel. The fixture checks
+CMIF and TIPC echo requests, service manager registration, cloning and final
+close, and transfer-memory handle lifetime. Layout, loader, configuration,
+logging and the SVC router are test fixtures. The general SVC unit, production
+VM and graphics are outside this executable. Asynchronous preemption stays off.
 
 ## Hosted workflow
 

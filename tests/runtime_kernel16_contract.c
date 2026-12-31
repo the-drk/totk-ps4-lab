@@ -16,6 +16,7 @@
 extern LabArena16 *kernel_arena;
 extern LabNativeVm16 *kernel_stack;
 extern int lab_dispatch_mode;
+void lab_kernel16_ipc(Cpu *cpu);
 enum { ENTRY = 0x100000, FIBER = ENTRY + 4, STACK = 65536, WORKERS = 6 };
 enum { EVENT, LOCK, EXIT_FIBER };
 typedef struct {
@@ -211,6 +212,7 @@ static void guest(Cpu *c) {
     c->x[4] = 27; c->x[5] = 0;
     CHECK(svc(c, 0x08, 0, ENTRY, 0, c->sp) == KERN_R_BAD_STATE && kern_threads_created() == 1);
     CHECK(!svc(c, 0x0f, main_handle, 0, 1, 0));
+    lab_kernel16_ipc(c);
     shared = mem_kernel_alloc(sizeof(*shared), 512);
     shared->owner = main_handle;
     for (int i = 0; i < 4; ++i) {

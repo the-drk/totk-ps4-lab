@@ -13,9 +13,12 @@ highest bitmap position and consecutive bitmaps, and confirms that a valid
 image can be built after malformed inputs.
 
 Existing hosted storage checks cover bounded Zstandard resources, save
-publication and recovery after interruption. M5 still requires the
-version-verified private layout and resource index, symbol and IPC
-integration in the complete runtime link, and the console self-test.
+publication and recovery after interruption. The hosted kernel now links
+the pinned IPC dispatcher. Synthetic CMIF and TIPC requests cover service
+manager registration, guest user buffers, clone and close behavior and
+transfer-memory handles. Audio and NFC service bodies remain fixtures.
+M5 still requires the version-verified private layout and resource index,
+symbol resolution and the complete runtime link, and the console self-test.
 
 ## M6 Vulkan draw and readback
 
@@ -25,7 +28,10 @@ constants. The CPU checks every drawn and untouched pixel. A barrier
 transitions the color image for transfer, a semaphore orders rendering
 before readback, and a fence and mapped-memory invalidation make the result
 available to the CPU. The probe reuses a fixed set of Vulkan allocations
-across all workloads.
+across all workloads. A three-draw control checks depth rejection and
+additive blending. A separate dispatch writes a known sequence through a
+storage-buffer descriptor and checks every word after a shader-to-host
+barrier.
 
 The executable reports the selected device, timestamp support and
 descriptor and push-constant limits. It runs 100, 500, 1,000 and 2,500 draws
@@ -34,12 +40,38 @@ render timestamps and fence wait time per sample.
 
 ```bash
 cmake -S . -B build/vulkan -G Ninja -DTOTK_LAB_HOST_VULKAN=ON
-cmake --build build/vulkan --target vulkan_draw_probe
-ctest --test-dir build/vulkan -R '^hosted_vulkan_draw_probe$' -V
+cmake --build build/vulkan --target vulkan_draw_probe vulkan_draw_kit_contract
+ctest --test-dir build/vulkan -R '^hosted_vulkan_draw_(probe|kit_contract)$' -V
 ```
 
 The hosted build needs Vulkan headers and a loader, `glslangValidator` and
-a Vulkan 1.1 driver. CI selects Mesa lavapipe and runs Vulkan validation.
-PS4 Pro qualification requires the kit, RADV and VideoOut, console format
-and host-memory capability checks, compute, depth and blend coverage,
-presentation timings, and the 30-minute hardware run.
+a Vulkan 1.1 driver. CI selects Mesa lavapipe and runs Vulkan validation on
+both submission paths. The kit-style target resolves entry points through
+the kit loader ABI and uses an ordered submission with a barrier and fence.
+
+## PS4 build and external references
+
+With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built
+Mesa archives, run the offscreen EBOOT build:
+
+```bash
+bash scripts/build-vulkan-probe.sh \
+    -DPS4_MESA_SRC=/path/to/mesa -DPS4_MESA_BUILD=/path/to/mesa-build
+```
+
+The target uses `ps4_kit_app`, `ps4_kit_link_mesa` and the kit's C loader
+entry point. That ABI was present at the locked `e06a015` revision and in
+the reviewed [ps4-kit head](https://github.com/the-drk/ps4-kit/tree/a59130492a134443ba7ce747e56968127fe11142).
+The kit drops binary semaphores on PS4, so the console target uses two
+command buffers in one ordered submission. The existing
+[`kit-test` sample](https://github.com/the-drk/ps4-kit/tree/a59130492a134443ba7ce747e56968127fe11142/samples/kit-test)
+provides a separate VideoOut swapchain and present-timing reference. The
+lab build target is offscreen. Console linking needs the external toolchain
+and Mesa libraries. Host-memory imports, VideoOut integration and the
+30-minute presentation run remain open.
+
+[Omni-Station](https://github.com/OlusenBg/Omni-Station/tree/040cf0f7bbf925e11582428876df4b39f0251eb4)
+is a GPL-3.0-or-later emulator with a different CPU translation path. Its
+maintainers report roughly 10 FPS for TOTK on a PS4 Slim. That gives a
+comparison point for hardware constraints. The lab keeps its pinned
+static recompilation runtime and its own performance qualification.
