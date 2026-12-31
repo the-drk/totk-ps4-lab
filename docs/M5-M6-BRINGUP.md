@@ -338,6 +338,24 @@ evicted=3 dirty_merges=1 uploads=8`. This is a synthetic model. It does not
 integrate with the Vulkan replay path or prove live NVN texture invalidation
 on the console.
 
+## M7 compressed render-target block tracking
+
+`compressed_target_contract` checks a hosted model for compressed
+render-target writes and resolve. Pixels group into 4x4 blocks of 8 bytes and
+blocks store in 4x4 block tiles in row-major tile order. Width and height must
+be multiples of 16 and at most 64, so every tile is full. A new target starts
+with every block dirty and is not resident.
+
+A write rectangle marks every touched block dirty, including partial blocks.
+Overlapping writes do not increase the dirty count. Writes during GPU use stay
+dirty for the next resolve. A target enters GPU use only when it is resident
+and clean, and a second use or an in-flight resolve fails. Resolve emits
+contiguous dirty runs in tile storage order and clears the dirty set. A small
+output capacity fails without changing the dirty set. The contract reports
+`PASS compressed target contract: blocks=256 dirty=2 full=1 busy=2 rejected=16`.
+This is a synthetic block and tile model. It is not the NVN layout, a BC1
+encoder, a renderer integration or evidence of console compressed-target writes.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built

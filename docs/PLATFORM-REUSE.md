@@ -122,6 +122,10 @@ remain gates.
 The M7 `texture_cache_contract` checks a bounded texture cache model with dirty
 rectangle merging, full-store invalidation, GPU-flight gating and idle-entry
 eviction, while live NVN texture invalidation remains a gate.
+The M7 `compressed_target_contract` checks synthetic 4x4 compressed block
+dirtiness, 4x4 block tile ordering, partial-block writes, small-capacity
+resolve refusal and GPU-flight gating, while real compressed render-target
+writes remain a gate.
 The M8 `profile_service_contract` checks bounded UTF-8 UI text, locale fallback
 and staged user profile updates. The M8 `av_sync_contract` accounts synthetic
 input latency and audio/video drift against budgets over a bounded window.
