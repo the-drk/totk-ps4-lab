@@ -214,6 +214,24 @@ Each runs the three modes, the two-process restart and the inheritance case.
 The pinned targets stay as the baseline. These are Linux executables with
 the fixtures listed above, not a console runtime link.
 
+## Hosted lazy thread-stack backing model
+
+The PS4 reference platform layer asks the kit to back thread stacks of 32 MiB
+or more lazily, 256 KiB at first, for 256 MiB guest thread requests. The
+hosted `lazy_stack_contract` models this policy against the lab's 64 MiB console
+stack limit. It admits a 64 MiB request with 256 KiB committed at first and
+grows in 64 KiB chunks through the deepest touched address. Smaller requests
+stay fully committed. A 256 MiB request is rejected under the 64 MiB limit and
+admitted when the model limit is raised to 256 MiB. Invalid, unaligned,
+out-of-range and released-stack uses are refused without changing committed
+bytes.
+
+The contract reports `PASS lazy stack contract: console_limit=67108864
+initial=262144 threshold=33554432 lazy_64m=262144 lazy_touched=327680
+eager_16m=16777216 rejected_256m=1`. This is a policy model only. It creates no
+mappings, keeps the fiber stack path unchanged and does not measure console
+backing or fault behavior.
+
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.

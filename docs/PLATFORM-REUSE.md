@@ -107,6 +107,8 @@ M6/M11 presentation counter contracts now cover recipe identity, bounded warmup,
 bounded producer/recorder handoff with backpressure and fence-gated reuse,
 synthetic cache reclaim, and per-frame attribution of long presentation gaps
 to CPU replay, GPU execution or wait time without changing the baseline.
+A separate hosted `lazy_stack_contract` models the reference platform layer's
+lazy thread-stack backing policy against the lab's 64 MiB console stack limit.
 Odyssey's offline RADV cache workflow and real resource storage remain later
 references. Its build guide
 uses one ps4-kit revision to build the patched Mesa driver and another to
@@ -127,5 +129,5 @@ values have different inputs from the lab's synthetic workloads.
 | Milestone | Finding | Effect on the lab |
 | --- | --- | --- |
 | M1, M16 | ps4-kit's packaging notes say a Pro gives an app without the Neo attribute its higher CPU clock only in Boost Mode. Neo mode also exposes a GPU that the kit's RADV does not describe. Odyssey ships without it and logs the measured clock. [Machine log](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/platform_ps4.c) | Keep `SFO_ATTRIBUTE=0x2`. Turn on Boost Mode and record the clock with console results. |
-| M3, M4 | It asks the kit to back thread stacks of 32 MiB or more lazily, 256 KiB at first, for 256 MiB guest thread requests. | A candidate for the lab's 64 MiB console stack limit. The lab's fibers allocate their own stacks, so this does not cover them. Untested here. |
+| M3, M4 | It asks the kit to back thread stacks of 32 MiB or more lazily, 256 KiB at first, for 256 MiB guest thread requests. | A candidate for the lab's 64 MiB console stack limit. The hosted `lazy_stack_contract` model rejects a 256 MiB request under the 64 MiB limit, admits a 64 MiB request with 256 KiB committed at first, and commits 64 KiB chunks on stack use. It creates no mappings and does not cover the lab's fiber stacks. Console backing remains untested. |
 | M2 | Its save filesystem writes directly to the folder and its Commit command does nothing. Guest rename is libc `rename()`. | No evidence about directory sync or transactional saves. The lab's rename probe is still needed. |

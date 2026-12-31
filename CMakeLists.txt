@@ -81,9 +81,15 @@ else()
     add_test(NAME hosted_present_counters_contract COMMAND present_counters_contract)
     set_tests_properties(hosted_present_counters_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS present counter correlation: frames=7 gaps=6 long_gaps=5 cpu_bound=2 gpu_bound=1 wait_bound=1 unexplained=1")
+    add_executable(lazy_stack_contract tests/lazy_stack_contract.c
+        src/experimental/lazy_stack.c)
+    target_include_directories(lazy_stack_contract PRIVATE src/experimental)
+    add_test(NAME hosted_lazy_stack_contract COMMAND lazy_stack_contract)
+    set_tests_properties(hosted_lazy_stack_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS lazy stack contract: console_limit=67108864 initial=262144 threshold=33554432 lazy_64m=262144 lazy_touched=327680 eager_16m=16777216 rejected_256m=1")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
-            present_counters_contract)
+            present_counters_contract lazy_stack_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
