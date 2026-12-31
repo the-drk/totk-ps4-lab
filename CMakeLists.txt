@@ -4,6 +4,7 @@ project(totk_ps4_lab VERSION 0.1.0 LANGUAGES C CXX ASM)
 set(TOTK_PC_SOURCE "" CACHE PATH "Pinned PC reference for asset-free contract checks")
 
 option(TOTK_LAB_PS4 "Build the asset-free PS4 platform probe" OFF)
+option(TOTK_LAB_HOST_ZSTD "Build the hosted Zstandard resource contract" OFF)
 if(TOTK_LAB_PS4)
     set(PS4_KIT "$ENV{PS4_KIT}" CACHE PATH "External ps4-kit checkout")
     if(NOT EXISTS "${PS4_KIT}/ps4-kit.cmake")
@@ -360,6 +361,20 @@ if(TOTK_PC_SOURCE)
         find_package(Threads REQUIRED)
         add_test(NAME experimental_native_image16_contract COMMAND native_image16_contract)
         set_tests_properties(experimental_native_image16_contract PROPERTIES TIMEOUT 30)
+        if(TOTK_LAB_HOST_ZSTD)
+            find_path(LAB_ZSTD_INCLUDE_DIR zstd.h REQUIRED)
+            find_library(LAB_ZSTD_LIBRARY zstd REQUIRED)
+            add_executable(native_zstd16_contract tests/native_zstd16_contract.c
+                src/experimental/native_zstd16.c src/experimental/native_image16.c
+                src/experimental/native_layout16.c src/experimental/native_vm16.c)
+            target_include_directories(native_zstd16_contract PRIVATE
+                src/experimental "${LAB_ZSTD_INCLUDE_DIR}")
+            target_link_libraries(native_zstd16_contract PRIVATE "${LAB_ZSTD_LIBRARY}")
+            target_compile_options(native_zstd16_contract PRIVATE
+                -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+            add_test(NAME experimental_native_zstd16_contract COMMAND native_zstd16_contract)
+            set_tests_properties(experimental_native_zstd16_contract PROPERTIES TIMEOUT 30)
+        endif()
         add_executable(native_image16_failure_contract tests/native_image16_failure_contract.c
             src/experimental/native_image16.c src/experimental/native_layout16.c src/experimental/native_vm16.c)
         target_include_directories(native_image16_failure_contract PRIVATE src/experimental)

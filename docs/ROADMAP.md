@@ -35,6 +35,11 @@ The pinned filesystem runtime now passes fresh-process recovery checks at five
 save commit boundaries, including two-file consistency and backup preservation.
 See [save recovery across process exits](RUNTIME-FS-HOST.md#save-recovery-across-process-exits).
 
+The M5 resource contract loads bounded Zstandard frames into read-only 16 KiB
+images using synthetic payloads. The private resource reader and console
+decoder build remain open.
+See [bounded compressed resource loading](NATIVE-VM-CONSUMERS.md#bounded-compressed-resource-loading).
+
 The hosted frame-policy contract now covers the M15 control logic. It starts at
 1280×720, drops to 960×540 after sustained GPU-bound pressure, recovers only
 after a longer healthy interval, and preserves a 1920×1080 UI surface. It is a

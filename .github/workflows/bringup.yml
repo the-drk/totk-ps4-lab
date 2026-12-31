@@ -117,16 +117,25 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch exact read-only PC reference
         run: python3 tools/lab.py fetch pc-recomp
+      - name: Install hosted resource decoder dependency
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev
       - name: Compile and test Jaguar platform subset with sanitizers
         run: |
           python3 tools/check_host_cpu.py
           cmake -S . -B build/contracts -G Ninja \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
+            -DTOTK_LAB_HOST_ZSTD=ON \
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          zstd_headers=$(sed -n 's/^LAB_ZSTD_INCLUDE_DIR:PATH=//p' build/contracts/CMakeCache.txt)
+          zstd_library=$(sed -n 's/^LAB_ZSTD_LIBRARY:FILEPATH=//p' build/contracts/CMakeCache.txt)
+          test -n "$zstd_headers" && test -n "$zstd_library"
+          sha256sum "$zstd_headers/zstd.h" "$zstd_library" > build/contracts/zstd-inputs.sha256
           cmake --build build/contracts --parallel 2
           ctest --test-dir build/contracts --output-on-failure
+          ctest --test-dir build/contracts -R '^experimental_native_zstd16_contract$' --no-tests=error \
+            --repeat until-fail:10 --output-on-failure --output-junit zstd-contract.xml
           ctest --test-dir build/contracts -R '(upstream_runtime_(dispatch|hostfn)_(mode|native_page)_|upstream_runtime_fs_host_contract)' --repeat until-fail:10 --output-on-failure
           ctest --test-dir build/contracts -R 'upstream_(thread|once|thread_failure|lifecycle|guest_memory|memory_tracking|sync|rmutex|rmutex_failure|event|file|file_metadata|file_failure|stream|scatter|io_queue|io_queue_failure|vector_atomic|fs_query|fs_query_failure|fs_directory|cpu_platform|vm|vm_failure|diagnostic)_contract' --repeat until-fail:10 --output-on-failure
           python3 tools/check_diagnostic.py --executable build/contracts/totk_lab_diagnostic
@@ -138,6 +147,8 @@ jobs:
           name: platform-contract-evidence
           path: |
             build/platform-audit.json
+            build/contracts/zstd-inputs.sha256
+            build/contracts/zstd-contract.xml
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14
   cpu:

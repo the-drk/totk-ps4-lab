@@ -183,3 +183,22 @@ uses `--wrap=lab_vm16_protect` to test open-phase rollback back to `READ` with
 unchanged bytes and child `SIGABRT` fail-closed termination on reseal failure.
 Local Clang Jaguar builds, GCC TSan (20x), GCC ASan/UBSan O0/O2/O3 (10x), and
 `clang --analyze` pass; hosted CI and PS4 hardware runs remain separate gates.
+## Bounded compressed resource loading
+
+The hosted M5 contract decodes a single dictionary-free Zstandard frame into
+a read-only 16 KiB image. The caller supplies the exact decoded length.
+The prototype caps compressed and decoded input at 16 MiB each and rounds
+the final mapping up to a whole page with zero padding. Decoding uses a private
+buffer, so loading temporarily holds both the decoded buffer and the final
+mapping. The one-shot decoder uses the destination for its history.
+
+The test covers frames with and without a declared content size, incorrect
+output lengths, truncated data, trailing bytes, multiple frames, checksum
+failure, skippable frames and address collisions. A successful retry at the
+same address checks that rejected input leaves the target available.
+
+Configure the hosted build with `-DTOTK_LAB_HOST_ZSTD=ON` and an installed
+libzstd development package. Build `native_zstd16_contract` and run
+`ctest -R '^experimental_native_zstd16_contract$' --output-on-failure` in
+the build directory. CI retains the selected header and library hashes.
+The private resource reader and a pinned console libzstd build remain open.
