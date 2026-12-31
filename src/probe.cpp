@@ -94,6 +94,10 @@ int main(int argc, char **argv) {
     else if (argc != 1) return 2;
 #endif
     std::puts("totk-ps4-lab platform probe v0.1.0; NO GAME RUNTIME LINKED");
+#ifdef TOTK_LAB_PS4
+    // Measured clock: about 1600 MHz, or about 2130 on a Pro with Boost Mode.
+    std::printf("machine cpu_mhz=%u\n", ps4_kit_cpu_mhz());
+#endif
     const int result = soak_seconds ? run_soak(soak_seconds) : run_probe(true);
     std::fflush(stdout);
 #ifdef TOTK_LAB_PS4

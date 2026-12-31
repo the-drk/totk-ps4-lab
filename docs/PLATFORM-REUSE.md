@@ -116,3 +116,11 @@ Use them as an example of what to record for the lab's console baselines.
 Game-specific shader packs, pipeline records, read-ahead traces and tuning
 values have different inputs from the lab's synthetic workloads.
 [Upstream status](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/README.md#status)
+
+### Platform layer (same commit)
+
+| Milestone | Finding | Effect on the lab |
+| --- | --- | --- |
+| M1, M16 | ps4-kit's packaging notes say a Pro gives an app without the Neo attribute its higher CPU clock only in Boost Mode. Neo mode also exposes a GPU that the kit's RADV does not describe. Odyssey ships without it and logs the measured clock. [Machine log](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/platform_ps4.c) | Keep `SFO_ATTRIBUTE=0x2`. Turn on Boost Mode and record the clock with console results. |
+| M3, M4 | It asks the kit to back thread stacks of 32 MiB or more lazily, 256 KiB at first, for 256 MiB guest thread requests. | A candidate for the lab's 64 MiB console stack limit. The lab's fibers allocate their own stacks, so this does not cover them. Untested here. |
+| M2 | Its save filesystem writes directly to the folder and its Commit command does nothing. Guest rename is libc `rename()`. | No evidence about directory sync or transactional saves. The lab's rename probe is still needed. |

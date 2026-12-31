@@ -96,6 +96,11 @@ Record the firmware, launch and log retrieval method, kit/Mesa identities, lab
 commit and EBOOT hashes. Keep logs and crash reports in the ignored
 `private/` directory. Record each outcome before moving to the next probe.
 
+Turn on **Settings > System > Boost Mode** before timing anything, and record
+whether it was on. The lab packages do not declare Neo mode, so a PS4 Pro
+otherwise runs them at base PS4 clocks. The platform probe and soak print the
+measured clock as `machine cpu_mhz=`: about 1600, or about 2130 with Boost Mode.
+
 1. **Basic diagnostic.** Run `totk_lab_diagnostic`. Check that the status screen
    advances, shows zero failures, stays visible for twenty seconds and returns
    to the shell. Copy `/data/totk-ps4-lab/diagnostic.jsonl` after each launch.
