@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include "file_internal.h"
+#include "file_length.h"
 
 int plat_file_write(const char *path, const void *data, size_t count) {
     char normalized[PLAT_PATH_MAX];
@@ -177,8 +178,7 @@ int64_t plat_file_size(const char *path) {
     _Static_assert(sizeof(off_t) == sizeof(int64_t), "64-bit file offsets required");
     int fd = open_readonly_regular(path);
     if (fd < 0) return -1;
-    off_t size;
-    do { size = lseek(fd, 0, SEEK_END); } while (size < 0 && errno == EINTR);
+    off_t size = lab_file_length(fd, NULL);
     int error = errno;
     int closed = close(fd);
     if (size < 0) errno = error;
@@ -223,10 +223,12 @@ int plat_file_id(PlatFile *file, PlatFileId *out) {
     struct stat info;
     int result;
     do { result = fstat(file->fd, &info); } while (result < 0 && errno == EINTR);
-    if (result < 0 || info.st_size < 0 || !S_ISREG(info.st_mode)) return 0;
+    if (result != 0 || !S_ISREG(info.st_mode)) return 0;
+    off_t size = lab_file_length(file->fd, &info);
+    if (size < 0) return 0;
     // Opaque identity units only, not a UTC timestamp API. Unsigned arithmetic
     // keeps old/pre-epoch timestamps defined. No creation-time promise on POSIX.
-    PlatFileId value = {(uint64_t)info.st_dev, (uint64_t)info.st_ino, (uint64_t)info.st_size,
+    PlatFileId value = {(uint64_t)info.st_dev, (uint64_t)info.st_ino, (uint64_t)size,
         (uint64_t)info.st_mtim.tv_sec * UINT64_C(1000000000) + (uint64_t)info.st_mtim.tv_nsec,
         (uint64_t)info.st_ctim.tv_sec * UINT64_C(1000000000) + (uint64_t)info.st_ctim.tv_nsec};
     *out = value;
@@ -238,11 +240,12 @@ const void *plat_file_map(PlatFile *file) {
     struct stat info;
     int result;
     do { result = fstat(file->fd, &info); } while (result < 0 && errno == EINTR);
-    if (result || !S_ISREG(info.st_mode) || info.st_size <= 0
-        || (uintmax_t)info.st_size > SIZE_MAX) return NULL;
+    if (result || !S_ISREG(info.st_mode)) return NULL;
+    off_t size = lab_file_length(file->fd, &info);
+    if (size <= 0 || (uintmax_t)size > SIZE_MAX) return NULL;
     // POSIX accepts a byte length; native mapping rounds the final page. Only
     // [base, base + file size) is owned by the caller. No 4 KiB policy is implied.
-    void *view = mmap(NULL, (size_t)info.st_size, PROT_READ, MAP_PRIVATE, file->fd, 0);
+    void *view = mmap(NULL, (size_t)size, PROT_READ, MAP_PRIVATE, file->fd, 0);
     return view == MAP_FAILED ? NULL : view;
 }
 

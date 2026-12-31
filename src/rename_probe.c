@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #ifdef TOTK_LAB_PS4
@@ -100,6 +101,35 @@ static int check_moved_payload(const char *path) {
                 && !memcmp(bytes, payload, sizeof(payload) - 1), error);
 }
 
+static int found_data(const char *name, int type, uint64_t bytes, void *context) {
+    if (!strcmp(name, "data")) *(int *)context = type == PLAT_FS_FILE && bytes == sizeof(payload) - 1;
+    return 1;
+}
+
+static int check_storage_consumers(const char *path, const char *directory) {
+    int listed = 0;
+    int result = plat_fs_list(directory, found_data, &listed);
+    int ok = step("listed_size", result == PLAT_FS_OK && listed,
+                  result == PLAT_FS_OK ? 0 : plat_fs_os_error());
+
+    PlatFile *file = plat_file_open(path);
+    PlatFileId id;
+    int identified = file && plat_file_id(file, &id) && id.size == sizeof(payload) - 1;
+    ok &= step("file_identity_size", identified, 0);
+    const void *view = identified ? plat_file_map(file) : NULL;
+    int mapped = view && !memcmp(view, payload, sizeof(payload) - 1);
+    if (view && munmap((void *)view, sizeof(payload) - 1)) mapped = 0;
+    ok &= step("mapped_payload", mapped, 0);
+    plat_file_close(file);
+
+    uint64_t size = 0;
+    uint8_t *contents = plat_file_read(path, &size);
+    ok &= step("whole_file_read", contents && size == sizeof(payload) - 1
+                && !memcmp(contents, payload, sizeof(payload) - 1), 0);
+    free(contents);
+    return ok;
+}
+
 static int join(char *out, const char *base, const char *leaf) {
     return snprintf(out, PLAT_PATH_MAX, "%s/%s", base, leaf) < PLAT_PATH_MAX;
 }
@@ -125,6 +155,7 @@ static int probe(const char *root) {
     ok &= check_size("moved_size", moved);
     ok &= check_source_missing(a);
     ok &= check_moved_payload(moved);
+    ok &= check_storage_consumers(moved, b);
     ok &= fs_step("make_occupied_dir", plat_fs_mkdir(c));
     ok &= step("refuse_existing", plat_fs_rename(b, c, 0) == PLAT_FS_EXISTS
                && plat_fs_kind(b) == PLAT_FS_DIR, plat_fs_os_error());
@@ -155,7 +186,9 @@ int main(int argc, char **argv) {
 #endif
     char path[PLAT_PATH_MAX];
     if (!join(path, root, "rename-probe.log") || !lab_journal_open(&journal, path)) journal_ok = 0;
-    record("begin probe=rename schema=3");
+    size_t journal_start = journal.bytes;
+    record("begin probe=rename schema=4");
+    if (journal_ok) record("observation=journal_start bytes=%zu", journal_start);
     int usable = probe(root);
     record("summary usable=%d", usable);
     if (!lab_journal_close(&journal)) journal_ok = 0;

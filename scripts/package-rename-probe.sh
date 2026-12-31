@@ -13,5 +13,5 @@ cp "$TOTK_LAB_BUILD/totk_lab_rename_probe_eboot/eboot.bin" "$TOTK_LAB_PACKAGE/st
 python3 "$ROOT/tools/diagnostic_icon.py" "$TOTK_LAB_PACKAGE/stage/sce_sys/icon0.png"
 CONTENT_ID=IV0001-RPLB00002_00-PLATFORMLAB00002 SFO_STYLE=plain SFO_ATTRIBUTE=0x2 \
     bash "$PS4_KIT/scripts/make-pkg.sh" "$TOTK_LAB_PACKAGE/stage" RPLB00002 \
-    "Recomp Rename Probe" 00.03 PLATFORMLAB00002 "$TOTK_LAB_PACKAGE/out"
+    "Recomp Rename Probe" 00.04 PLATFORMLAB00002 "$TOTK_LAB_PACKAGE/out"
 printf 'Local rename probe package only; no console validation: %s\n' "$TOTK_LAB_PACKAGE/out"

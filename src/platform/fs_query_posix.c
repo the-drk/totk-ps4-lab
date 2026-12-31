@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include "file_internal.h"
+#include "file_length.h"
 #if defined(__linux__) && !defined(__ORBIS__)
 #include <sys/syscall.h>
 #endif
@@ -266,8 +267,31 @@ int plat_fs_list(const char *path,
         if (rc < 0) { error = errno; break; }
         int type = kind(&info);
         if (type == PLAT_FS_MISSING) { error = ENOTSUP; break; }
+        uint64_t bytes = 0;
+#if defined(__ORBIS__) || defined(LAB_FILE_SIZE_SEEK)
+        if (type == PLAT_FS_FILE) {
+            int child;
+            do { child = openat(fd, entry->d_name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC); }
+            while (child < 0 && errno == EINTR);
+            if (child < 0) { error = errno; break; }
+            struct stat current;
+            do { rc = fstat(child, &current); } while (rc < 0 && errno == EINTR);
+            off_t size = -1;
+            if (rc < 0) error = errno;
+            else if (!S_ISREG(current.st_mode) || current.st_dev != info.st_dev
+                     || current.st_ino != info.st_ino) error = EAGAIN;
+            else {
+                size = lab_file_length(child, &current);
+                if (size < 0) error = errno;
+            }
+            if (close(child) && !error) error = errno;
+            if (error) break;
+            bytes = (uint64_t)size;
+        }
+#else
         if (info.st_size < 0) { error = EOVERFLOW; break; }
-        uint64_t bytes = type == PLAT_FS_FILE ? (uint64_t)info.st_size : 0;
+        if (type == PLAT_FS_FILE) bytes = (uint64_t)info.st_size;
+#endif
         if (!callback(entry->d_name, type, bytes, context)) break;
     }
     // The stream owns fd. Never retry close: the descriptor may be reused.

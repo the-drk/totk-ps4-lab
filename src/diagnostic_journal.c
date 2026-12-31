@@ -1,5 +1,6 @@
 // Private diagnostic records only. Not a general file or game-save API.
 #include "diagnostic_journal.h"
+#include "platform/file_length.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdint.h>
@@ -16,12 +17,13 @@ static int open_journal(LabJournal *journal, const char *path, int extra_flags) 
     struct stat info;
     int rc;
     do { rc = fstat(fd, &info); } while (rc < 0 && errno == EINTR);
-    if (rc || !S_ISREG(info.st_mode) || info.st_size < 0 || (uint64_t)info.st_size > LAB_JOURNAL_LIMIT) {
+    off_t size = rc == 0 && S_ISREG(info.st_mode) ? lab_file_length(fd, &info) : -1;
+    if (size < 0 || (uint64_t)size > LAB_JOURNAL_LIMIT) {
         (void)close(fd); // Never retry close: the descriptor may have been reused.
         return fail(journal);
     }
     journal->fd = fd;
-    journal->bytes = (size_t)info.st_size;
+    journal->bytes = (size_t)size;
     return 1;
 }
 int lab_journal_open(LabJournal *journal, const char *path) {

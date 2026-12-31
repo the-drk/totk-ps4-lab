@@ -242,6 +242,7 @@ if(TOTK_PC_SOURCE)
             target_link_options(${target} PRIVATE -Wl,--wrap=fsync -Wl,--wrap=stat)
         endforeach()
         target_compile_definitions(rename_probe_seek_contract PRIVATE LAB_FILE_SIZE_SEEK)
+        target_link_options(rename_probe_seek_contract PRIVATE -Wl,--wrap=fstat -Wl,--wrap=fstatat -Wl,--wrap=mmap)
         foreach(case "totk_lab_rename_probe;rename_probe;0;1;none"
                      "rename_probe_fault_contract;rename_probe_no_dirsync;1;0;dirsync"
                      "rename_probe_fault_contract;rename_probe_bad_moved_size;1;0;size"

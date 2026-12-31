@@ -115,12 +115,15 @@ measured clock as `machine cpu_mhz=`: about 1600, or about 2130 with Boost Mode.
    and a clean exit. Record memory observations where available. If progress
    stops, capture the last line and stop using the normal test-runner controls.
 4. **Rename and sync.** Run `totk_lab_rename_probe`. Copy
-   `/data/totk-ps4-lab/rename-probe.log`. In package 00.03 (schema 3), require
+   `/data/totk-ps4-lab/rename-probe.log`. In package 00.04 (schema 4), require
    successful `source_size_before`, `rename_dir`, `moved_size`,
    `source_missing`, `moved_payload`, `refuse_existing`, `sync_parent_dir`, `sync_child_dir` and
    `rename_dir_durable` steps and `summary usable=1`. Record the hard-link
    result independently. The probe uses synthetic data and exercises live
    namespace and sync calls. Save recovery needs a separate runtime test.
+   Schema 4 also checks `listed_size`, `file_identity_size`,
+   `mapped_payload` and `whole_file_read`. The `journal_start` observation
+   gives the existing log byte count before the new run.
 5. **Offscreen draw.** Run `vulkan_draw_probe` and save the output. Look for
    the 100, 500, 1,000 and 2,500 draw cases, uniform snapshots, compute and
    texture readback, dirty patch and clean reuse, and fence retirement.
@@ -173,7 +176,10 @@ eight bytes. The source lookup, occupied-destination refusal, both
 directory sync calls and the return rename passed. Hard linking again
 reported errno 78 and remains optional for this probe.
 
-This establishes the seek-based size query for the probe on console.
-File identity, mapping lengths, directory listing sizes and journal size
-accounting still consume metadata sizes and need separate validation.
-Console save recovery and power-loss durability remain open.
+Package 00.04 applies the same EOF measurement to file identity, mapping
+lengths, directory listing sizes and journal size accounting. The hosted
+schema 4 contract injects incorrect sizes into `stat`, `fstat` and
+`fstatat`, checks the exact length passed to `mmap`, verifies the bytes of
+the whole-file read, and validates the starting length when the log is
+opened again. Schema 4 console execution, save recovery and power-loss
+durability remain open.
