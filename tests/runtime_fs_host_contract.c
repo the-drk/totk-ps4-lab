@@ -5,6 +5,7 @@
 #include "host.h"
 #include "runtime_fs16_contract.h"
 #include "platform.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,6 +138,26 @@ static int fail_commit, failed_renames;
 static int publish_then_fail;
 static int fail_superseded_cleanup, cleanup_failures;
 
+// Two closers of one handle meet just before the lock that releases the slot.
+static _Thread_local int racing_close;
+static pthread_barrier_t close_barrier;
+static int null_closes;
+
+void __real_plat_mutex_lock(PlatMutex *mutex);
+void __wrap_plat_mutex_lock(PlatMutex *mutex) {
+    if (racing_close) {
+        racing_close = 0;
+        pthread_barrier_wait(&close_barrier);
+    }
+    __real_plat_mutex_lock(mutex);
+}
+
+void __real_plat_file_close(PlatFile *file);
+void __wrap_plat_file_close(PlatFile *file) {
+    if (!file) __atomic_add_fetch(&null_closes, 1, __ATOMIC_RELAXED);
+    __real_plat_file_close(file);
+}
+
 int __real_plat_fs_unlink(const char *path);
 int __wrap_plat_fs_unlink(const char *path) {
     static const char held[] = "/save-tx/ready-0000000001/slot_00/b.bin";
@@ -178,6 +199,27 @@ int __wrap_plat_fs_rename(const char *from, const char *to, int durable) {
     return result;
 }
 
+static void *close_thread(void *argument) {
+    racing_close = 1;
+    hostfn_override(S_CLOSE_FILE)(argument);
+    return NULL;
+}
+
+static int close_race(uint64_t handle) {
+    static _Alignas(64) Cpu cpus[2];
+    pthread_t threads[2];
+    REQUIRE(!pthread_barrier_init(&close_barrier, NULL, 2));
+    for (int i = 0; i < 2; ++i) {
+        cpus[i] = *cpu;
+        cpus[i].x[0] = handle;
+        REQUIRE(!pthread_create(&threads[i], NULL, close_thread, &cpus[i]));
+    }
+    for (int i = 0; i < 2; ++i) REQUIRE(!pthread_join(threads[i], NULL));
+    // Reached only when neither closer was rejected.
+    printf("double close accepted null_closes=%d\n", null_closes);
+    return 0;
+}
+
 static int recovery_command(const char *command, const char *argument) {
     const char *paths[] = {"save:/slot_00/a.bin", "save:/slot_00/b.bin"};
     const char *initial[] = {"old-a", "old-b"};
@@ -192,6 +234,10 @@ static int recovery_command(const char *command, const char *argument) {
         for (size_t i = 0; i < 2; ++i)
             REQUIRE(RES(S_WRITE_AT_ONCE, U(paths[i]), U(initial[i]), 5) == 0);
         REQUIRE(commit_sync("save") && !fs_save_busy());
+    } else if (!strcmp(command, "double-close")) {
+        uint64_t handle = 0;
+        REQUIRE(RES(S_OPEN_FILE, U(&handle), U(paths[0]), FS_OPEN_READ) == 0);
+        return close_race(handle);
     } else if (!strcmp(command, "interrupt") || !strcmp(command, "fail")) {
         int fail = !strcmp(command, "fail");
         REQUIRE(argument[1] == '\0' && argument[0] >= '1' && argument[0] <= (fail ? '9' : '5'));

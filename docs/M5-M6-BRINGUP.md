@@ -81,6 +81,11 @@ bash scripts/build-vulkan-probe.sh \
     -DPS4_MESA_SRC=/path/to/mesa -DPS4_MESA_BUILD=/path/to/mesa-build
 ```
 
+The locked `e06a015` predates the kit's Mesa patch 0035 (`d01df4b`), which
+splits multi-record indirect draws because the console's command processor
+hangs on them. The draw probe issues no indirect draws. Build any renderer
+that does against a kit containing that patch.
+
 The target uses `ps4_kit_app`, `ps4_kit_link_mesa` and the kit's C loader
 entry point. That ABI was present at the locked `e06a015` revision and in
 the reviewed [ps4-kit head](https://github.com/the-drk/ps4-kit/tree/a59130492a134443ba7ce747e56968127fe11142).

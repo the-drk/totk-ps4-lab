@@ -202,6 +202,18 @@ first; the second is lost, because upstream does not advance `ready-<n>` after
 the first error and the next staging rename finds that name taken. If PS4
 rejects directory `fsync` every time, this is what saving would look like.
 
+## Handle close race
+
+In the pinned `close_file`, validating a handle and freeing its slot take the
+lock separately. Two threads closing one handle can both pass; the second
+then closes a null file and reports nothing. If another open reused the slot
+in between, it could close that new file instead (by inspection, not tested).
+`patches/fs-host-handle-close.patch` backports upstream `e5b315a5` so both
+happen under one lock. `upstream_runtime_fs_host_close_race` forces the
+interleaving: the pinned build accepts both closes and the candidate stops on
+the second. Upstream's matching `romfs.c` change is not built or tested here.
+A guest that closes a handle after its slot was reused is still not caught.
+
 ## Intentional policy boundary (`plat_file_set_readonly`)
 
 Upstream `fs_host.c`'s own internal `probe_fs()` / `probe_save_tx()` calls

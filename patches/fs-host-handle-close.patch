@@ -1,0 +1,30 @@
+Backport of single-lock handle close from valentderah/totk-pc-recomp
+e5b315a5fe46cf1bbb7a4cdd2e2b5ac502d093b9, runtime/fs_host.c only (romfs.c is not built here).
+Copyright (c) 2026 Valiantsin Dzerakh. Adapted upstream from MacNativeGames dc53be38 (MIT).
+Upstream runtime and changes are MIT licensed. Keep the notices in fs_host.c.
+
+--- fs_host.c
++++ fs_host.c
+@@ -1089,11 +1089,18 @@
+         romfs_close(h);
+         return;
+     }
+-    if (!file_of(h, NULL, NULL)) rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
++    if (h < FILE_BASE || h >= FILE_BASE + NFILES)
++        rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
++    // Validate and free under one lock so concurrent closes of the same handle cannot both pass.
+     plat_mutex_lock(&lock);
+-    PlatFile *f = files[h - FILE_BASE].h;
+-    int save = files[h - FILE_BASE].save;
+-    files[h - FILE_BASE] = (File){0};
++    File *slot = &files[h - FILE_BASE];
++    PlatFile *f = slot->h;
++    if (!f) {
++        plat_mutex_unlock(&lock);
++        rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
++    }
++    int save = slot->save;
++    *slot = (File){0};
+     plat_mutex_unlock(&lock);
+     plat_file_close(f);
+     if (save) {
