@@ -16,6 +16,12 @@ typedef struct {
 // The image is private until fully copied/sealed; any failure discards it.
 LabNativeImage16 *lab_native_image16_new(uintptr_t exact, size_t bytes,
     const LabNativeImageSegment16 *segments, size_t count);
+// Apply packed ELF64 RELR entries before sealing a private data image.
+// Target offsets are image-relative and the supported encoding advances
+// monotonically. Guest load bias can differ from the hosted mapping address.
+LabNativeImage16 *lab_native_image16_new_relr(uintptr_t exact, size_t bytes,
+    const LabNativeImageSegment16 *segments, size_t count, uint64_t bias,
+    const uint64_t *entries, size_t entry_count);
 // Same layout rules, but return sole ownership of a watched VM for native
 // consumers. Initialization is clean. Use prepare_write before kernel writes
 // or route first-store faults. Quiesce users before reset and lab_vm16_free.

@@ -151,6 +151,35 @@ jobs:
             build/contracts/zstd-contract.xml
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14
+  graphics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install hosted Vulkan dependencies
+        run: sudo apt-get update && sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers glslang-tools vulkan-validationlayers
+      - name: Run offscreen draws under Vulkan validation
+        run: |
+          cmake -S . -B build/vulkan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DTOTK_LAB_HOST_VULKAN=ON
+          cmake --build build/vulkan --target vulkan_draw_probe
+          lvp_icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test "${#lvp_icds[@]}" -eq 1 && test -f "${lvp_icds[0]}"
+          export VK_DRIVER_FILES="${lvp_icds[0]}"
+          export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
+          export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
+          ctest --test-dir build/vulkan -R '^hosted_vulkan_draw_probe$' --no-tests=error --output-on-failure --output-junit draw-probe.xml
+          if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD' build/vulkan/Testing/Temporary/LastTest.log; then
+            cat build/vulkan/Testing/Temporary/LastTest.log
+            exit 1
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: hosted-vulkan-draw-evidence
+          path: |
+            build/vulkan/draw-probe.xml
+            build/vulkan/Testing/Temporary/LastTest.log
+          retention-days: 14
   cpu:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

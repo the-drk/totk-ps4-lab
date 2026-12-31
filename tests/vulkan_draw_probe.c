@@ -1,0 +1,357 @@
+#define _POSIX_C_SOURCE 200809L
+#include <vulkan/vulkan.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#define VK_CHECK(expr) do { VkResult code = (expr); if (code != VK_SUCCESS) { \
+    fprintf(stderr, "%s returned %d\n", #expr, code); exit(1); \
+} } while (0)
+#define REQUIRE(expr) do { if (!(expr)) { \
+    fprintf(stderr, "Vulkan draw probe line %d: %s\n", __LINE__, #expr); exit(1); \
+} } while (0)
+
+enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
+static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+
+typedef struct {
+    VkPhysicalDevice physical;
+    VkPhysicalDeviceProperties properties;
+    uint32_t family, timestamp_bits;
+} DeviceChoice;
+
+static DeviceChoice select_device(VkInstance instance) {
+    uint32_t count = 0;
+    VK_CHECK(vkEnumeratePhysicalDevices(instance, &count, NULL));
+    REQUIRE(count);
+    VkPhysicalDevice *devices = calloc(count, sizeof(*devices));
+    REQUIRE(devices);
+    VK_CHECK(vkEnumeratePhysicalDevices(instance, &count, devices));
+    DeviceChoice choice = {0};
+    for (uint32_t i = 0; i < count && !choice.physical; ++i) {
+        VkFormatProperties formats;
+        vkGetPhysicalDeviceFormatProperties(devices[i], format, &formats);
+        VkFormatFeatureFlags required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
+            VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+        if ((formats.optimalTilingFeatures & required) != required) continue;
+        uint32_t families = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &families, NULL);
+        VkQueueFamilyProperties *queues = calloc(families, sizeof(*queues));
+        REQUIRE(queues);
+        vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &families, queues);
+        for (uint32_t j = 0; j < families; ++j) {
+            if (queues[j].queueCount && (queues[j].queueFlags & VK_QUEUE_GRAPHICS_BIT) &&
+                queues[j].timestampValidBits) {
+                choice.physical = devices[i];
+                choice.family = j;
+                choice.timestamp_bits = queues[j].timestampValidBits;
+                vkGetPhysicalDeviceProperties(devices[i], &choice.properties);
+                break;
+            }
+        }
+        free(queues);
+    }
+    free(devices);
+    REQUIRE(choice.physical && choice.timestamp_bits <= 64);
+    return choice;
+}
+
+static VkDeviceMemory allocate(VkDevice device, VkPhysicalDevice physical,
+    VkMemoryRequirements requirements, VkMemoryPropertyFlags required) {
+    VkPhysicalDeviceMemoryProperties memory;
+    vkGetPhysicalDeviceMemoryProperties(physical, &memory);
+    for (uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+        if (!(requirements.memoryTypeBits & (UINT32_C(1) << i)) ||
+            (memory.memoryTypes[i].propertyFlags & required) != required) continue;
+        VkMemoryAllocateInfo info = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = requirements.size, .memoryTypeIndex = i,
+        };
+        VkDeviceMemory result;
+        VK_CHECK(vkAllocateMemory(device, &info, NULL, &result));
+        return result;
+    }
+    REQUIRE(0 && "required Vulkan memory type unavailable");
+    return VK_NULL_HANDLE;
+}
+
+static VkShaderModule load_shader(VkDevice device, const char *path) {
+    FILE *file = fopen(path, "rb");
+    REQUIRE(file && fseek(file, 0, SEEK_END) == 0);
+    long length = ftell(file);
+    REQUIRE(length > 0 && length <= 65536 && length % 4 == 0);
+    rewind(file);
+    uint32_t *words = malloc((size_t)length);
+    REQUIRE(words && fread(words, 1, (size_t)length, file) == (size_t)length);
+    REQUIRE(fclose(file) == 0);
+    VkShaderModuleCreateInfo info = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        .codeSize = (size_t)length, .pCode = words};
+    VkShaderModule shader;
+    VK_CHECK(vkCreateShaderModule(device, &info, NULL, &shader));
+    free(words);
+    return shader;
+}
+
+static VkPipeline make_pipeline(VkDevice device, VkPipelineLayout layout, VkRenderPass pass,
+    const char *vertex, const char *fragment) {
+    VkPipelineShaderStageCreateInfo stages[] = {
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = load_shader(device, vertex), .pName = "main"},
+        {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+         .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = load_shader(device, fragment), .pName = "main"},
+    };
+    VkPipelineVertexInputStateCreateInfo input = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo assembly = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
+        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
+    VkViewport viewport = {0, 0, SIDE, SIDE, 0, 1};
+    VkRect2D rectangle = {{0, 0}, {SIDE, SIDE}};
+    VkPipelineViewportStateCreateInfo area = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+        .viewportCount = 1, .pViewports = &viewport, .scissorCount = 1, .pScissors = &rectangle};
+    VkPipelineRasterizationStateCreateInfo raster = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+        .polygonMode = VK_POLYGON_MODE_FILL, .lineWidth = 1};
+    VkPipelineMultisampleStateCreateInfo samples = {.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+        .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
+    VkPipelineColorBlendAttachmentState channels = {
+        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+            VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT};
+    VkPipelineColorBlendStateCreateInfo blend = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .attachmentCount = 1, .pAttachments = &channels};
+    VkDynamicState scissor = VK_DYNAMIC_STATE_SCISSOR;
+    VkPipelineDynamicStateCreateInfo dynamic = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+        .dynamicStateCount = 1, .pDynamicStates = &scissor};
+    VkGraphicsPipelineCreateInfo info = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+        .stageCount = 2, .pStages = stages, .pVertexInputState = &input, .pInputAssemblyState = &assembly,
+        .pViewportState = &area, .pRasterizationState = &raster, .pMultisampleState = &samples,
+        .pColorBlendState = &blend, .pDynamicState = &dynamic, .layout = layout, .renderPass = pass};
+    VkPipeline pipeline;
+    VK_CHECK(vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &info, NULL, &pipeline));
+    for (size_t i = 0; i < 2; ++i) vkDestroyShaderModule(device, stages[i].module, NULL);
+    return pipeline;
+}
+
+static uint64_t now_ns(void) {
+    struct timespec time;
+    REQUIRE(clock_gettime(CLOCK_MONOTONIC, &time) == 0);
+    return (uint64_t)time.tv_sec * UINT64_C(1000000000) + (uint64_t)time.tv_nsec;
+}
+
+typedef struct {
+    VkDevice device;
+    VkQueue queue;
+    VkImage image;
+    VkBuffer readback;
+    VkDeviceMemory readback_memory;
+    VkFramebuffer framebuffer;
+    VkRenderPass pass;
+    VkPipelineLayout layout;
+    VkPipeline pipeline;
+    VkCommandBuffer draw, copy;
+    VkFence fence;
+    VkSemaphore rendered;
+    VkQueryPool timestamps;
+    const unsigned char *pixels;
+} Probe;
+
+static unsigned pixel_index(unsigned draw, unsigned sample) {
+    return (draw * 17 + sample) % (SIDE * SIDE);
+}
+
+static unsigned color_pattern(unsigned draw, unsigned sample) {
+    return 1 + (draw + sample) % 7;
+}
+
+static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, unsigned sample) {
+    uint64_t begin = now_ns();
+    VK_CHECK(vkResetFences(probe->device, 1, &probe->fence));
+    VK_CHECK(vkResetCommandBuffer(probe->draw, 0));
+    VkCommandBufferBeginInfo command_info = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    VK_CHECK(vkBeginCommandBuffer(probe->draw, &command_info));
+    vkCmdResetQueryPool(probe->draw, probe->timestamps, 0, 2);
+    vkCmdWriteTimestamp(probe->draw, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, probe->timestamps, 0);
+    VkClearValue clear = {.color = {.float32 = {0, 0, 0, 1}}};
+    VkRenderPassBeginInfo render = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+        .renderPass = probe->pass, .framebuffer = probe->framebuffer,
+        .renderArea = {{0, 0}, {SIDE, SIDE}}, .clearValueCount = 1, .pClearValues = &clear};
+    vkCmdBeginRenderPass(probe->draw, &render, VK_SUBPASS_CONTENTS_INLINE);
+    vkCmdBindPipeline(probe->draw, VK_PIPELINE_BIND_POINT_GRAPHICS, probe->pipeline);
+    for (unsigned i = 0; i < draws; ++i) {
+        unsigned pixel = pixel_index(i, sample);
+        unsigned pattern = color_pattern(i, sample);
+        VkRect2D scissor = {{(int32_t)(pixel % SIDE), (int32_t)(pixel / SIDE)}, {1, 1}};
+        vkCmdSetScissor(probe->draw, 0, 1, &scissor);
+        float color[] = {(float)(pattern & 1), (float)((pattern >> 1) & 1),
+                         (float)((pattern >> 2) & 1), 1};
+        vkCmdPushConstants(probe->draw, probe->layout, VK_SHADER_STAGE_FRAGMENT_BIT,
+            0, sizeof(color), color);
+        vkCmdDraw(probe->draw, 3, 1, 0, 0);
+    }
+    vkCmdEndRenderPass(probe->draw);
+    vkCmdWriteTimestamp(probe->draw, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, probe->timestamps, 1);
+    VkImageMemoryBarrier image_barrier = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = probe->image, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &image_barrier);
+    VK_CHECK(vkEndCommandBuffer(probe->draw));
+    uint64_t record = now_ns() - begin;
+    VkPipelineStageFlags transfer = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    VkSubmitInfo submits[] = {
+        {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &probe->draw,
+         .signalSemaphoreCount = 1, .pSignalSemaphores = &probe->rendered},
+        {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &probe->copy,
+         .waitSemaphoreCount = 1, .pWaitSemaphores = &probe->rendered, .pWaitDstStageMask = &transfer},
+    };
+    begin = now_ns();
+    VK_CHECK(vkQueueSubmit(probe->queue, 2, submits, probe->fence));
+    uint64_t submission = now_ns() - begin;
+    begin = now_ns();
+    VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
+    uint64_t wait = now_ns() - begin;
+    uint64_t ticks[2];
+    VK_CHECK(vkGetQueryPoolResults(probe->device, probe->timestamps, 0, 2,
+        sizeof(ticks), ticks, sizeof(*ticks), VK_QUERY_RESULT_64_BIT));
+    uint64_t mask = UINT64_MAX >> (64 - choice.timestamp_bits);
+    double device_time = ((ticks[1] - ticks[0]) & mask) * (double)choice.properties.limits.timestampPeriod;
+    VkMappedMemoryRange range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = probe->readback_memory, .offset = 0, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
+    unsigned char expected[SIDE * SIDE] = {0};
+    for (unsigned i = 0; i < draws; ++i)
+        expected[pixel_index(i, sample)] = (unsigned char)color_pattern(i, sample);
+    for (unsigned i = 0; i < SIDE * SIDE; ++i) {
+        unsigned pattern = expected[i];
+        unsigned char color[] = {pattern & 1 ? 255 : 0, pattern & 2 ? 255 : 0,
+                                 pattern & 4 ? 255 : 0, 255};
+        if (memcmp(probe->pixels + i * 4, color, sizeof(color))) {
+            fprintf(stderr, "draw count %u, sample %u, pixel %u does not match RGBA oracle\n",
+                draws, sample, i);
+            exit(1);
+        }
+    }
+    printf("draws=%u sample=%u record_ns=%llu submit_ns=%llu render_device_ns=%.0f fence_wait_ns=%llu\n",
+        draws, sample, (unsigned long long)record, (unsigned long long)submission,
+        device_time, (unsigned long long)wait);
+}
+
+static void record_copy(const Probe *probe) {
+    VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    VK_CHECK(vkBeginCommandBuffer(probe->copy, &begin));
+    VkBufferImageCopy copy = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageExtent = {SIDE, SIDE, 1}};
+    vkCmdCopyImageToBuffer(probe->copy, probe->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        probe->readback, 1, &copy);
+    VkMemoryBarrier host_barrier = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(probe->copy, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+        0, 1, &host_barrier, 0, NULL, 0, NULL);
+    VK_CHECK(vkEndCommandBuffer(probe->copy));
+}
+
+int main(int argc, char **argv) {
+    REQUIRE(argc == 3);
+    VkApplicationInfo app = {.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
+        .pApplicationName = "Asset-free draw probe", .apiVersion = VK_API_VERSION_1_1};
+    VkInstanceCreateInfo instance_info = {.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO, .pApplicationInfo = &app};
+    VkInstance instance;
+    VK_CHECK(vkCreateInstance(&instance_info, NULL, &instance));
+    DeviceChoice choice = select_device(instance);
+    const VkPhysicalDeviceLimits *limits = &choice.properties.limits;
+    printf("device=%s driver=%u timestamp_bits=%u timestamp_period_ns=%.3f push_constant_bytes=%u sampled_images_per_stage=%u\n",
+        choice.properties.deviceName, choice.properties.driverVersion, choice.timestamp_bits,
+        limits->timestampPeriod, limits->maxPushConstantsSize, limits->maxPerStageDescriptorSampledImages);
+    float priority = 1;
+    VkDeviceQueueCreateInfo queue_info = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
+        .queueFamilyIndex = choice.family, .queueCount = 1, .pQueuePriorities = &priority};
+    VkDeviceCreateInfo device_info = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+        .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue_info};
+    Probe probe = {0};
+    VK_CHECK(vkCreateDevice(choice.physical, &device_info, NULL, &probe.device));
+    vkGetDeviceQueue(probe.device, choice.family, 0, &probe.queue);
+    VkImageCreateInfo image_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = {SIDE, SIDE, 1},
+        .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+    VK_CHECK(vkCreateImage(probe.device, &image_info, NULL, &probe.image));
+    VkMemoryRequirements requirements;
+    vkGetImageMemoryRequirements(probe.device, probe.image, &requirements);
+    VkDeviceMemory image_memory = allocate(probe.device, choice.physical, requirements, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VK_CHECK(vkBindImageMemory(probe.device, probe.image, image_memory, 0));
+    VkBufferCreateInfo buffer_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = PIXEL_BYTES, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    VK_CHECK(vkCreateBuffer(probe.device, &buffer_info, NULL, &probe.readback));
+    vkGetBufferMemoryRequirements(probe.device, probe.readback, &requirements);
+    probe.readback_memory = allocate(probe.device, choice.physical, requirements, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    VK_CHECK(vkBindBufferMemory(probe.device, probe.readback, probe.readback_memory, 0));
+    void *mapping;
+    VK_CHECK(vkMapMemory(probe.device, probe.readback_memory, 0, VK_WHOLE_SIZE, 0, &mapping));
+    probe.pixels = mapping;
+    VkImageViewCreateInfo view_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = probe.image, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
+        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    VkImageView view;
+    VK_CHECK(vkCreateImageView(probe.device, &view_info, NULL, &view));
+    VkAttachmentDescription attachment = {.format = format, .samples = VK_SAMPLE_COUNT_1_BIT,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE, .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED, .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkAttachmentReference color = {0, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL};
+    VkSubpassDescription subpass = {.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
+        .colorAttachmentCount = 1, .pColorAttachments = &color};
+    VkRenderPassCreateInfo pass_info = {.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
+        .attachmentCount = 1, .pAttachments = &attachment, .subpassCount = 1, .pSubpasses = &subpass};
+    VK_CHECK(vkCreateRenderPass(probe.device, &pass_info, NULL, &probe.pass));
+    VkFramebufferCreateInfo framebuffer_info = {.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
+        .renderPass = probe.pass, .attachmentCount = 1, .pAttachments = &view, .width = SIDE, .height = SIDE, .layers = 1};
+    VK_CHECK(vkCreateFramebuffer(probe.device, &framebuffer_info, NULL, &probe.framebuffer));
+    VkPushConstantRange color_range = {.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT, .offset = 0, .size = 4 * sizeof(float)};
+    VkPipelineLayoutCreateInfo layout_info = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .pushConstantRangeCount = 1, .pPushConstantRanges = &color_range};
+    VK_CHECK(vkCreatePipelineLayout(probe.device, &layout_info, NULL, &probe.layout));
+    probe.pipeline = make_pipeline(probe.device, probe.layout, probe.pass, argv[1], argv[2]);
+    VkCommandPoolCreateInfo pool_info = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = choice.family};
+    VkCommandPool pool;
+    VK_CHECK(vkCreateCommandPool(probe.device, &pool_info, NULL, &pool));
+    VkCommandBufferAllocateInfo command_info = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+        .commandPool = pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 2};
+    VkCommandBuffer commands[2];
+    VK_CHECK(vkAllocateCommandBuffers(probe.device, &command_info, commands));
+    probe.draw = commands[0];
+    probe.copy = commands[1];
+    record_copy(&probe);
+    VkFenceCreateInfo fence_info = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    VK_CHECK(vkCreateFence(probe.device, &fence_info, NULL, &probe.fence));
+    VkSemaphoreCreateInfo semaphore_info = {.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+    VK_CHECK(vkCreateSemaphore(probe.device, &semaphore_info, NULL, &probe.rendered));
+    VkQueryPoolCreateInfo query_info = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO,
+        .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
+    VK_CHECK(vkCreateQueryPool(probe.device, &query_info, NULL, &probe.timestamps));
+    const unsigned draws[] = {100, 500, 1000, 2500};
+    for (size_t i = 0; i < sizeof(draws) / sizeof(*draws); ++i)
+        for (unsigned sample = 0; sample < 3; ++sample) run_frame(&probe, choice, draws[i], sample);
+
+    vkDestroyQueryPool(probe.device, probe.timestamps, NULL);
+    vkDestroySemaphore(probe.device, probe.rendered, NULL);
+    vkDestroyFence(probe.device, probe.fence, NULL);
+    vkDestroyCommandPool(probe.device, pool, NULL);
+    vkDestroyPipeline(probe.device, probe.pipeline, NULL);
+    vkDestroyPipelineLayout(probe.device, probe.layout, NULL);
+    vkDestroyFramebuffer(probe.device, probe.framebuffer, NULL);
+    vkDestroyRenderPass(probe.device, probe.pass, NULL);
+    vkDestroyImageView(probe.device, view, NULL);
+    vkDestroyImage(probe.device, probe.image, NULL);
+    vkFreeMemory(probe.device, image_memory, NULL);
+    vkUnmapMemory(probe.device, probe.readback_memory);
+    vkDestroyBuffer(probe.device, probe.readback, NULL);
+    vkFreeMemory(probe.device, probe.readback_memory, NULL);
+    vkDestroyDevice(probe.device, NULL);
+    vkDestroyInstance(instance, NULL);
+    puts("PASS offscreen Vulkan draw and readback");
+    return 0;
+}

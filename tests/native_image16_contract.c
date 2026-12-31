@@ -4,7 +4,48 @@
 #include <stdio.h>
 #include <string.h>
 static void check(int ok) { if (!ok) abort(); }
+
+static void check_relr(void) {
+    enum { PAGE = LAB_VM16_PAGE };
+#if defined(__ORBIS__)
+    const uintptr_t exact = 0;
+#else
+    const uintptr_t exact = UINT64_C(0x63000000);
+#endif
+    const uint64_t bias = UINT64_C(0x100000000);
+    uint64_t data[2 * PAGE / sizeof(uint64_t)] = {0};
+    data[PAGE / 8 - 1] = 7;
+    data[0] = UINT64_MAX;
+    LabNativeImageSegment16 segments[] = {
+        {{0, 2 * PAGE, LAB_VM16_READ}, data, sizeof(data)},
+        {{3 * PAGE, PAGE, LAB_VM16_NONE}, NULL, 0},
+    };
+    // Direct word at the end of page 0, then low and high bitmap bits on
+    // page 1, a second bitmap, and a later direct entry.
+    uint64_t entries[] = {PAGE - 8, UINT64_C(0x8000000000000003), 3, PAGE + 1024};
+    const uint64_t invalid[][2] = {
+        {3, PAGE}, {PAGE - 4, PAGE}, {PAGE - 8, PAGE - 8},
+        {PAGE - 8, 2 * PAGE}, {PAGE - 8, 3 * PAGE}, {PAGE - 8, 4 * PAGE},
+        {PAGE - 8, 0}, {0, PAGE}, {2 * PAGE - 8, 3},
+        {PAGE - 8, UINT64_MAX - 7},
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+        check(!lab_native_image16_new_relr(exact, 4 * PAGE, segments, 2, bias, invalid[i], 2));
+    check(!lab_native_image16_new_relr(exact, 4 * PAGE, segments, 2, bias, NULL, 1));
+    LabNativeImage16 *image = lab_native_image16_new_relr(exact, 4 * PAGE, segments, 2, bias,
+        entries, sizeof(entries) / sizeof(*entries));
+    check(image != NULL);
+    const uint64_t *words = lab_native_image16_base(image);
+    check((!exact || (uintptr_t)words == exact) && words[0] == UINT64_MAX);
+    check(words[PAGE / 8 - 1] == bias + 7 && words[PAGE / 8] == bias);
+    check(words[PAGE / 8 + 61] == 0 && words[PAGE / 8 + 62] == bias);
+    check(words[PAGE / 8 + 63] == bias && words[PAGE / 8 + 128] == bias);
+    check(data[PAGE / 8 - 1] == 7 && data[PAGE / 8] == 0);
+    lab_native_image16_free(image);
+}
+
 int main(void) {
+    check_relr();
     const unsigned char data[] = {1, 2, 3, 4};
     LabNativeImageSegment16 segments[] = {
         {{0, LAB_VM16_PAGE, LAB_VM16_READ}, data, sizeof(data)},

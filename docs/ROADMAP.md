@@ -22,7 +22,7 @@
 - [ ] M17 Stability and campaign qualification (M16).
 - [ ] M18 Reproducible private build and rollback (M17).
 
-## Hosted progress toward M2–M5
+## Hosted progress toward M2–M6
 
 The [service census](PLATFORM-SERVICE-COMPLETION.md#m2-service-inventory-for-the-ps4-pro-plan)
 tracks 72 adapter gaps, with 46 observed across compiled runtime objects.
@@ -39,6 +39,10 @@ The M5 resource contract loads bounded Zstandard frames from memory or file
 slices into read-only 16 KiB images using synthetic payloads. Private resource
 indexing and the console decoder build remain open.
 See [bounded compressed resource loading](NATIVE-VM-CONSUMERS.md#bounded-compressed-resource-loading).
+
+M5 also validates ELF64 RELR relocation when building native data images.
+M6 runs the four draw workloads offscreen with Vulkan validation and checks
+each rendered pixel. See [loader and graphics evidence](M5-M6-BRINGUP.md).
 
 The hosted frame-policy contract now covers the M15 control logic. It starts at
 1280×720, drops to 960×540 after sustained GPU-bound pressure, recovers only
