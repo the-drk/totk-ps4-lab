@@ -726,6 +726,245 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
     puts("PASS staged texture upload, layout transition, sampler readback and fence-gated retirement");
 }
 
+enum { REPLAY_SLOTS = 2, REPLAY_FRAMES = 3 };
+
+typedef struct {
+    VkImage texture;
+    VkDeviceMemory texture_memory;
+    VkImageView view;
+    VkBuffer staging;
+    VkDeviceMemory staging_memory;
+    unsigned char *staging_mapping;
+    VkBuffer readback;
+    VkDeviceMemory readback_memory;
+    unsigned char *readback_pixels;
+    VkDescriptorSet set;
+    VkCommandBuffer command;
+    VkFence fence;
+    unsigned char expected[PIXEL_BYTES];
+} ReplaySlot;
+
+static void replay_pattern(unsigned char *out, unsigned seed) {
+    for (unsigned y = 0; y < SIDE; ++y) {
+        for (unsigned x = 0; x < SIDE; ++x) {
+            size_t off = (size_t)(y * SIDE + x) * 4u;
+            out[off + 0] = (unsigned char)(x * 4u + seed);
+            out[off + 1] = (unsigned char)(y * 4u + seed * 3u);
+            out[off + 2] = (unsigned char)((x ^ y) * 3u + seed * 5u);
+            out[off + 3] = (unsigned char)(255u - (x + y) - seed);
+        }
+    }
+}
+
+static void record_replay_frame(const Probe *probe, const ReplaySlot *slot,
+    VkPipeline pipeline, VkPipelineLayout layout, VkImageLayout old_layout,
+    unsigned seed) {
+    replay_pattern(slot->staging_mapping, seed);
+    VkMappedMemoryRange flush_range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = slot->staging_memory, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &flush_range));
+    VK_CHECK(vkResetCommandBuffer(slot->command, 0));
+    VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    VK_CHECK(vkBeginCommandBuffer(slot->command, &begin));
+    VkImageMemoryBarrier to_dst = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .srcAccessMask = old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            ? VK_ACCESS_SHADER_READ_BIT : 0,
+        .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+        .oldLayout = old_layout, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = slot->texture, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    vkCmdPipelineBarrier(slot->command,
+        old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+            ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &to_dst);
+    VkBufferImageCopy region = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageExtent = {SIDE, SIDE, 1}};
+    vkCmdCopyBufferToImage(slot->command, slot->staging, slot->texture,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    VkImageMemoryBarrier to_sample = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
+        .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        .newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .image = slot->texture, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    vkCmdPipelineBarrier(slot->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &to_sample);
+    vkCmdBindPipeline(slot->command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    vkCmdBindDescriptorSets(slot->command, VK_PIPELINE_BIND_POINT_COMPUTE, layout,
+        0, 1, &slot->set, 0, NULL);
+    vkCmdDispatch(slot->command, SIDE / 8, SIDE / 8, 1);
+    VkMemoryBarrier host = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(slot->command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
+    VK_CHECK(vkEndCommandBuffer(slot->command));
+}
+
+static void verify_replay_frame(const Probe *probe, const ReplaySlot *slot, unsigned frame) {
+    VK_CHECK(vkWaitForFences(probe->device, 1, &slot->fence, VK_TRUE, UINT64_C(10000000000)));
+    VkMappedMemoryRange range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = slot->readback_memory, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
+    if (memcmp(slot->readback_pixels, slot->expected, PIXEL_BYTES)) {
+        fprintf(stderr, "replay frame %u descriptor readback mismatch\n", frame);
+        exit(1);
+    }
+}
+
+static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
+    VkDescriptorSetLayoutBinding bindings[2] = {
+        {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+         .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+        {.binding = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+         .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT},
+    };
+    VkDescriptorSetLayoutCreateInfo set_info = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
+        .bindingCount = 2, .pBindings = bindings};
+    VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateDescriptorSetLayout(probe->device, &set_info, NULL, &set_layout));
+    VkDescriptorPoolSize pool_sizes[2] = {
+        {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, REPLAY_SLOTS},
+        {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, REPLAY_SLOTS},
+    };
+    VkDescriptorPoolCreateInfo pool_info = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .maxSets = REPLAY_SLOTS, .poolSizeCount = 2, .pPoolSizes = pool_sizes};
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateDescriptorPool(probe->device, &pool_info, NULL, &pool));
+    VkPipelineLayoutCreateInfo layout_info = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
+        .setLayoutCount = 1, .pSetLayouts = &set_layout};
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VK_CHECK(vkCreatePipelineLayout(probe->device, &layout_info, NULL, &layout));
+    VkShaderModule module = load_shader(probe->device, lab_probe_tex, sizeof(lab_probe_tex));
+    VkComputePipelineCreateInfo pipe_info = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .layout = layout, .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
+            .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module, .pName = "main"}};
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateComputePipelines(probe->device, VK_NULL_HANDLE, 1, &pipe_info, NULL, &pipeline));
+    vkDestroyShaderModule(probe->device, module, NULL);
+    VkSamplerCreateInfo sampler_info = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+        .magFilter = VK_FILTER_NEAREST, .minFilter = VK_FILTER_NEAREST,
+        .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+        .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+        .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
+    VkSampler sampler = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateSampler(probe->device, &sampler_info, NULL, &sampler));
+    VkCommandPoolCreateInfo command_pool_info = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+        .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = choice.family};
+    VkCommandPool command_pool = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateCommandPool(probe->device, &command_pool_info, NULL, &command_pool));
+
+    ReplaySlot slots[REPLAY_SLOTS] = {{0}};
+    for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
+        ReplaySlot *slot = &slots[i];
+        VkImageCreateInfo img_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+            .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = {SIDE, SIDE, 1},
+            .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
+            .tiling = VK_IMAGE_TILING_OPTIMAL,
+            .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
+        VK_CHECK(vkCreateImage(probe->device, &img_info, NULL, &slot->texture));
+        VkMemoryRequirements req;
+        vkGetImageMemoryRequirements(probe->device, slot->texture, &req);
+        slot->texture_memory = allocate(probe->device, choice.physical, req,
+            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        VK_CHECK(vkBindImageMemory(probe->device, slot->texture, slot->texture_memory, 0));
+        VkImageViewCreateInfo view_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = slot->texture, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
+            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        VK_CHECK(vkCreateImageView(probe->device, &view_info, NULL, &slot->view));
+        VkBufferCreateInfo staging_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size = PIXEL_BYTES, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
+        VK_CHECK(vkCreateBuffer(probe->device, &staging_info, NULL, &slot->staging));
+        vkGetBufferMemoryRequirements(probe->device, slot->staging, &req);
+        slot->staging_memory = allocate(probe->device, choice.physical, req,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+        VK_CHECK(vkBindBufferMemory(probe->device, slot->staging, slot->staging_memory, 0));
+        void *mapped = NULL;
+        VK_CHECK(vkMapMemory(probe->device, slot->staging_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        slot->staging_mapping = mapped;
+        VkBufferCreateInfo read_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+            .size = PIXEL_BYTES,
+            .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT};
+        VK_CHECK(vkCreateBuffer(probe->device, &read_info, NULL, &slot->readback));
+        vkGetBufferMemoryRequirements(probe->device, slot->readback, &req);
+        slot->readback_memory = allocate(probe->device, choice.physical, req,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+        VK_CHECK(vkBindBufferMemory(probe->device, slot->readback, slot->readback_memory, 0));
+        mapped = NULL;
+        VK_CHECK(vkMapMemory(probe->device, slot->readback_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+        slot->readback_pixels = mapped;
+        VkDescriptorSetAllocateInfo set_alloc = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = pool, .descriptorSetCount = 1, .pSetLayouts = &set_layout};
+        VK_CHECK(vkAllocateDescriptorSets(probe->device, &set_alloc, &slot->set));
+        VkDescriptorImageInfo desc_image = {.sampler = sampler, .imageView = slot->view,
+            .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorBufferInfo desc_buf = {slot->readback, 0, PIXEL_BYTES};
+        VkWriteDescriptorSet writes[2] = {
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->set, .dstBinding = 0,
+             .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+             .pImageInfo = &desc_image},
+            {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->set, .dstBinding = 1,
+             .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+             .pBufferInfo = &desc_buf},
+        };
+        vkUpdateDescriptorSets(probe->device, 2, writes, 0, NULL);
+        VkCommandBufferAllocateInfo command_alloc = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
+            .commandPool = command_pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
+        VK_CHECK(vkAllocateCommandBuffers(probe->device, &command_alloc, &slot->command));
+        VkFenceCreateInfo fence_info = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        VK_CHECK(vkCreateFence(probe->device, &fence_info, NULL, &slot->fence));
+    }
+
+    // Record both slots before submitting either, so two replay frames are in flight.
+    const unsigned seeds[REPLAY_SLOTS] = {0x11u, 0x27u};
+    for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
+        record_replay_frame(probe, &slots[i], pipeline, layout,
+            VK_IMAGE_LAYOUT_UNDEFINED, seeds[i]);
+        replay_pattern(slots[i].expected, seeds[i]);
+    }
+    for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
+        VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+            .commandBufferCount = 1, .pCommandBuffers = &slots[i].command};
+        VK_CHECK(vkQueueSubmit(probe->queue, 1, &submit, slots[i].fence));
+    }
+    // Retire slot 0, then reuse its texture, staging buffer and descriptor set.
+    verify_replay_frame(probe, &slots[0], 0);
+    VK_CHECK(vkResetFences(probe->device, 1, &slots[0].fence));
+    record_replay_frame(probe, &slots[0], pipeline, layout,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0x3Bu);
+    replay_pattern(slots[0].expected, 0x3Bu);
+    VkSubmitInfo reuse_submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &slots[0].command};
+    VK_CHECK(vkQueueSubmit(probe->queue, 1, &reuse_submit, slots[0].fence));
+    // Slot 1 stayed in flight during slot 0's retirement and reuse.
+    verify_replay_frame(probe, &slots[1], 1);
+    verify_replay_frame(probe, &slots[0], 2);
+    printf("replay_slots=%u replay_frames=%u replay_reuse_after_retire=yes\n",
+        (unsigned)REPLAY_SLOTS, (unsigned)REPLAY_FRAMES);
+
+    for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
+        ReplaySlot *slot = &slots[i];
+        vkDestroyFence(probe->device, slot->fence, NULL);
+        vkUnmapMemory(probe->device, slot->readback_memory);
+        vkDestroyBuffer(probe->device, slot->readback, NULL);
+        vkFreeMemory(probe->device, slot->readback_memory, NULL);
+        vkUnmapMemory(probe->device, slot->staging_memory);
+        vkDestroyBuffer(probe->device, slot->staging, NULL);
+        vkFreeMemory(probe->device, slot->staging_memory, NULL);
+        vkDestroyImageView(probe->device, slot->view, NULL);
+        vkDestroyImage(probe->device, slot->texture, NULL);
+        vkFreeMemory(probe->device, slot->texture_memory, NULL);
+    }
+    vkDestroyCommandPool(probe->device, command_pool, NULL);
+    vkDestroySampler(probe->device, sampler, NULL);
+    vkDestroyPipeline(probe->device, pipeline, NULL);
+    vkDestroyPipelineLayout(probe->device, layout, NULL);
+    vkDestroyDescriptorPool(probe->device, pool, NULL);
+    vkDestroyDescriptorSetLayout(probe->device, set_layout, NULL);
+    puts("PASS double-buffered descriptors and replay-slot reuse after fence");
+}
+
 int main(void) {
 #ifdef LAB_KIT_VULKAN
     kit_load_global();
@@ -846,6 +1085,7 @@ int main(void) {
     VK_CHECK(vkCreateQueryPool(probe.device, &query_info, NULL, &probe.timestamps));
     run_compute(&probe);
     run_texture_upload(&probe, choice);
+    run_descriptor_replay(&probe, choice);
     run_host_memory_import(&probe, choice, get_host_pointer_properties);
     run_frame(&probe, choice, 0, 0, 0);
     const unsigned draws[] = {100, 500, 1000, 2500};

@@ -106,7 +106,19 @@ and the kit-style ordered submission exercise this path.
 The 38 rewrites model the frequency reported by the
 [legacy PS4 port](https://github.com/iHaiDeeZ/TOTK-PS4/blob/v00.72/README.md).
 The hosted probe covers the snapshot lifetime and ordered consumption.
-Real NVN commands, parallel replay and PS4 frame timing remain open.
+
+## M7 descriptor slots and replay retirement
+
+The same executable now keeps two replay slots with independent textures,
+staging buffers, readback buffers, descriptor sets, command buffers and
+fences. It records both frames before submitting either. It waits for slot
+0 and verifies its readback, then rewrites the retired slot's staging
+buffer, uploads new texel content, and records and submits a third frame on
+that slot while slot 1 stays in flight. Each frame's readback is checked
+against its own texel oracle. Reusing a slot before its fence would overwrite
+staging data or fail validation. This hosted contract covers bounded replay
+slots and descriptor lifetimes; real NVN commands, threaded recording and
+PS4 frame timing remain open.
 
 ```bash
 cmake -S . -B build/vulkan -G Ninja -DTOTK_LAB_HOST_VULKAN=ON
