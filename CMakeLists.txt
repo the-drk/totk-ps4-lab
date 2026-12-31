@@ -123,11 +123,18 @@ else()
     add_test(NAME hosted_av_sync_contract COMMAND av_sync_contract)
     set_tests_properties(hosted_av_sync_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS av sync contract: frames=4 max_latency=7200 max_drift=100 late=1 drift_violations=2 full=1 rejected=[0-9]+")
+    add_executable(module_manifest_contract tests/module_manifest_contract.c
+        src/experimental/module_manifest.c)
+    target_include_directories(module_manifest_contract PRIVATE src/experimental)
+    add_test(NAME hosted_module_manifest_contract COMMAND module_manifest_contract)
+    set_tests_properties(hosted_module_manifest_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS module manifest contract: modules=3 missing=1 hash=2 unexpected=1 version=1 build=1 duplicate=2 invalid=11 full=1")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
             pipeline_cache_file_contract module_symbols_contract
-            texture_cache_contract profile_service_contract av_sync_contract)
+            texture_cache_contract profile_service_contract av_sync_contract
+            module_manifest_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()

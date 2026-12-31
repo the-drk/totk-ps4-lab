@@ -64,6 +64,28 @@ weak_unresolved=1 duplicate=1 missing=1 type=1 self=1 invalid=1`. This is a
 synthetic model. It is not an ELF symbol parser, the private 1.4.3 module set or
 a loader, and the real runtime symbol resolution remains a link gate.
 
+### Hosted module set and version verification
+
+`module_manifest_contract` checks a hosted model for the M5 version and module
+identity check used by the B03 checkpoint rehearsal. A manifest holds the
+version triple, a 32-character lowercase hexadecimal build identity and at
+most eight modules. Each module has a bounded lowercase name, a nonzero size,
+a nonzero checksum and a required flag. Module sets hold the same version and
+build identity plus at most eight loaded images.
+
+Verification rejects version and build mismatches first, then a missing
+required module, a size or checksum mismatch, or an image that is not in the
+manifest. Optional manifest modules may be absent, but a present optional
+image must match. Duplicate names, empty names, zero sizes, zero checksums and
+full tables fail during construction. A successful check returns a digest over
+version, build identity and manifest-order module records; images may arrive in
+any order and the digest stays stable across the two valid sets in the contract.
+
+The contract reports `PASS module manifest contract: modules=3 missing=1 hash=2
+unexpected=1 version=1 build=1 duplicate=2 invalid=11 full=1`. This is a
+synthetic model. It is not the private 1.4.3 module set, a container parser, a
+checksum implementation for real images or a loader.
+
 ## M6 Vulkan draw and readback
 
 The offscreen executable draws original triangles into an RGBA8 image. Each

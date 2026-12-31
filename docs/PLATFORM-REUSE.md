@@ -113,9 +113,10 @@ The M8 `pad_motion_contract` covers synthetic controller calibration, scaled
 motion samples and bounded rumble expiry without a device adapter. The M7
 `pipeline_cache_file_contract` checks a synthetic cache artifact envelope bound
 to build, driver and GPU identity with header and blob checksums; real RADV
-cache artifacts still need qualification on the target driver and GPU. The M5
-`module_symbols_contract` checks a synthetic module export/import resolver,
-while the private module set and real runtime symbol resolution remain gates.
+cache artifacts still need qualification on the target driver and GPU. The M5 `module_symbols_contract` checks a synthetic module export/import resolver,
+and `module_manifest_contract` checks a synthetic version and module-set
+identity gate, while the private module set and real runtime symbol resolution
+remain gates.
 The M7 `texture_cache_contract` checks a bounded texture cache model with dirty
 rectangle merging, full-store invalidation, GPU-flight gating and idle-entry
 eviction, while live NVN texture invalidation remains a gate.
