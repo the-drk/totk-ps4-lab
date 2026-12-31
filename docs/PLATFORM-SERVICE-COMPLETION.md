@@ -11,13 +11,14 @@ files. First errors in the other 64 were 9 missing generated headers,
 49 missing third-party headers and 6 Windows headers. Header availability
 can change these numbers. Do not fabricate the missing generated files.
 
-The portable adapter defines 95 of 165 external functions (adding
-`plat_process_uptime_ns` and Linux `getrandom`-backed `plat_random` in
-`process_posix.c`; non-Linux targets including `__ORBIS__` explicitly return
-`0` from `plat_random` until a console CSPRNG is verified). At the 93/165
-census run, compiled objects imported 46 distinct missing platform functions
-and 26 gaps had no observed strong consumer. Reassess them after the next
-hosted census run and as more units compile.
+The portable adapter defines 98 of 165 external functions (adding
+`plat_process_uptime_ns`, `plat_random`, `plat_ui_language`,
+`plat_user_locale`, and `plat_stderr_path` in `process_posix.c`; non-Linux
+targets including `__ORBIS__` explicitly return `0` / `""` for Linux-backed
+queries until verified console equivalents exist). At the 93/165 census run,
+compiled objects imported 46 distinct missing platform functions and 26 gaps
+had no observed strong consumer. Reassess them after the next hosted census
+run and as more units compile.
 The narrower eight-unit audit sees 16 distinct gaps across five compiled units.
 
 | Consumer in the narrow audit | Remaining work |

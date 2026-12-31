@@ -1,4 +1,5 @@
 #include "platform.h"
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -36,10 +37,41 @@ int main(void) {
     check(plat_random(r1, sizeof(r1)) == 1);
     check(plat_random(r2, sizeof(r2)) == 1);
     check(memcmp(r1, r2, sizeof(r1)) != 0);
+    check(plat_setenv("LC_ALL", NULL));
+    check(plat_setenv("LC_MESSAGES", "ja_JP.UTF-8@euro"));
+    check(plat_setenv("LC_TIME", "en_GB.UTF-8"));
+    const char *ui = plat_ui_language();
+    const char *loc = plat_user_locale();
+    check(ui && !strcmp(ui, "ja-JP") && plat_ui_language() == ui);
+    check(loc && !strcmp(loc, "en-GB") && plat_user_locale() == loc);
+    char spath[256] = {0};
+    check(!plat_stderr_path(NULL, sizeof(spath)) && !plat_stderr_path(spath, 1));
+    int saved_err = dup(STDERR_FILENO);
+    check(saved_err >= 0);
+    int pfd[2];
+    check(pipe(pfd) == 0);
+    check(dup2(pfd[1], STDERR_FILENO) == STDERR_FILENO);
+    check(!plat_stderr_path(spath, sizeof(spath)));
+    close(pfd[0]);
+    close(pfd[1]);
+    char tmpl[] = "/tmp/rpl-stderr-XXXXXX";
+    int tfd = mkstemp(tmpl);
+    check(tfd >= 0);
+    check(dup2(tfd, STDERR_FILENO) == STDERR_FILENO);
+    check(plat_stderr_path(spath, sizeof(spath)) == 1 && !strcmp(spath, tmpl));
+    check(!plat_stderr_path(spath, strlen(tmpl))); // Missing NUL room must fail.
+    check(dup2(saved_err, STDERR_FILENO) == STDERR_FILENO);
+    close(saved_err);
+    close(tfd);
+    unlink(tmpl);
 #else
     check(plat_random(r1, sizeof(r1)) == 0);
     check(plat_random(r2, 1) == 0);
+    check(plat_ui_language()[0] == '\0');
+    check(plat_user_locale()[0] == '\0');
+    char spath[64] = {0};
+    check(!plat_stderr_path(spath, sizeof(spath)));
 #endif
-    puts("PASS process identity, env, CPU/uptime clocks and random validation");
+    puts("PASS process identity, env, CPU/uptime clocks, random, locale and stderr path validation");
     return 0;
 }
