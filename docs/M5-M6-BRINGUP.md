@@ -360,3 +360,19 @@ every pixel against the CPU oracle after staging retirement. CI requires the
 The fixture retains a CPU source copy and measures the Vulkan buffer's requested
 size. Actual driver allocation size and the cost of serial fence waits on PS4
 remain to be measured. Production NVN upload scheduling still needs integration.
+
+### M7 cache persistence across processes
+
+With the pinned platform headers available, the hosted Vulkan targets accept
+an optional `TOTK_LAB_PIPELINE_CACHE` path under an existing directory. The
+first compute pipeline is created from a bounded cache file after checking
+the lab envelope, recipe, driver, GPU and Vulkan header. On a miss, replay
+starts with an empty cache. Once the expected pixels match, the existing
+atomic file adapter publishes the resulting artifact using a same-directory
+temporary file, file sync, rename and directory sync.
+
+CI checks cold publication, loading in a second process and replacement of a
+damaged file in both graphics paths. It archives the logs and records the
+selected Vulkan loader, ICD, driver and tool fingerprints. Hosted loading
+of a valid cache header can succeed with an empty pipeline payload. Measuring
+pipeline cache hits and wiring the cache into production NVN remain open.

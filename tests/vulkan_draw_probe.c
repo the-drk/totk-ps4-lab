@@ -34,6 +34,9 @@ enum { use_binary_semaphore = 1 };
 #include "pipeline_warmup.h"
 #ifdef LAB_HOST_PIPELINE_CACHE
 #include "pipeline_cache_file.h"
+#ifdef LAB_PERSISTENT_PIPELINE_CACHE
+#include "platform.h"
+#endif
 #endif
 #include "recorder_ring.h"
 enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
@@ -940,6 +943,52 @@ static void verify_replay_frame(const Probe *probe, const ReplaySlot *slot, unsi
 }
 
 #ifdef LAB_HOST_PIPELINE_CACHE
+static LabPipelineCacheIdentity cache_identity(const VkPhysicalDeviceProperties *props,
+    const LabPipelineKey *recipe) {
+    const uint64_t recipe_fields[] = {recipe->build, recipe->shader, recipe->state};
+    return (LabPipelineCacheIdentity){
+        .build = lab_pipeline_hash_bytes(recipe_fields, sizeof(recipe_fields)),
+        .driver = recipe->driver ^ lab_pipeline_cache_checksum(props->pipelineCacheUUID, VK_UUID_SIZE),
+        .gpu = ((uint64_t)props->vendorID << 32) | props->deviceID,
+    };
+}
+
+#ifdef LAB_PERSISTENT_PIPELINE_CACHE
+static size_t read_persistent_cache(const char *path, const VkPhysicalDeviceProperties *props,
+    const LabPipelineCacheIdentity *identity, uint8_t *artifact, size_t capacity,
+    const uint8_t **blob) {
+    FILE *file = fopen(path, "rb");
+    if (!file) return 0;
+    size_t used = fread(artifact, 1, capacity, file);
+    int complete = fgetc(file) == EOF && !ferror(file);
+    if (fclose(file) || !complete) return 0;
+    size_t bytes;
+    if (lab_pipeline_cache_decode(artifact, used, identity, blob, &bytes)
+            != LAB_PIPELINE_CACHE_OK || bytes < sizeof(VkPipelineCacheHeaderVersionOne)) return 0;
+    VkPipelineCacheHeaderVersionOne header;
+    memcpy(&header, *blob, sizeof(header));
+    if (header.headerSize != sizeof(header)
+        || header.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE
+        || header.vendorID != props->vendorID || header.deviceID != props->deviceID
+        || memcmp(header.pipelineCacheUUID, props->pipelineCacheUUID, VK_UUID_SIZE)) return 0;
+    return bytes;
+}
+
+static void publish_persistent_cache(const char *path, VkDevice device, VkPipelineCache cache,
+    const LabPipelineCacheIdentity *identity) {
+    uint8_t driver[LAB_PIPELINE_CACHE_MAX_BLOB];
+    size_t bytes = sizeof(driver);
+    if (vkGetPipelineCacheData(device, cache, &bytes, driver) != VK_SUCCESS) {
+        puts("persistent_pipeline_cache=unavailable");
+        return;
+    }
+    uint8_t artifact[LAB_PIPELINE_CACHE_HEADER_BYTES + LAB_PIPELINE_CACHE_MAX_BLOB];
+    size_t used = lab_pipeline_cache_encode(artifact, sizeof(artifact), identity, driver, bytes);
+    REQUIRE(used && plat_file_write_atomic(path, artifact, used));
+    puts("persistent_pipeline_cache=published");
+}
+#endif
+
 static VkPipelineCache reload_driver_cache(VkDevice device, VkPipelineCache source,
     const VkPhysicalDeviceProperties *props, const LabPipelineKey *recipe) {
     size_t bytes = 0;
@@ -954,12 +1003,7 @@ static VkPipelineCache reload_driver_cache(VkDevice device, VkPipelineCache sour
     VK_CHECK(vkGetPipelineCacheData(device, source, &bytes, driver_data));
     REQUIRE(bytes >= sizeof(VkPipelineCacheHeaderVersionOne));
 
-    const uint64_t recipe_fields[] = {recipe->build, recipe->shader, recipe->state};
-    const LabPipelineCacheIdentity identity = {
-        .build = lab_pipeline_hash_bytes(recipe_fields, sizeof(recipe_fields)),
-        .driver = recipe->driver ^ lab_pipeline_cache_checksum(props->pipelineCacheUUID, VK_UUID_SIZE),
-        .gpu = ((uint64_t)props->vendorID << 32) | props->deviceID,
-    };
+    const LabPipelineCacheIdentity identity = cache_identity(props, recipe);
     uint8_t artifact[LAB_PIPELINE_CACHE_HEADER_BYTES + LAB_PIPELINE_CACHE_MAX_BLOB];
     const size_t encoded = lab_pipeline_cache_encode(artifact, sizeof(artifact), &identity,
         driver_data, bytes);
@@ -1049,14 +1093,26 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkPipelineCache cache = VK_NULL_HANDLE;
 #ifdef LAB_HOST_PIPELINE_CACHE
-    const VkPipelineCacheCreateInfo empty = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
-    VK_CHECK(vkCreatePipelineCache(probe->device, &empty, NULL, &cache));
+    VkPipelineCacheCreateInfo initial = {.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
+#ifdef LAB_PERSISTENT_PIPELINE_CACHE
+    const char *cache_path = getenv("TOTK_LAB_PIPELINE_CACHE");
+    const LabPipelineCacheIdentity identity = cache_identity(props, &recipe_key);
+    uint8_t artifact[LAB_PIPELINE_CACHE_HEADER_BYTES + LAB_PIPELINE_CACHE_MAX_BLOB];
+    if (cache_path && *cache_path) {
+        const uint8_t *blob = NULL;
+        initial.initialDataSize = read_persistent_cache(cache_path, props, &identity,
+            artifact, sizeof(artifact), &blob);
+        if (initial.initialDataSize) initial.pInitialData = blob;
+        puts(initial.initialDataSize ? "persistent_pipeline_cache=loaded"
+                                     : "persistent_pipeline_cache=cold");
+    }
+#endif
+    VK_CHECK(vkCreatePipelineCache(probe->device, &initial, NULL, &cache));
 #endif
     VK_CHECK(vkCreateComputePipelines(probe->device, cache, 1, &pipe_info, NULL, &pipeline));
     VkPipeline clean_pipeline = pipeline;
 #ifdef LAB_HOST_PIPELINE_CACHE
     VkPipelineCache restored = reload_driver_cache(probe->device, cache, props, &recipe_key);
-    vkDestroyPipelineCache(probe->device, cache, NULL);
     if (restored) {
         VK_CHECK(vkCreateComputePipelines(probe->device, restored, 1, &pipe_info, NULL, &clean_pipeline));
         vkDestroyPipelineCache(probe->device, restored, NULL);
@@ -1238,6 +1294,11 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
 #endif
     verify_replay_frame(probe, &slots[0], 3);
 #ifdef LAB_HOST_PIPELINE_CACHE
+#ifdef LAB_PERSISTENT_PIPELINE_CACHE
+    if (cache_path && *cache_path)
+        publish_persistent_cache(cache_path, probe->device, cache, &identity);
+#endif
+    vkDestroyPipelineCache(probe->device, cache, NULL);
     if (clean_pipeline != pipeline) {
         puts("PASS Vulkan pipeline cache file roundtrip and readback");
         vkDestroyPipeline(probe->device, clean_pipeline, NULL);

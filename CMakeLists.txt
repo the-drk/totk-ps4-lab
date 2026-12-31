@@ -194,6 +194,12 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             target_link_libraries(${target} PRIVATE Vulkan::Vulkan Threads::Threads)
             target_compile_definitions(${target} PRIVATE LAB_HOST_REPLAY_THREADS LAB_HOST_PIPELINE_CACHE)
             target_sources(${target} PRIVATE src/experimental/pipeline_cache_file.c)
+            if(EXISTS "${TOTK_PC_SOURCE}/runtime/platform/platform.h")
+                target_compile_definitions(${target} PRIVATE LAB_PERSISTENT_PIPELINE_CACHE)
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+                target_sources(${target} PRIVATE src/platform/file_atomic_posix.c
+                    src/platform/process_posix.c src/platform/thread_identity_posix.c)
+            endif()
             if(LAB_VMA_HEADER_DIR)
                 target_sources(${target} PRIVATE tests/vulkan_nvn_texture.c
                     "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")

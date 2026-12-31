@@ -195,9 +195,37 @@ jobs:
           lvp_icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
           test "${#lvp_icds[@]}" -eq 1 && test -f "${lvp_icds[0]}"
           export VK_DRIVER_FILES="${lvp_icds[0]}"
+          driver_path="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ICD"]["library_path"])' "$VK_DRIVER_FILES")"
+          if [[ "$driver_path" != /* ]]; then
+            if [[ "$driver_path" == */* ]]; then
+              driver_path="$(dirname "$VK_DRIVER_FILES")/$driver_path"
+            else
+              driver_path="$(ldconfig -p | awk -v name="$driver_path" '$1 == name && /x86-64/ && !found++ {print $NF}')"
+            fi
+          fi
+          loader_path="$(ldd build/vulkan/vulkan_draw_probe | awk '$1 == "libvulkan.so.1" {print $3}')"
+          sha256sum "$VK_DRIVER_FILES" "$driver_path" "$loader_path" "$(command -v clang)" \
+            "$(command -v glslangValidator)" >> build/vulkan/nvn-inputs.sha256
+          dpkg-query -W libvulkan-dev mesa-vulkan-drivers glslang-tools vulkan-validationlayers \
+            > build/vulkan/vulkan-packages.txt
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
           export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
           ctest --test-dir build/vulkan -R '^hosted_vulkan_(draw_(probe|kit_contract)|present_probe)$' --no-tests=error --output-on-failure --output-junit draw-probe.xml
+          for probe in vulkan_draw_probe vulkan_draw_kit_contract; do
+            cache_dir="$(mktemp -d "$PWD/build/vulkan/cache.XXXXXX")"
+            export TOTK_LAB_PIPELINE_CACHE="$cache_dir/pipeline.bin"
+            build/vulkan/"$probe" > "$cache_dir/cold.log" 2>&1
+            grep -qx 'persistent_pipeline_cache=cold' "$cache_dir/cold.log"
+            grep -qx 'persistent_pipeline_cache=published' "$cache_dir/cold.log"
+            build/vulkan/"$probe" > "$cache_dir/warm.log" 2>&1
+            grep -qx 'persistent_pipeline_cache=loaded' "$cache_dir/warm.log"
+            printf 'damaged' > "$TOTK_LAB_PIPELINE_CACHE"
+            build/vulkan/"$probe" > "$cache_dir/recovery.log" 2>&1
+            grep -qx 'persistent_pipeline_cache=cold' "$cache_dir/recovery.log"
+            grep -qx 'persistent_pipeline_cache=published' "$cache_dir/recovery.log"
+            if grep -E 'Validation Error|VUID-|SYNC-HAZARD' "$cache_dir/"*.log; then exit 1; fi
+          done
+          unset TOTK_LAB_PIPELINE_CACHE
           test "$(grep -c '^PASS pinned NVN boxed update and block-linear conversion' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS BC1 bounded staging and sampler readback: buffer=128 image=2048 copies=17' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS dirty texture rectangle and clean resident replay' build/vulkan/Testing/Temporary/LastTest.log)" = 2
@@ -219,6 +247,8 @@ jobs:
           path: |
             build/vulkan/draw-probe.xml
             build/vulkan/nvn-inputs.sha256
+            build/vulkan/vulkan-packages.txt
+            build/vulkan/cache.*/*.log
             build/vulkan/Testing/Temporary/LastTest.log
           retention-days: 14
   cpu:
