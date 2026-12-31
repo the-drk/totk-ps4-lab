@@ -86,6 +86,18 @@ unexpected=1 version=1 build=1 duplicate=2 invalid=11 full=1`. This is a
 synthetic model. It is not the private 1.4.3 module set, a container parser, a
 checksum implementation for real images or a loader.
 
+### Private link input gate
+
+`tools/private_link_gate.py` checks a caller-supplied private input directory
+against a private JSON manifest of relative paths, byte sizes and SHA-256
+hashes. The manifest must target `v143`, and inputs must be regular files with
+no symlinks, path traversal or absolute paths. Strict mode rejects extra files.
+`capture` records hashes only and refuses to overwrite an existing manifest;
+`verify` reports only file count, total bytes and a manifest digest. It never
+prints file contents, copies inputs into the repository or runs a link.
+The tool and its synthetic tests prepare the private 1.4.3 link gate but do not
+supply the generated layout, resource index or module set.
+
 ## M6 Vulkan draw and readback
 
 The offscreen executable draws original triangles into an RGBA8 image. Each
@@ -337,6 +349,22 @@ The contract reports `PASS texture cache contract: slots=4 rects=2 invalidated=2
 evicted=3 dirty_merges=1 uploads=8`. This is a synthetic model. It does not
 integrate with the Vulkan replay path or prove live NVN texture invalidation
 on the console.
+
+## M7 persistent pipeline cache publication safety
+
+`pipeline_cache_store_contract` checks a hosted persistence model for pipeline
+cache artifacts. The caller drives begin, write, flush, sync, close and rename
+steps and reports each step result. A short write is modeled by writing the
+remaining bytes in more than one call. Rename requires a closed, failed-free
+transaction with a complete staged write, a successful flush and a successful
+sync. A failed or skipped step fails without changing the previously readable
+artifact. Abort discards the staged transaction and keeps the old artifact.
+
+The contract reports `PASS pipeline cache store contract: failures=4 rejected=16
+published=104`. It covers the documented TOTKDroid failure cases: short write,
+failed flush, failed sync, skipped sync, failed close and failed rename. This is
+a synthetic model. It does not perform file I/O, drive a real pipeline cache or
+prove console storage durability.
 
 ## M7 compressed render-target block tracking
 

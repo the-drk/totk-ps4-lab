@@ -126,6 +126,10 @@ The M7 `compressed_target_contract` checks synthetic 4x4 compressed block
 dirtiness, 4x4 block tile ordering, partial-block writes, small-capacity
 resolve refusal and GPU-flight gating, while real compressed render-target
 writes remain a gate.
+The M7 `pipeline_cache_store_contract` models publish failures for a persisted
+cache artifact, including short write, failed flush, failed sync, skipped sync,
+failed close and failed rename, and verifies that the previous artifact stays
+readable after each failure.
 The M8 `profile_service_contract` checks bounded UTF-8 UI text, locale fallback
 and staged user profile updates. The M8 `av_sync_contract` accounts synthetic
 input latency and audio/video drift against budgets over a bounded window.

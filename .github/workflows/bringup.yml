@@ -158,6 +158,8 @@ jobs:
             --output-on-failure --output-junit pad-report-contract.xml
           ctest --test-dir build/contracts -R '^hosted_compressed_target_contract$' --no-tests=error \
             --output-on-failure --output-junit compressed-target-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_pipeline_cache_store_contract$' --no-tests=error \
+            --output-on-failure --output-junit pipeline-cache-store-contract.xml
           ctest --test-dir build/contracts -R '^experimental_native_zstd16_contract$' --no-tests=error \
             --repeat until-fail:10 --output-on-failure --output-junit zstd-contract.xml
           ctest --test-dir build/contracts -R '(upstream_runtime_(dispatch|hostfn)_(mode|native_page)_|upstream_runtime_fs_host_contract)' --repeat until-fail:10 --output-on-failure
@@ -184,6 +186,7 @@ jobs:
             build/contracts/module-manifest-contract.xml
             build/contracts/pad-report-contract.xml
             build/contracts/compressed-target-contract.xml
+            build/contracts/pipeline-cache-store-contract.xml
             build/contracts/media-tools.txt
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14

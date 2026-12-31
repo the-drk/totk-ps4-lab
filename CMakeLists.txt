@@ -141,12 +141,19 @@ else()
     add_test(NAME hosted_compressed_target_contract COMMAND compressed_target_contract)
     set_tests_properties(hosted_compressed_target_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS compressed target contract: blocks=256 dirty=2 full=1 busy=2 rejected=16")
+    add_executable(pipeline_cache_store_contract tests/pipeline_cache_store_contract.c
+        src/experimental/pipeline_cache_store.c src/experimental/pipeline_cache_file.c)
+    target_include_directories(pipeline_cache_store_contract PRIVATE src/experimental)
+    add_test(NAME hosted_pipeline_cache_store_contract COMMAND pipeline_cache_store_contract)
+    set_tests_properties(hosted_pipeline_cache_store_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS pipeline cache store contract: failures=4 rejected=16 published=104")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
             pipeline_cache_file_contract module_symbols_contract
             texture_cache_contract profile_service_contract av_sync_contract
-            module_manifest_contract pad_report_contract compressed_target_contract)
+            module_manifest_contract pad_report_contract compressed_target_contract
+            pipeline_cache_store_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()

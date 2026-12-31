@@ -79,6 +79,23 @@ Neither is upstream `platform/common.c`, whose events/once/recursive locks would
 duplicate the laboratory implementations. Full boot requires a coherent backend
 selection, not progressively mixing duplicate platform implementations.
 
+## Dependency provenance record
+
+`tools/dependency_provenance.py` verifies a JSON record that binds a selected
+runtime link to the locked sources. The record targets `v143`, names locked
+source commits, lists adapter source hashes, records platform declarations and
+adapter definitions, lists the required adapter baseline, lists selected units
+with their satisfied and unresolved imports, and records desktop exclusions.
+Verification rejects a source lock mismatch, an unknown source, a changed or
+missing adapter source, duplicate or unexpected providers, an undeclared adapter
+definition, a baseline regression and any unresolved platform import. It also
+rejects duplicate unit names and an excluded desktop provider. A canonical
+SHA-256 digest covers the record; `capture` writes it and `verify` requires it.
+
+`tests/test_dependency_provenance.py` covers validation with synthetic adapter
+sources and lock data. The tool does not compile or link runtime code and does
+not replace the real object audit, header baseline or console evidence.
+
 ## Scope exclusions
 
 No runtime object in this audit is SDK-compiled, no game code or data is linked,
