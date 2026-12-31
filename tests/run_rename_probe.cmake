@@ -1,0 +1,12 @@
+# Run the probe in a fresh directory and check its verdict and cleanup.
+file(REMOVE_RECURSE "${DIR}")
+file(MAKE_DIRECTORY "${DIR}")
+execute_process(COMMAND "${PROBE}" "${DIR}" RESULT_VARIABLE status OUTPUT_VARIABLE output)
+message("${output}")
+if(NOT status EQUAL "${STATUS}" OR NOT output MATCHES "summary usable=${USABLE}")
+    message(FATAL_ERROR "unexpected probe result ${status}")
+endif()
+file(GLOB left RELATIVE "${DIR}" "${DIR}/*")
+if(NOT left STREQUAL "rename-probe.log")
+    message(FATAL_ERROR "probe left entries: ${left}")
+endif()

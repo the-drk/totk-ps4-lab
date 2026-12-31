@@ -156,6 +156,20 @@ destination between the check and the rename can have a file or empty
 directory replaced. Directory rename and directory `fsync` behavior on PS4
 are unmeasured, so this is not enabled for any console build.
 
+### Decision and console check
+
+On 2026-12-31 the owner accepted this weaker rename for a private PS4 build,
+on condition that the console shows ordinary directory rename and directory
+sync working. The default stays off until that evidence exists.
+
+`totk_lab_rename_probe` gathers it. Build with `scripts/build-rename-probe.sh`
+after `python3 tools/lab.py fetch pc-recomp`. It works inside
+`/data/totk-ps4-lab/`, removes what it creates and appends each step with its
+errno to `rename-probe.log`. `summary usable=1` requires directory rename,
+refusal of an existing destination and every directory sync to succeed. Hard
+link support is recorded but not required. The probe has no screen output and
+does not test power loss. Its SDK build, EBOOT and packaging are unverified.
+
 ## Published renames that report failure
 
 A durable rename returns an error when a parent directory sync fails, although
