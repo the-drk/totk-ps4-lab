@@ -42,7 +42,21 @@ barrier.
 
 The executable reports the selected device, timestamp support and
 descriptor and push-constant limits, plus whether
-`VK_EXT_external_memory_host` is exposed. It also uploads a 64×64 RGBA8
+`VK_EXT_external_memory_host` is exposed. Device selection requires the
+features of `VK_FORMAT_R8G8B8A8_UNORM` (color attachment, blending, transfer
+source and destination, sampled image) and `VK_FORMAT_D32_SFLOAT`
+(depth/stencil attachment), and the probe prints the observed feature bits
+and limits before any workload. Vulkan 1.1 guarantees limits above the small
+values the probe uses; uniform-buffer offset alignment is checked when the
+buffer is created. When the extension is available
+it is enabled at device creation, an aligned host allocation is imported as
+a transfer-source buffer and a GPU copy back into the mapped readback buffer
+is compared byte-for-byte against the host pattern. The probe reports
+`minImportedHostPointerAlignment` and skips this contract when the extension
+is absent. The imported buffer declares the host-allocation handle type in
+`VkExternalMemoryBufferCreateInfo` so binding imported memory passes
+validation. Both hosted targets passed on Mesa lavapipe 25.2.8 with the
+synchronization validation layer before the probe's offscreen draws. It also uploads a 64×64 RGBA8
 pattern through a host-visible staging buffer into an optimal-tiling texture,
 transitions `UNDEFINED → TRANSFER_DST_OPTIMAL → SHADER_READ_ONLY_OPTIMAL`,
 retires and zeroes the staging buffer after the upload fence signals, samples
@@ -50,6 +64,28 @@ every texel via a combined image sampler in a compute shader, and verifies the
 packed readback byte-for-byte against an oracle. It runs 100, 500, 1,000 and
 2,500 draws three times each and reports CPU recording time, queue submission
 time, render timestamps and fence wait time per sample.
+
+## M6 swapchain presentation and timing
+
+`vulkan_present_probe` creates a 1920×1080 FIFO swapchain with three frames
+in flight. Each frame clears the acquired image to a cycling color, writes
+start and end timestamps around the render pass, submits, and presents with
+the standard acquire and rendered semaphores. It reports the selected format,
+image count, mean and maximum recording, submission, present, acquire, fence
+wait and GPU times, plus frame-interval p50/p95/p99 and count of gaps over
+25 ms. Every 10 seconds it prints a window summary with heap use in MiB. The
+default duration is 1800 seconds for the PS4 kit build and 2 seconds for the
+hosted build, and an optional argument sets the duration in seconds.
+
+The PS4 target uses `ps4_kit_app`, `ps4_kit_link_mesa` and the kit's
+`ps4_vk_wsi.h` VideoOut swapchain. The hosted target uses
+`VK_EXT_headless_surface` and `VK_KHR_swapchain` through the standard loader.
+On the kit path the probe also logs `flip_info()`, `present_stats()`,
+`vblank_rate()` and kit heap use. Hosted runs on Mesa lavapipe 25.2.8 with
+the synchronization validation layer pass with no validation errors. The
+probe waits at `TOP_OF_PIPE` because the render pass layout transition starts
+before color attachment output. Console linking needs the external toolchain
+and Mesa libraries, and a 30-minute hardware presentation run remains open.
 
 ## M7 mid-pass uniform snapshots
 
@@ -80,28 +116,27 @@ the kit loader ABI and uses an ordered submission with a barrier and fence.
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built
-Mesa archives, run the offscreen EBOOT build:
+Mesa archives, run the EBOOT build:
 
 ```bash
 bash scripts/build-vulkan-probe.sh \
     -DPS4_MESA_SRC=/path/to/mesa -DPS4_MESA_BUILD=/path/to/mesa-build
 ```
 
+The script builds both `vulkan_draw_probe` and `vulkan_present_probe` EBOOTs.
+Run `vulkan_present_probe 1800` on the console for the 30-minute gate.
+
 The locked `e06a015` predates the kit's Mesa patch 0035 (`d01df4b`), which
 splits multi-record indirect draws because the console's command processor
 hangs on them. The draw probe issues no indirect draws. Build any renderer
 that does against a kit containing that patch.
 
-The target uses `ps4_kit_app`, `ps4_kit_link_mesa` and the kit's C loader
+The draw target uses `ps4_kit_app`, `ps4_kit_link_mesa` and the kit's C loader
 entry point. That ABI was present at the locked `e06a015` revision and in
 the reviewed [ps4-kit head](https://github.com/the-drk/ps4-kit/tree/a59130492a134443ba7ce747e56968127fe11142).
-The kit drops binary semaphores on PS4, so the console target uses two
-command buffers in one ordered submission. The existing
-[`kit-test` sample](https://github.com/the-drk/ps4-kit/tree/a59130492a134443ba7ce747e56968127fe11142/samples/kit-test)
-provides a separate VideoOut swapchain and present-timing reference. The
-lab build target is offscreen. Console linking needs the external toolchain
-and Mesa libraries. Host-memory imports, VideoOut integration and the
-30-minute presentation run remain open.
+The kit drops binary semaphores on PS4, so the console draw target uses two
+command buffers in one ordered submission. The present target uses the kit's
+`ps4_vk_wsi.h` VideoOut swapchain through the same `ps4_kit_link_mesa` link.
 
 [Omni-Station](https://github.com/OlusenBg/Omni-Station/tree/040cf0f7bbf925e11582428876df4b39f0251eb4)
 is a GPL-3.0-or-later emulator with a different CPU translation path. Its

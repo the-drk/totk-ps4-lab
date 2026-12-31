@@ -90,6 +90,21 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
             -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
+    add_executable(vulkan_present_probe tests/vulkan_present_probe.cpp)
+    target_compile_features(vulkan_present_probe PRIVATE cxx_std_17)
+    target_compile_options(vulkan_present_probe PRIVATE -Wall -Wextra -Werror
+        -march=btver2 -mno-avx2 -mno-fma)
+    if(TOTK_LAB_PS4)
+        target_compile_definitions(vulkan_present_probe PRIVATE LAB_KIT_VULKAN)
+        ps4_kit_app(vulkan_present_probe)
+        ps4_kit_link_mesa(vulkan_present_probe)
+        target_link_options(vulkan_present_probe PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+    else()
+        target_link_libraries(vulkan_present_probe PRIVATE Vulkan::Vulkan)
+        add_test(NAME hosted_vulkan_present_probe COMMAND vulkan_present_probe 2)
+        set_tests_properties(hosted_vulkan_present_probe PROPERTIES TIMEOUT 45)
+    endif()
 endif()
 
 if(TOTK_PC_SOURCE)
