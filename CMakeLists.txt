@@ -75,8 +75,15 @@ else()
     add_test(NAME hosted_recorder_ring_contract COMMAND recorder_ring_contract)
     set_tests_properties(hosted_recorder_ring_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS recorder ring contract: capacity=4 frames=4 backpressure=1 fence_reused=4")
+    add_executable(present_counters_contract tests/present_counters_contract.c
+        src/experimental/present_counters.c)
+    target_include_directories(present_counters_contract PRIVATE src/experimental)
+    add_test(NAME hosted_present_counters_contract COMMAND present_counters_contract)
+    set_tests_properties(hosted_present_counters_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS present counter correlation: frames=7 gaps=6 long_gaps=5 cpu_bound=2 gpu_bound=1 wait_bound=1 unexplained=1")
     foreach(target media_session_contract boot_checkpoint_contract
-            pipeline_warmup_contract resource_cache_contract recorder_ring_contract)
+            pipeline_warmup_contract resource_cache_contract recorder_ring_contract
+            present_counters_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
@@ -170,7 +177,9 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
             -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
-    add_executable(vulkan_present_probe tests/vulkan_present_probe.cpp)
+    add_executable(vulkan_present_probe tests/vulkan_present_probe.cpp
+        src/experimental/present_counters.c)
+    target_include_directories(vulkan_present_probe PRIVATE src/experimental)
     target_compile_features(vulkan_present_probe PRIVATE cxx_std_17)
     target_compile_options(vulkan_present_probe PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)

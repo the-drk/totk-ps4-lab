@@ -17,6 +17,7 @@ extern "C" PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance, const
 #include <cstring>
 #include <ctime>
 #include <unistd.h>
+#include "present_counters.h"
 
 #define REQUIRE(expr) do { if (!(expr)) { \
     std::fprintf(stderr, "present probe line %d: %s\n", __LINE__, #expr); std::exit(1); \
@@ -561,6 +562,8 @@ int main(int argc, char **argv) {
     PhaseStats wait_fence{}, acquire{}, record{}, submit{}, present{}, gpu{}, interval_all{};
     PhaseStats window_wait_fence{}, window_acquire{}, window_record{}, window_submit{},
         window_present{}, window_gpu{}, window_interval{};
+    LabPresentCounters correlation{};
+    lab_present_counters_init(&correlation);
     uint64_t start = now_ns();
     uint64_t last_present_return = 0;
     uint64_t next_report = start + REPORT_INTERVAL_NS;
@@ -573,12 +576,14 @@ int main(int argc, char **argv) {
         if (elapsed >= (uint64_t)(duration_s * 1e9)) break;
         FrameSlot *slot = &presenter.slots[frame_count % FRAMES_IN_FLIGHT];
         unsigned slot_index = (unsigned)(frame_count % FRAMES_IN_FLIGHT);
+        uint64_t frame_gpu_ns = 0;
         uint64_t t0 = now_ns();
         VK_CHECK(vkWaitForFences(presenter.device, 1, &slot->fence, VK_TRUE, UINT64_MAX));
         if (slot->in_flight) {
             uint64_t gpu_ns = 0;
             read_gpu_time(&presenter, slot_index, &gpu_ns);
             if (presenter.timestamps) {
+                frame_gpu_ns = gpu_ns;
                 add(&gpu, gpu_ns);
                 add(&window_gpu, gpu_ns);
             }
@@ -595,8 +600,9 @@ int main(int argc, char **argv) {
         }
         VK_CHECK(vkResetFences(presenter.device, 1, &slot->fence));
         uint64_t t1 = now_ns();
-        add(&wait_fence, t1 - t0);
-        add(&window_wait_fence, t1 - t0);
+        uint64_t wait_fence_ns = t1 - t0;
+        add(&wait_fence, wait_fence_ns);
+        add(&window_wait_fence, wait_fence_ns);
         uint32_t image = 0;
         t0 = now_ns();
         VkResult acquired = vkAcquireNextImageKHR(presenter.device, presenter.swapchain, UINT64_MAX,
@@ -609,8 +615,9 @@ int main(int argc, char **argv) {
             break;
         }
         t1 = now_ns();
-        add(&acquire, t1 - t0);
-        add(&window_acquire, t1 - t0);
+        uint64_t acquire_ns = t1 - t0;
+        add(&acquire, acquire_ns);
+        add(&window_acquire, acquire_ns);
         REQUIRE(image < presenter.image_count);
         t0 = now_ns();
         VK_CHECK(vkResetCommandPool(presenter.device, slot->pool, 0));
@@ -646,8 +653,9 @@ int main(int argc, char **argv) {
         if (validate) record_color_readback(slot->command, presenter.images[image], slot->readback);
         VK_CHECK(vkEndCommandBuffer(slot->command));
         t1 = now_ns();
-        add(&record, t1 - t0);
-        add(&window_record, t1 - t0);
+        uint64_t record_ns = t1 - t0;
+        add(&record, record_ns);
+        add(&window_record, record_ns);
         // The render pass layout transition starts before color attachment work.
         VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
         VkSubmitInfo submit_info{};
@@ -668,8 +676,9 @@ int main(int argc, char **argv) {
             slot->validation_frame = frame_count;
         }
         t1 = now_ns();
-        add(&submit, t1 - t0);
-        add(&window_submit, t1 - t0);
+        uint64_t submit_ns = t1 - t0;
+        add(&submit, submit_ns);
+        add(&window_submit, submit_ns);
         VkPresentInfoKHR present_info{};
         present_info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present_info.waitSemaphoreCount = 1;
@@ -687,18 +696,26 @@ int main(int argc, char **argv) {
             break;
         }
         t1 = now_ns();
+        uint64_t present_ns = t1 - t0;
         ++frame_count;
         ++window_frames;
-        add(&present, t1 - t0);
-        add(&window_present, t1 - t0);
+        add(&present, present_ns);
+        add(&window_present, present_ns);
+        uint64_t gap = 0;
         if (last_present_return) {
-            uint64_t gap = t1 - last_present_return;
+            gap = t1 - last_present_return;
             add(&interval_all, gap);
             add(&window_interval, gap);
             if (gap > LONG_FRAME_NS) ++long_gaps;
             if (interval_count < MAX_INTERVALS) intervals[interval_count++] = gap;
         }
         last_present_return = t1;
+        LabPresentSample sample{};
+        sample.cpu_ns = record_ns + submit_ns;
+        sample.gpu_ns = frame_gpu_ns;
+        sample.wait_ns = wait_fence_ns + acquire_ns + present_ns;
+        sample.interval_ns = gap;
+        lab_present_counters_record(&correlation, &sample);
         if (t1 >= next_report) {
             size_t heap = heap_used_mib(&overflow);
             double seconds = (double)(t1 - start) / 1e9;
@@ -762,6 +779,15 @@ int main(int argc, char **argv) {
         maximum = (double)intervals[interval_count - 1] / 1e6;
     }
     double fps = elapsed ? (double)frame_count * 1e9 / (double)elapsed : 0.0;
+    std::printf("present_correlation frames=%llu gaps=%llu long_gaps=%llu "
+        "cpu_bound=%llu gpu_bound=%llu wait_bound=%llu unexplained=%llu "
+        "worst_interval_ms=%.2f worst_counter_ms=%.2f\n",
+        (unsigned long long)correlation.frames, (unsigned long long)correlation.gaps,
+        (unsigned long long)correlation.long_gaps, (unsigned long long)correlation.cpu_bound,
+        (unsigned long long)correlation.gpu_bound, (unsigned long long)correlation.wait_bound,
+        (unsigned long long)correlation.unexplained,
+        (double)correlation.worst_interval_ns / 1e6,
+        (double)correlation.worst_counter_ns / 1e6);
     std::printf("present_summary frames=%llu seconds=%.3f fps=%.2f mean_interval_ms=%.2f "
         "p50_ms=%.2f p95_ms=%.2f p99_ms=%.2f max_ms=%.2f long_gaps_25ms=%llu "
         "record_us=%.1f submit_us=%.1f present_us=%.1f acquire_us=%.1f fence_wait_us=%.1f "

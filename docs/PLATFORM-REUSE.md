@@ -102,9 +102,11 @@ Check component notices and compatibility before any source reuse.
 | M5 | Bind module images and resource metadata to a build identity. Compare read-ahead policies against a recorded or synthetic sequence while shrinking the cache under pressure. [Data identity interface](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/ps4/data_id.h) · [Hosted storage replay test](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/ps4/test_romfs_cache_linux.c) | Use synthetic fixtures to reject stale manifests, verify every read against the backing files and measure bytes retained after reclaim. |
 | M6, M11 | Correlate per-frame CPU replay, GPU execution and wait time with the presentation trace. [Performance counters](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/gfx/perf_stats.h) | Preserve the current VideoOut run and its readbacks as the baseline. Add missing counters only where they explain gaps in that baseline. |
 
-The hosted M7 pipeline warmup, M7 recorder-ring and M5 resource-index replay
-contracts now cover recipe identity, bounded warmup, bounded producer/recorder
-handoff with backpressure and fence-gated reuse, and synthetic cache reclaim.
+The hosted M7 pipeline warmup, M7 recorder-ring, M5 resource-index replay and
+M6/M11 presentation counter contracts now cover recipe identity, bounded warmup,
+bounded producer/recorder handoff with backpressure and fence-gated reuse,
+synthetic cache reclaim, and per-frame attribution of long presentation gaps
+to CPU replay, GPU execution or wait time without changing the baseline.
 Odyssey's offline RADV cache workflow and real resource storage remain later
 references. Its build guide
 uses one ps4-kit revision to build the patched Mesa driver and another to

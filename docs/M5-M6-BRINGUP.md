@@ -114,6 +114,24 @@ the render pass layout transition starts
 before color attachment output. Console linking needs the external toolchain
 and Mesa libraries, and a 30-minute hardware presentation run remains open.
 
+## M6/M11 presentation counter correlation
+
+`present_counters_contract` checks a hosted model that joins per-frame CPU
+replay, GPU execution and wait counters with the presentation interval trace.
+A gap over 25 ms is attributed to its largest counter when that counter covers
+at least half of the gap; otherwise it counts as unexplained. Ties prefer CPU
+replay, then GPU execution, then wait time. The contract reports
+`PASS present counter correlation: frames=7 gaps=6 long_gaps=5 cpu_bound=2
+gpu_bound=1 wait_bound=1 unexplained=1`.
+
+`vulkan_present_probe` records one sample per frame: CPU replay from command
+recording and submission, GPU time from the retired slot when timestamps are
+available, wait time from fence, acquire and present calls, and the interval
+from the previous present return. It prints one `present_correlation` line
+before `present_summary`. The existing presentation run, color readbacks,
+per-second lines and summary stay unchanged as the baseline. This hosted
+correlation does not replace the console VideoOut run or qualify its timing.
+
 ## M7 mid-pass uniform snapshots
 
 The 1,000- and 2,500-draw workloads now include paired frames with 38

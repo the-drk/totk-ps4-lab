@@ -189,6 +189,8 @@ jobs:
           test "$(grep -c '^pipeline_warmup_queue=4 pipeline_cold_misses=1 pipeline_warm_hits=1' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^recorder_ring_capacity=2 recorder_ring_backpressure=1 recorder_ring_fence_reused=4' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS bounded producer and recorder handoff with full-ring backpressure' build/vulkan/Testing/Temporary/LastTest.log)" = 2
+          test "$(grep -c '^present_correlation frames=' build/vulkan/Testing/Temporary/LastTest.log)" = 1
+          test "$(grep -c '^PASS swapchain presentation and timing' build/vulkan/Testing/Temporary/LastTest.log)" = 1
           if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD' build/vulkan/Testing/Temporary/LastTest.log; then
             cat build/vulkan/Testing/Temporary/LastTest.log
             exit 1
