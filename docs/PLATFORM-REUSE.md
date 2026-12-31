@@ -9,7 +9,7 @@ scheduling models. This comparison is based on source inspection, not game boot.
 | Thread lifecycle | `nx::plat::start_thread` returns no joinable handle, explicit stack size | `PlatThread` owns join/detach and timed join | Keep existing tested handles; do not forward lifecycle blindly |
 | Guest memory | Fixed reservations, 64 KiB lazy chunks, faults/compression | Direct-pointer VM and separate owned native allocations | Do not confuse owned allocation with fixed guest address space |
 | Scheduling | Host threads with affinity/priority and old kernel assumptions | Migratable fibers and asynchronous interruption interfaces | Old affinity calls do not implement new scheduler semantics |
-| Input | `PadState`, `scePadReadState`, menu-controlled mappings | Input belongs above the low-level platform header | Reuse mapping behavior only after defining the receiving HID contract |
+| Input | `PadState`, `scePadReadState`, menu-controlled mappings | Input belongs above the low-level platform header | Reuse mapping behavior only after defining the receiving HID contract. The hosted pad motion contract covers synthetic calibration, scaled motion samples and bounded rumble expiry only |
 | Audio | 48 kHz stereo buffers with completion callbacks | Separate audio runtime integration remains pending | Verify ownership, completion and shutdown before device adoption |
 | Presentation | Legacy Vulkan WSI wraps queue submissions and strips binary semaphores | New renderer has independent synchronization expectations | Never substitute WSI without queue/synchronization tests |
 | Boot drawing | Original software drawing plus external font/background files | No display integrated in the diagnostic | Source compilation does not validate artwork or VideoOut lifetime |
@@ -109,6 +109,8 @@ synthetic cache reclaim, and per-frame attribution of long presentation gaps
 to CPU replay, GPU execution or wait time without changing the baseline.
 A separate hosted `lazy_stack_contract` models the reference platform layer's
 lazy thread-stack backing policy against the lab's 64 MiB console stack limit.
+The M8 `pad_motion_contract` covers synthetic controller calibration, scaled
+motion samples and bounded rumble expiry without a device adapter.
 Odyssey's offline RADV cache workflow and real resource storage remain later
 references. Its build guide
 uses one ps4-kit revision to build the patched Mesa driver and another to

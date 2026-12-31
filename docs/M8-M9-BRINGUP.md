@@ -28,6 +28,22 @@ ctest --test-dir build/media -R '^hosted_(media_(session|codec)|boot_checkpoint)
 
 The codec lane needs FFmpeg and FFprobe with Opus and VP9 enabled.
 
+### Controller motion calibration and rumble
+
+`pad_motion_contract` checks a hosted model for the DualShock 4 motion and
+rumble parts of M8. It removes signed gyro and accelerometer biases, scales
+raw samples to degrees per second and g, and clamps values to the 2000 dps and
+4 g full-scale ranges. Rumble accepts motor strengths up to 255 with a positive
+duration and clears both motors when the duration expires. Disconnect clears
+rumble and refuses samples and new vibration commands. Reconnect keeps the
+stored calibration. Invalid calibration inputs and out-of-range rumble values
+are refused without changing state.
+
+The contract reports `PASS pad motion and rumble contract: gyro_dps=2000
+accel_g=4 disconnect_zero=1 rejected=1 rumble_ms=60`. This is a synthetic model.
+It does not read a controller, define a HID adapter or qualify PS4 device
+behavior, motion timing or vibration latency.
+
 ## M9 checkpoint journal
 
 The asset-free writer creates one new file per launch and flushes entry and

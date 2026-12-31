@@ -87,9 +87,15 @@ else()
     add_test(NAME hosted_lazy_stack_contract COMMAND lazy_stack_contract)
     set_tests_properties(hosted_lazy_stack_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS lazy stack contract: console_limit=67108864 initial=262144 threshold=33554432 lazy_64m=262144 lazy_touched=327680 eager_16m=16777216 rejected_256m=1")
+    add_executable(pad_motion_contract tests/pad_motion_contract.c
+        src/experimental/pad_motion.c)
+    target_include_directories(pad_motion_contract PRIVATE src/experimental)
+    add_test(NAME hosted_pad_motion_contract COMMAND pad_motion_contract)
+    set_tests_properties(hosted_pad_motion_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS pad motion and rumble contract: gyro_dps=2000 accel_g=4 disconnect_zero=1 rejected=1 rumble_ms=60")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
-            present_counters_contract lazy_stack_contract)
+            present_counters_contract lazy_stack_contract pad_motion_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
