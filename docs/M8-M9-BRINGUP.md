@@ -53,6 +53,20 @@ accel_g=4 disconnect_zero=1 rejected=1 rumble_ms=60`. This is a synthetic model.
 It does not read a controller, define a HID adapter or qualify PS4 device
 behavior, motion timing or vibration latency.
 
+### Pad report decoding
+
+`pad_report_contract` checks a hosted decoder for a synthetic 8-byte pad
+report. Byte 0 carries face and stick buttons, byte 1 carries an eight-way hat
+with a neutral value, bytes 2 to 5 carry the four stick axes and bytes 6 and 7
+carry the two triggers. The decoder maps the hat to directional button bits and
+feeds the existing logical sample and deadzone translation.
+
+A disconnected report clears the output and does not read stale bytes. A hat
+value above eight, or a nonzero reserved hat bit, rejects the report and clears
+the output. The contract reports `PASS pad report contract: decoded=11
+rejected=4`. This is a synthetic model with a laboratory byte layout. It is not
+the console HID report format, a device adapter or evidence of PS4 pad behavior.
+
 ### User profile and UI text service
 
 `profile_service_contract` checks a hosted model for the M8 user profile and

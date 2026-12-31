@@ -129,12 +129,18 @@ else()
     add_test(NAME hosted_module_manifest_contract COMMAND module_manifest_contract)
     set_tests_properties(hosted_module_manifest_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS module manifest contract: modules=3 missing=1 hash=2 unexpected=1 version=1 build=1 duplicate=2 invalid=11 full=1")
+    add_executable(pad_report_contract tests/pad_report_contract.c
+        src/experimental/pad_report.c src/experimental/media_session.c)
+    target_include_directories(pad_report_contract PRIVATE src/experimental)
+    add_test(NAME hosted_pad_report_contract COMMAND pad_report_contract)
+    set_tests_properties(hosted_pad_report_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS pad report contract: decoded=11 rejected=4")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
             pipeline_cache_file_contract module_symbols_contract
             texture_cache_contract profile_service_contract av_sync_contract
-            module_manifest_contract)
+            module_manifest_contract pad_report_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
