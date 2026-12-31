@@ -31,6 +31,7 @@ enum { use_binary_semaphore = 1 };
 #include "draw_probe_comp.h"
 #include "draw_probe_tex.h"
 #include "vulkan_nvn_texture.h"
+#include "pipeline_warmup.h"
 enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
 enum { UNIFORM_REWRITES = 38, UNIFORM_SLOTS = 1 + UNIFORM_REWRITES, UNIFORM_BYTES = 16 };
 static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -885,6 +886,26 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
         .setLayoutCount = 1, .pSetLayouts = &set_layout};
     VkPipelineLayout layout = VK_NULL_HANDLE;
     VK_CHECK(vkCreatePipelineLayout(probe->device, &layout_info, NULL, &layout));
+    // Key the synthetic replay pipeline recipe by build identity, device driver,
+    // prepared SPIR-V and fixed state. A cold request builds once; a warm request
+    // must hit the same recipe without another build.
+    const VkPhysicalDeviceProperties *props = &choice.properties;
+    uint64_t driver_fields[3] = {props->vendorID, props->deviceID, props->driverVersion};
+    uint64_t driver_hash = lab_pipeline_hash_bytes(driver_fields, sizeof(driver_fields))
+        ^ lab_pipeline_hash_bytes(props->deviceName, strlen(props->deviceName));
+    uint64_t state_fields[2] = {(uint64_t)format, (uint64_t)SIDE};
+    uint64_t build_hash = lab_pipeline_hash_bytes(
+        "totk-ps4-lab/pipeline-recipe/1", sizeof("totk-ps4-lab/pipeline-recipe/1") - 1);
+    LabPipelineKey recipe_key = lab_pipeline_key(build_hash, driver_hash,
+        lab_pipeline_hash_bytes(lab_probe_tex, sizeof(lab_probe_tex)),
+        lab_pipeline_hash_bytes(state_fields, sizeof(state_fields)));
+    LabPipelineWarmup warmup;
+    lab_pipeline_warmup_init(&warmup, build_hash);
+    REQUIRE(lab_pipeline_warmup_enqueue(&warmup, &recipe_key));
+    LabPipelineKey queued_key = {0};
+    REQUIRE(lab_pipeline_warmup_next(&warmup, &queued_key));
+    uint32_t cached_recipe = 0;
+    REQUIRE(!lab_pipeline_warmup_lookup(&warmup, &queued_key, &cached_recipe));
     VkShaderModule module = load_shader(probe->device, lab_probe_tex, sizeof(lab_probe_tex));
     VkComputePipelineCreateInfo pipe_info = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .layout = layout, .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -892,6 +913,12 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     VkPipeline pipeline = VK_NULL_HANDLE;
     VK_CHECK(vkCreateComputePipelines(probe->device, VK_NULL_HANDLE, 1, &pipe_info, NULL, &pipeline));
     vkDestroyShaderModule(probe->device, module, NULL);
+    REQUIRE(lab_pipeline_warmup_publish(&warmup, &queued_key, 1));
+    REQUIRE(lab_pipeline_warmup_lookup(&warmup, &recipe_key, &cached_recipe)
+        && cached_recipe == 1);
+    printf("pipeline_warmup_queue=%u pipeline_cold_misses=%llu pipeline_warm_hits=%llu\n",
+        (unsigned)LAB_PIPELINE_WARMUP_QUEUE, (unsigned long long)warmup.misses,
+        (unsigned long long)warmup.hits);
     VkSamplerCreateInfo sampler_info = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .magFilter = VK_FILTER_NEAREST, .minFilter = VK_FILTER_NEAREST,
         .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,

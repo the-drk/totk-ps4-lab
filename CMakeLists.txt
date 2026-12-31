@@ -57,7 +57,13 @@ else()
     add_executable(media_session_contract tests/media_session_contract.c src/experimental/media_session.c)
     add_executable(boot_checkpoint_contract tests/boot_checkpoint_contract.c
         src/experimental/boot_checkpoint.c src/diagnostic_journal.c)
-    foreach(target media_session_contract boot_checkpoint_contract)
+    add_executable(pipeline_warmup_contract tests/pipeline_warmup_contract.c
+        src/experimental/pipeline_warmup.c)
+    target_include_directories(pipeline_warmup_contract PRIVATE src/experimental)
+    add_test(NAME hosted_pipeline_warmup_contract COMMAND pipeline_warmup_contract)
+    set_tests_properties(hosted_pipeline_warmup_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS pipeline warmup contract: warmup_queue=4 cache_slots=16")
+    foreach(target media_session_contract boot_checkpoint_contract pipeline_warmup_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
@@ -98,7 +104,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         DEPENDS "${tex_shader}" VERBATIM)
     list(APPEND draw_probe_shaders "${tex_header}")
     add_custom_target(draw_probe_shaders DEPENDS ${draw_probe_shaders})
-    add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c)
+    add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c src/experimental/pipeline_warmup.c)
     set(draw_probe_targets vulkan_draw_probe)
     if(TOTK_LAB_PS4)
         set_property(SOURCE "${PS4_KIT}/gpu/ps4_vk_wsi.cpp" APPEND PROPERTY
@@ -126,7 +132,8 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             set_property(SOURCE "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c" APPEND PROPERTY
                 COMPILE_OPTIONS "$<$<COMPILE_LANG_AND_ID:C,Clang,AppleClang>:-Wno-bitwise-instead-of-logical>")
         endif()
-        add_executable(vulkan_draw_kit_contract tests/vulkan_draw_probe.c tests/vulkan_kit_host_loader.c)
+        add_executable(vulkan_draw_kit_contract tests/vulkan_draw_probe.c
+            tests/vulkan_kit_host_loader.c src/experimental/pipeline_warmup.c)
         target_compile_definitions(vulkan_draw_kit_contract PRIVATE LAB_KIT_VULKAN)
         list(APPEND draw_probe_targets vulkan_draw_kit_contract)
         foreach(target IN LISTS draw_probe_targets)
@@ -144,7 +151,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
     endif()
     foreach(target IN LISTS draw_probe_targets)
         add_dependencies(${target} draw_probe_shaders)
-        target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+        target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src/experimental)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
             -march=btver2 -mno-avx2 -mno-fma)
     endforeach()

@@ -159,6 +159,25 @@ a Vulkan 1.1 driver. CI selects Mesa lavapipe and runs Vulkan validation on
 both submission paths. The kit-style target resolves entry points through
 the kit loader ABI and uses an ordered submission with a barrier and fence.
 
+## M7 pipeline cache keys and bounded warmup
+
+The hosted pipeline warmup model keys each recipe by build identity, device
+and driver identity, prepared SPIR-V hash and fixed pipeline state hash.
+A stale build key or a full four-entry warmup queue is rejected without
+evicting queued work. Duplicate queued keys coalesce. The cache holds at
+most 16 recipes and evicts the oldest one first. Rebinding to a new build
+drops all queued and cached entries.
+
+`pipeline_warmup_contract` checks the key identity, queue bound and order,
+stale build rejection and oldest-first eviction. In both hosted draw probes
+the replay pipeline enqueues and consumes one recipe, records a cold miss,
+creates the real Vulkan compute pipeline, publishes it and reports a warm
+lookup hit as `pipeline_warmup_queue=4 pipeline_cold_misses=1
+pipeline_warm_hits=1`. The existing draw, dirty-patch and clean-reuse
+readbacks stay identical across repeated frames. Persistent driver cache
+storage, Mesa cache-hit behavior on RADV and warmup of all renderer
+pipelines remain open.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built

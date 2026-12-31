@@ -186,6 +186,7 @@ jobs:
           test "$(grep -c '^PASS pinned NVN boxed update and block-linear conversion' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS dirty texture rectangle and clean resident replay' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS independent replay recording threads and ordered queue submission' build/vulkan/Testing/Temporary/LastTest.log)" = 2
+          test "$(grep -c '^pipeline_warmup_queue=4 pipeline_cold_misses=1 pipeline_warm_hits=1' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD' build/vulkan/Testing/Temporary/LastTest.log; then
             cat build/vulkan/Testing/Temporary/LastTest.log
             exit 1
