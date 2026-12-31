@@ -65,6 +65,14 @@ def check(executable):
             # Upstream deletes the replaced save when it cannot move it to backup.
             verify(executable, directory, label, generation, backup_lost=point == 5)
             print(f"PASS {label}, restart loads {generation} generation twice")
+    # Published renames that report failure: the second commit cannot reuse the
+    # first one's ready-<n> name, so only the first survives.
+    with TemporaryDirectory(prefix="lab-save-unsynced-") as directory:
+        run(executable, directory, "seed", "-")
+        run(executable, directory, "unsynced", "-")
+        for _ in range(2):
+            run(executable, directory, "verify", "new")
+        print("PASS renames published but reported failed, the later commit is lost")
 
 
 def main():

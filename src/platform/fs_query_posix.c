@@ -3,6 +3,9 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#if defined(LAB_FS_RENAME_SERIALIZED)
+#include <pthread.h>
+#endif
 #include <limits.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -14,6 +17,17 @@
 #include <sys/syscall.h>
 #endif
 
+// Opt-in candidate for targets without renameat2 (PS4). The destination check
+// and rename() are serialized only against this file's own namespace creators.
+// rename() would still replace a file or empty directory made by anyone else.
+#if defined(LAB_FS_RENAME_SERIALIZED)
+static pthread_mutex_t names = PTHREAD_MUTEX_INITIALIZER;
+static void names_lock(void) { if (pthread_mutex_lock(&names)) abort(); }
+static void names_unlock(void) { if (pthread_mutex_unlock(&names)) abort(); }
+#else
+static void names_lock(void) {}
+static void names_unlock(void) {}
+#endif
 // Preserve the calling thread's last failed query across success and callbacks.
 static _Thread_local int last_error;
 static int failed(int error) {
@@ -54,8 +68,10 @@ static PlatFile *open_file(const char *path, int flags, int *error) {
     char normalized[PLAT_PATH_MAX];
     if (!path_copy(path, normalized)) { if (error) *error = failed(last_error); return NULL; }
     int fd;
+    if (flags & O_CREAT) names_lock();
     do { fd = open(normalized, flags | O_CLOEXEC | O_NONBLOCK | O_NOFOLLOW, 0644); }
     while (fd < 0 && errno == EINTR);
+    if (flags & O_CREAT) { int reason = errno; names_unlock(); errno = reason; }
     if (fd < 0) { int reason = failed(errno); if (error) *error = reason; return NULL; }
     struct stat info;
     int rc;
@@ -88,7 +104,10 @@ int plat_file_set_size(PlatFile *file, uint64_t size) {
 int plat_fs_mkdir(const char *path) {
     char normalized[PLAT_PATH_MAX];
     if (!path_copy(path, normalized)) return failed(last_error);
-    return mkdir(normalized, 0755) == 0 ? PLAT_FS_OK : failed(errno);
+    names_lock();
+    int error = mkdir(normalized, 0755) ? errno : 0;
+    names_unlock();
+    return error ? failed(error) : PLAT_FS_OK;
 }
 int plat_fs_unlink(const char *path) {
     char normalized[PLAT_PATH_MAX];
@@ -110,7 +129,26 @@ int plat_fs_rmdir(const char *path) {
 int plat_fs_link(const char *existing, const char *path) {
     char from[PLAT_PATH_MAX], to[PLAT_PATH_MAX];
     if (!path_copy(existing, from) || !path_copy(path, to)) return failed(last_error);
-    return link(from, to) == 0 ? PLAT_FS_OK : failed(errno);
+    names_lock();
+    int error = link(from, to) ? errno : 0;
+    names_unlock();
+    return error ? failed(error) : PLAT_FS_OK;
+}
+static int rename_noreplace(const char *from, const char *to) {
+#if defined(LAB_FS_RENAME_SERIALIZED)
+    struct stat info;
+    names_lock();
+    int error = !lstat(to, &info) ? EEXIST : errno != ENOENT ? errno : 0;
+    if (!error && rename(from, to)) error = errno;
+    names_unlock();
+    return error;
+#elif defined(SYS_renameat2) && !defined(__ORBIS__)
+    // No check-then-rename fallback: that would overwrite a concurrent destination.
+    return syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, 1u) ? errno : 0;
+#else
+    (void)from; (void)to;
+    return ENOTSUP; // Native atomic no-replace operation must be verified.
+#endif
 }
 static int sync_directory(const char *path) {
     int fd;
@@ -126,7 +164,6 @@ void plat_fs_sync_dir(const char *path) {
     char normalized[PLAT_PATH_MAX];
     if (path_copy(path, normalized)) (void)sync_directory(normalized);
 }
-#if defined(SYS_renameat2) && !defined(__ORBIS__)
 static int sync_parent(char *path) {
     char *last = strrchr(path, '/');
     if (!last) return sync_directory(".");
@@ -134,13 +171,11 @@ static int sync_parent(char *path) {
     else *last = 0;
     return sync_directory(path);
 }
-#endif
 int plat_fs_rename(const char *from_path, const char *to_path, int durable) {
     char from[PLAT_PATH_MAX], to[PLAT_PATH_MAX];
     if (!path_copy(from_path, from) || !path_copy(to_path, to)) return failed(last_error);
-#if defined(SYS_renameat2) && !defined(__ORBIS__)
-    // No check-then-rename fallback: that would overwrite a concurrent destination.
-    if (syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, 1u)) return failed(errno);
+    int error = rename_noreplace(from, to);
+    if (error) return failed(error);
     if (durable) {
         // The rename has already changed both directory entries.
         int destination_result = sync_parent(to);
@@ -153,10 +188,6 @@ int plat_fs_rename(const char *from_path, const char *to_path, int durable) {
         return source_result;
     }
     return PLAT_FS_OK;
-#else
-    (void)durable;
-    return failed(ENOTSUP); // Native atomic no-replace operation must be verified.
-#endif
 }
 void plat_fs_busy_reason(const char *dir, char *out, size_t cap) {
     (void)dir;

@@ -143,6 +143,28 @@ accept saves and keep none of them. A verified no-replace directory rename on
 PS4 is therefore required before any gameplay with persistence. The injection
 runs on Linux; it does not test a PS4 system call.
 
+## Opt-in rename candidate for PS4
+
+`LAB_FS_RENAME_SERIALIZED` replaces `renameat2` with a destination check and
+`rename()` under one adapter lock. It is off by default, so the `__ORBIS__`
+build still returns `ENOTSUP`. The `upstream_runtime_fs_host_serialized_*`
+tests run the same save flow with it, plus refusal and racing-publisher cases.
+
+It is weaker than `RENAME_NOREPLACE`. Only `plat_fs_rename`, `plat_fs_mkdir`,
+`plat_fs_link` and `plat_fs_create` take the lock. Anything else that creates a
+destination between the check and the rename can have a file or empty
+directory replaced. Directory rename and directory `fsync` behavior on PS4
+are unmeasured, so this is not enabled for any console build.
+
+## Published renames that report failure
+
+A durable rename returns an error when a parent directory sync fails, although
+the entry has already moved. The test does that to every durable rename across
+two commits in one session. Both report success to the guest. Restart loads the
+first; the second is lost, because upstream does not advance `ready-<n>` after
+the first error and the next staging rename finds that name taken. If PS4
+rejects directory `fsync` every time, this is what saving would look like.
+
 ## Intentional policy boundary (`plat_file_set_readonly`)
 
 Upstream `fs_host.c`'s own internal `probe_fs()` / `probe_save_tx()` calls

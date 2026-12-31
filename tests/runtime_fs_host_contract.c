@@ -133,6 +133,8 @@ static int interrupt_commit;
 // as the PS4 adapter currently behaves (ENOTSUP).
 enum { FAIL_EVERY_RENAME = 9 };
 static int fail_commit, failed_renames;
+// The rename happens, then reports failure, as a failed directory sync does.
+static int publish_then_fail;
 
 int __real_plat_fs_rename(const char *from, const char *to, int durable);
 int __wrap_plat_fs_rename(const char *from, const char *to, int durable) {
@@ -150,6 +152,10 @@ int __wrap_plat_fs_rename(const char *from, const char *to, int durable) {
             phase = AFTER_BACKUP;
     }
     if (phase == AFTER_READY && interrupt_commit == BEFORE_READY) _Exit(80 + BEFORE_READY);
+    if (durable && publish_then_fail) {
+        (void)__real_plat_fs_rename(from, to, durable);
+        return PLAT_FS_ERROR;
+    }
     if (durable && fail_commit && (fail_commit == FAIL_EVERY_RENAME || phase == fail_commit)) {
         failed_renames++;
         return PLAT_FS_ERROR;
@@ -195,6 +201,18 @@ static int recovery_command(const char *command, const char *argument) {
         }
         fprintf(stderr, "save interruption point %d was not reached\n", interrupt_commit);
         return 1;
+    } else if (!strcmp(command, "unsynced")) {
+        // Two commits in one session while every durable rename reports failure.
+        publish_then_fail = 1;
+        const char *later[] = {"3rd-a", "3rd-b"};
+        for (int round = 0; round < 2; ++round) {
+            for (size_t i = 0; i < 2; ++i) {
+                REQUIRE(RES(S_DELETE_FILE, U(paths[i])) == 0);
+                REQUIRE(RES(S_WRITE_AT_ONCE, U(paths[i]), U(round ? later[i] : updated[i]), 5) == 0);
+            }
+            // Both commits report success to the guest.
+            REQUIRE(commit_sync("save"));
+        }
     } else {
         REQUIRE(!strcmp(command, "verify"));
         REQUIRE(!strcmp(argument, "old") || !strcmp(argument, "new"));

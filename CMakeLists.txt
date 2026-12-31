@@ -666,6 +666,37 @@ if(TOTK_PC_SOURCE)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_save_recovery.py"
                 --executable $<TARGET_FILE:runtime_fs_host_contract>)
             set_tests_properties(upstream_runtime_fs_host_recovery PROPERTIES TIMEOUT 60)
+            # The same pinned save flow over the opt-in PS4 rename candidate.
+            get_target_property(fs_slice_sources pinned_fs_slice SOURCES)
+            add_library(pinned_fs_slice_serialized OBJECT ${fs_slice_sources})
+            target_compile_definitions(pinned_fs_slice_serialized PRIVATE LAB_FS_RENAME_SERIALIZED)
+            add_executable(runtime_fs_host_serialized_contract tests/runtime_fs_host_contract.c
+                tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c"
+                tests/runtime_dispatch_support.c src/experimental/native_vm16.c
+                src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c)
+            target_link_options(runtime_fs_host_serialized_contract PRIVATE -Wl,--wrap=plat_fs_rename)
+            target_link_libraries(runtime_fs_host_serialized_contract PRIVATE pinned_fs_slice_serialized Threads::Threads)
+            foreach(target pinned_fs_slice_serialized runtime_fs_host_serialized_contract)
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+                target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
+                target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                    -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+            endforeach()
+            add_test(NAME upstream_runtime_fs_host_serialized_contract COMMAND runtime_fs_host_serialized_contract)
+            add_test(NAME upstream_runtime_fs_host_serialized_recovery COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_save_recovery.py"
+                --executable $<TARGET_FILE:runtime_fs_host_serialized_contract>)
+            add_executable(fs_rename_serialized_contract tests/fs_rename_serialized_contract.c
+                src/platform/fs_query_posix.c src/platform/file_posix.c)
+            target_compile_definitions(fs_rename_serialized_contract PRIVATE LAB_FS_RENAME_SERIALIZED)
+            target_include_directories(fs_rename_serialized_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+            target_compile_options(fs_rename_serialized_contract PRIVATE -Wall -Wextra -Werror
+                -march=btver2 -mno-avx2 -mno-fma)
+            target_link_libraries(fs_rename_serialized_contract PRIVATE Threads::Threads)
+            add_test(NAME upstream_runtime_fs_host_serialized_rename COMMAND fs_rename_serialized_contract)
+            set_tests_properties(upstream_runtime_fs_host_serialized_contract
+                upstream_runtime_fs_host_serialized_recovery upstream_runtime_fs_host_serialized_rename
+                PROPERTIES TIMEOUT 60)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)
