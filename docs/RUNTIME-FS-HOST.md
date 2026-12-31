@@ -251,9 +251,18 @@ with the default rename and with `LAB_FS_RENAME_SERIALIZED`.
 
 Both builds run the interruption and rename-failure matrix, the superseded
 and published-rename cases against the pinned negative controls, and the
-double-close race. The cases run one at a time: no test makes cleanup fail
-and a published rename report an error in the same run. A backup rename that
-fails without moving still deletes the previous save, as upstream does.
+double-close race.
+
+The candidate also changes one upstream behaviour: a replaced save that
+cannot be moved to `save-backup` stays in `save-tx/old` instead of being
+deleted. While that rename keeps failing, later commits wait in
+`ready-<n>`, the game loads the newest one, and `save/` stays one commit
+behind. A test keeps the rename failing over two commits and three
+restarts, then clears it and finds all three generations. The pinned build
+keeps no previous save in the same run.
+
+A second test combines blocked older-generation cleanup with renames that
+succeed and report failure. Other fault pairs are untested.
 
 ```bash
 cmake --build build/dispatch --target runtime_fs_host_contract runtime_fs_host_combined_candidate runtime_fs_host_combined_serialized_candidate

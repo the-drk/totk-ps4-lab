@@ -3,6 +3,9 @@ fs-host-superseded-save.patch (upstream b0bafd03, (c) 2026 Valiantsin Dzerakh),
 fs-host-handle-close.patch (upstream e5b315a5, (c) 2026 Valiantsin Dzerakh, from MacNativeGames dc53be38) and
 fs-host-ready-published.patch (laboratory). All MIT. Keep the notices in fs_host.c.
 
+Plus one laboratory change found only here: a replaced save that cannot be
+moved to save-backup is kept in save-tx/old instead of deleted.
+
 --- fs_host.c
 +++ fs_host.c
 @@ -214,6 +214,7 @@
@@ -35,17 +38,20 @@ fs-host-ready-published.patch (laboratory). All MIT. Keep the notices in fs_host
  // Copy one file; the source may be open for writing (a save file the game has not closed). 0 on success.
  static int copy_file(const char *src, const char *dst, int durable, uint64_t *bytes) {
      PlatFile *in = plat_fs_open(src, 0, NULL);
-@@ -405,7 +421,8 @@
+@@ -405,9 +421,9 @@
          while (strcmp(name, newest) <= 0 && k < 100000);
      }
      char *dst = join(backup_root, name);
 -    if (move_dir(old_root, dst, MOVE_TRIES)) {
+-        rt_log("fs: cannot move the replaced save to save-backup; deleted");
+-        remove_tree(old_root);
 +    int backup_landed = 0;
 +    if (move_dir_checked(old_root, dst, MOVE_TRIES, &backup_landed) && !backup_landed) {
-         rt_log("fs: cannot move the replaced save to save-backup; deleted");
-         remove_tree(old_root);
++        rt_log("fs: cannot move the replaced save to save-backup; kept in %s for the next Commit or start", old_root);
      }
-@@ -427,8 +444,21 @@
+     free(dst);
+     n = backup_names(names);
+@@ -427,8 +443,25 @@
  #define SWAP_TRIES 4
  static int swap_in(void) {
      if (!*ready_root) return 0;
@@ -63,12 +69,16 @@ fs-host-ready-published.patch (laboratory). All MIT. Keep the notices in fs_host
 +    superseded = (Listing){0};
      rotate_backup();   // an old left by a failed (5): (3) needs its name
 -    if (exists(save_root) && move_dir(save_root, old_root, SWAP_TRIES)) {
++    if (exists(old_root) && exists(save_root)) {   // never rename over a previous save that has no backup yet
++        rt_log("fs: save commit: the previous save is not backed up yet; the commit waits in %s", ready_root);
++        return -1;
++    }
 +    int old_landed = 0;
 +    if (exists(save_root) && move_dir_checked(save_root, old_root, SWAP_TRIES, &old_landed) && !old_landed) {
          char why[512];
          plat_fs_busy_reason(save_root, why, sizeof why);
          rt_log("fs: save commit: the committed save cannot be replaced (%s); the commit waits in %s and the next "
-@@ -436,7 +466,8 @@
+@@ -436,7 +469,8 @@
          return -1;
      }
      if (crashed()) return -1;
@@ -78,7 +88,7 @@ fs-host-ready-published.patch (laboratory). All MIT. Keep the notices in fs_host
          rt_log("fs: save commit: cannot move the finished commit to the committed save; it waits in %s", ready_root);
          move_dir(old_root, save_root, MOVE_TRIES);   // else save/<uid> stays absent and the next start rolls forward
          return -1;
-@@ -462,11 +493,12 @@
+@@ -462,11 +496,12 @@
      *ready_root = 0, ready_seq = 0;
      for (int i = 0; i < l.n; i++)
          if (l.e[i].kind == PLAT_FS_DIR && ready_number(l.e[i].name) > ready_seq) ready_seq = ready_number(l.e[i].name);
@@ -92,7 +102,7 @@ fs-host-ready-published.patch (laboratory). All MIT. Keep the notices in fs_host
          free(p);
      }
      listing_free(l.e, l.n);
-@@ -475,6 +507,8 @@
+@@ -475,6 +510,8 @@
  // Startup: finish or roll back an interrupted Commit and drop uncommitted changes (the rule above).
  static void save_recover(void) {
      const char *did = "nothing to recover";
@@ -101,7 +111,7 @@ fs-host-ready-published.patch (laboratory). All MIT. Keep the notices in fs_host
      ready_scan();
      int has_save = exists(save_root);
      if (exists(new_root) && !has_save && !*ready_root) {
-@@ -544,13 +578,14 @@
+@@ -544,13 +581,14 @@
      }
      char ready[1100];
      snprintf(ready, sizeof ready, "%s/ready-%010u", tx_root, ready_seq + 1);
@@ -118,7 +128,7 @@ fs-host-ready-published.patch (laboratory). All MIT. Keep the notices in fs_host
      snprintf(ready_root, sizeof ready_root, "%s", ready);
      commits++;
      memcpy(last_slot, changed_slot, sizeof last_slot);
-@@ -1081,11 +1116,18 @@
+@@ -1081,11 +1119,18 @@
          romfs_close(h);
          return;
      }

@@ -35,7 +35,7 @@ def verify(executable, directory, label, generation, backup_lost=False):
                 raise RuntimeError(f"{label}: previous-save backups {pairs}, expected {expected}")
 
 
-def check(executable, unsynced_generation="new"):
+def check(executable, unsynced_generation="new", keeps_old=False):
     cases = (
         ("before ready publication", "old"),
         ("after ready publication", "new"),
@@ -62,8 +62,9 @@ def check(executable, unsynced_generation="new"):
         with TemporaryDirectory(prefix="lab-save-failure-") as directory:
             run(executable, directory, "seed", "-")
             run(executable, directory, "fail", str(point))
-            # Upstream deletes the replaced save when it cannot move it to backup.
-            verify(executable, directory, label, generation, backup_lost=point == 5)
+            # Upstream deletes the replaced save when it cannot move it to backup;
+            # the combined candidate keeps it until a later rotation.
+            verify(executable, directory, label, generation, backup_lost=point == 5 and not keeps_old)
             print(f"PASS {label}, restart loads {generation} generation twice")
     # Published renames that report failure: the second commit cannot reuse the
     # first one's ready-<n> name, so only the first survives.
@@ -140,6 +141,56 @@ def check_unsynced(executable, baseline):
             print("PASS published rename error kept the later commit across restarts")
 
 
+def check_backup_stuck(executable, baseline):
+    initial = {"a.bin": b"old-a", "b.bin": b"old-b"}
+    middle = {"a.bin": b"new-a", "b.bin": b"new-b"}
+    latest = {"a.bin": b"3rd-a", "b.bin": b"3rd-b"}
+    with TemporaryDirectory(prefix="lab-backup-stuck-base-") as directory:
+        run(baseline, directory, "seed", "-")
+        run(baseline, directory, "backup-stuck", "-")
+        profile = Path(directory) / "profile"
+        backups = [slot_files(slot) for slot in (profile / "save-backup").glob("*/slot_00")]
+        if backups or (profile / "save-tx" / "old").exists():
+            raise RuntimeError(f"Pinned baseline kept a previous save: {backups}")
+        print("PASS negative control: pinned source kept no previous save")
+    with TemporaryDirectory(prefix="lab-backup-stuck-") as directory:
+        run(executable, directory, "seed", "-")
+        run(executable, directory, "backup-stuck", "-")
+        profile = Path(directory) / "profile"
+        tx = profile / "save-tx"
+        for _ in range(3):
+            (committed,) = (profile / "save").glob("*/slot_00")
+            if (slot_files(committed) != middle or slot_files(tx / "old" / "slot_00") != initial
+                    or slot_files(tx / "ready-0000000002" / "slot_00") != latest):
+                raise RuntimeError("A save generation was lost while the backup rename failed")
+            run(executable, directory, "verify-stuck", "later")
+        for _ in range(2):
+            run(executable, directory, "verify", "later")
+        (committed,) = (profile / "save").glob("*/slot_00")
+        backups = [slot_files(slot) for slot in sorted((profile / "save-backup").glob("*/slot_00"))]
+        if slot_files(committed) != latest or any(tx.iterdir()) or backups != [initial, middle]:
+            raise RuntimeError(f"Recovery after the backup fault: backups {backups}")
+        print("PASS all three saves survived a stuck backup rename and restarts")
+
+
+def check_stacked(executable):
+    latest = {"a.bin": b"3rd-a", "b.bin": b"3rd-b"}
+    with TemporaryDirectory(prefix="lab-save-stacked-") as directory:
+        run(executable, directory, "seed", "-")
+        run(executable, directory, "stacked", "-")
+        profile = Path(directory) / "profile"
+        newer = profile / "save-tx" / "ready-0000000002" / "slot_00"
+        for _ in range(2):
+            if slot_files(newer) != latest:
+                raise RuntimeError("Newest save missing while two faults were active")
+            run(executable, directory, "verify-held", "later")
+        for _ in range(2):
+            run(executable, directory, "verify", "later")
+        if any((profile / "save-tx").iterdir()):
+            raise RuntimeError("Stacked faults left transaction entries")
+        print("PASS blocked cleanup plus published rename errors kept the newest save")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
@@ -149,9 +200,11 @@ def main():
     args = parser.parse_args()
     if args.combined_baseline:
         candidate, baseline = args.executable.resolve(), args.combined_baseline.resolve()
-        check(candidate, "later")
+        check(candidate, "later", keeps_old=True)
         check_superseded(candidate, baseline)
         check_unsynced(candidate, baseline)
+        check_backup_stuck(candidate, baseline)
+        check_stacked(candidate)
         return
     if args.unsynced_baseline:
         check_unsynced(args.executable.resolve(), args.unsynced_baseline.resolve())
