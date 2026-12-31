@@ -1,6 +1,8 @@
 // Asset-free check of the directory operations save commits depend on. It only
 // creates and removes its own entries. It cannot show power-loss durability.
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "diagnostic_journal.h"
 #include "platform.h"
 #include <errno.h>
