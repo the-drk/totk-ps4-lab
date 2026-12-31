@@ -7,6 +7,7 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
     X(vkEnumerateDeviceExtensionProperties) \
     X(vkEnumeratePhysicalDevices) \
     X(vkGetDeviceProcAddr) \
+    X(vkGetPhysicalDeviceFeatures) \
     X(vkGetPhysicalDeviceFormatProperties) \
     X(vkGetPhysicalDeviceMemoryProperties) \
     X(vkGetPhysicalDeviceProperties) \

@@ -214,6 +214,24 @@ a Vulkan 1.1 driver. CI selects Mesa lavapipe and runs Vulkan validation on
 both submission paths. The kit-style target resolves entry points through
 the kit loader ABI and uses an ordered submission with a barrier and fence.
 
+### BC1 upload and partial block update
+
+The draw probes query the Vulkan BC feature and the exact BC1 optimal
+tiling sampled-image and transfer-destination flags before enabling the
+test. The synthetic 64 × 64 texture contains endpoint patterns with known
+RGBA values. The probe copies the full compressed image, inserts a transfer
+barrier, and replaces one 4 × 4 block with a second transfer. The compute
+sampler compares every pixel against the expected image, including the
+updated block and its neighbors. The 2,056 staging bytes include the full
+BC1 image and the replacement block.
+
+Hosted CI requires the BC1 pass marker from both submission paths with
+Vulkan synchronization validation. A device without support reports
+`bc1_sampling=unavailable` and skips only the BC1 case. This establishes
+sampling and partial uploads for one compressed format. Compressed
+render-target writes, guest BC layout integration and PS4 BC timings
+require separate verification.
+
 ## M7 pipeline cache keys and bounded warmup
 
 The hosted pipeline warmup model keys each recipe by build identity, device

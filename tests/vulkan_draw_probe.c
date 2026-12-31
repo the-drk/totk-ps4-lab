@@ -36,6 +36,7 @@ enum { use_binary_semaphore = 1 };
 enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
 enum { UNIFORM_REWRITES = 38, UNIFORM_SLOTS = 1 + UNIFORM_REWRITES, UNIFORM_BYTES = 16 };
 static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
+static const VkFormat bc1_format = VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
 static const VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
 static const VkFormatFeatureFlags color_features_required =
     VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
@@ -563,20 +564,41 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
         (unsigned long long)alignment);
 }
 
-static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
-    // 1. Bounded host-visible staging buffer populated with deterministic RGBA texels.
-    VkBufferCreateInfo staging_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .size = PIXEL_BYTES, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
-    VkBuffer staging = VK_NULL_HANDLE;
-    VK_CHECK(vkCreateBuffer(probe->device, &staging_info, NULL, &staging));
-    VkMemoryRequirements req;
-    vkGetBufferMemoryRequirements(probe->device, staging, &req);
-    VkDeviceMemory staging_mem = allocate(probe->device, choice.physical, req,
-        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-    VK_CHECK(vkBindBufferMemory(probe->device, staging, staging_mem, 0));
-    void *mapped = NULL;
-    VK_CHECK(vkMapMemory(probe->device, staging_mem, 0, VK_WHOLE_SIZE, 0, &mapped));
-    uint8_t expected[PIXEL_BYTES];
+enum { BC1_BLOCK = 4, BC1_BYTES = 8, BC1_IMAGE_BYTES = (SIDE / BC1_BLOCK) * (SIDE / BC1_BLOCK) * BC1_BYTES,
+    BC1_PATCH_X = 28, BC1_PATCH_Y = 36 };
+
+static void stage_bc1(uint8_t *staging, uint8_t expected[PIXEL_BYTES]) {
+    static const uint16_t endpoints[] = {0xF800, 0x07E0, 0x001F, 0x0000};
+    static const uint8_t colors[][4] = {{255, 0, 0, 255}, {0, 255, 0, 255},
+        {0, 0, 255, 255}, {0, 0, 0, 255}};
+    for (unsigned y = 0; y < SIDE; y += BC1_BLOCK) {
+        for (unsigned x = 0; x < SIDE; x += BC1_BLOCK) {
+            unsigned palette = (x / BC1_BLOCK + 2 * y / BC1_BLOCK) % 3;
+            uint16_t first = endpoints[palette], second = endpoints[palette + 1];
+            uint8_t *block = staging + ((y / BC1_BLOCK) * (SIDE / BC1_BLOCK) + x / BC1_BLOCK) * BC1_BYTES;
+            block[0] = (uint8_t)first;
+            block[1] = (uint8_t)(first >> 8);
+            block[2] = (uint8_t)second;
+            block[3] = (uint8_t)(second >> 8);
+            for (unsigned row = 0; row < BC1_BLOCK; ++row) {
+                block[4 + row] = (row & 1) ? 0x11 : 0x44;
+                for (unsigned col = 0; col < BC1_BLOCK; ++col)
+                    memcpy(expected + ((y + row) * SIDE + x + col) * 4u,
+                        colors[palette + ((row + col) & 1)], 4);
+            }
+        }
+    }
+
+    // The second transfer rewrites one entire block with RGB565 yellow at index zero.
+    const uint8_t patch[BC1_BYTES] = {0xe0, 0xff};
+    static const uint8_t yellow[4] = {255, 255, 0, 255};
+    memcpy(staging + BC1_IMAGE_BYTES, patch, sizeof(patch));
+    for (unsigned row = 0; row < BC1_BLOCK; ++row)
+        for (unsigned col = 0; col < BC1_BLOCK; ++col)
+            memcpy(expected + ((BC1_PATCH_Y + row) * SIDE + BC1_PATCH_X + col) * 4u, yellow, 4);
+}
+
+static void stage_rgba(void *mapped, uint8_t expected[PIXEL_BYTES]) {
     for (unsigned y = 0; y < SIDE; ++y) {
         for (unsigned x = 0; x < SIDE; ++x) {
             size_t off = (size_t)(y * SIDE + x) * 4u;
@@ -587,17 +609,36 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
         }
     }
 #ifdef LAB_PINNED_NVN_TEXTURE
-    lab_nvn_texture_stage(mapped, expected, sizeof(expected));
+    lab_nvn_texture_stage(mapped, expected, PIXEL_BYTES);
 #else
-    memcpy(mapped, expected, sizeof(expected));
+    memcpy(mapped, expected, PIXEL_BYTES);
 #endif
+}
+
+static void run_texture_upload(const Probe *probe, DeviceChoice choice, int compressed) {
+    const VkFormat texture_format = compressed ? bc1_format : format;
+    const size_t staging_bytes = compressed ? BC1_IMAGE_BYTES + BC1_BYTES : PIXEL_BYTES;
+    VkBufferCreateInfo staging_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .size = staging_bytes, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
+    VkBuffer staging = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateBuffer(probe->device, &staging_info, NULL, &staging));
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(probe->device, staging, &req);
+    VkDeviceMemory staging_mem = allocate(probe->device, choice.physical, req,
+        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    VK_CHECK(vkBindBufferMemory(probe->device, staging, staging_mem, 0));
+    void *mapped = NULL;
+    VK_CHECK(vkMapMemory(probe->device, staging_mem, 0, VK_WHOLE_SIZE, 0, &mapped));
+    uint8_t expected[PIXEL_BYTES];
+    if (compressed) stage_bc1(mapped, expected);
+    else stage_rgba(mapped, expected);
     VkMappedMemoryRange flush_range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
         .memory = staging_mem, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &flush_range));
 
     // 2. Optimal-tiling 2D texture transitioned UNDEFINED -> TRANSFER_DST -> SHADER_READ_ONLY.
     VkImageCreateInfo img_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
-        .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = {SIDE, SIDE, 1},
+        .imageType = VK_IMAGE_TYPE_2D, .format = texture_format, .extent = {SIDE, SIDE, 1},
         .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
@@ -624,6 +665,19 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
         .imageExtent = {SIDE, SIDE, 1}};
     vkCmdCopyBufferToImage(probe->draw, staging, texture,
         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    if (compressed) {
+        VkImageMemoryBarrier between = to_dst;
+        between.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        between.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &between);
+        VkBufferImageCopy patch = {.bufferOffset = BC1_IMAGE_BYTES,
+            .imageSubresource = region.imageSubresource,
+            .imageOffset = {BC1_PATCH_X, BC1_PATCH_Y, 0},
+            .imageExtent = {BC1_BLOCK, BC1_BLOCK, 1}};
+        vkCmdCopyBufferToImage(probe->draw, staging, texture,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &patch);
+    }
     VkImageMemoryBarrier to_sample = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
         .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -639,7 +693,7 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
     VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
 
     // Fence retired the upload: scrub and retire the staging buffer before sampling.
-    memset(mapped, 0, sizeof(expected));
+    memset(mapped, 0, staging_bytes);
     VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &flush_range));
     vkUnmapMemory(probe->device, staging_mem);
     vkDestroyBuffer(probe->device, staging, NULL);
@@ -647,7 +701,7 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
 
     // 3. Sample every texel through a combined image sampler into the readback SSBO.
     VkImageViewCreateInfo view_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-        .image = texture, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = format,
+        .image = texture, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = texture_format,
         .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
     VkImageView tex_view = VK_NULL_HANDLE;
     VK_CHECK(vkCreateImageView(probe->device, &view_info, NULL, &tex_view));
@@ -723,7 +777,10 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
     VkMappedMemoryRange read_range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
         .memory = probe->readback_memory, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &read_range));
-    REQUIRE(memcmp(probe->pixels, expected, sizeof(expected)) == 0);
+    if (memcmp(probe->pixels, expected, sizeof(expected))) {
+        fprintf(stderr, "texture readback mismatch for Vulkan format %d\n", (int)texture_format);
+        exit(1);
+    }
 
     vkDestroyPipeline(probe->device, pipeline, NULL);
     vkDestroyPipelineLayout(probe->device, layout, NULL);
@@ -733,10 +790,14 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
     vkDestroyImageView(probe->device, tex_view, NULL);
     vkDestroyImage(probe->device, texture, NULL);
     vkFreeMemory(probe->device, tex_mem, NULL);
-    puts("PASS staged texture upload, layout transition, sampler readback and fence-gated retirement");
+    if (compressed) {
+        puts("PASS BC1 staged upload, block replacement and sampler readback");
+    } else {
+        puts("PASS staged texture upload, layout transition, sampler readback and fence-gated retirement");
 #ifdef LAB_PINNED_NVN_TEXTURE
-    puts("PASS pinned NVN boxed update and block-linear conversion through Vulkan sampling");
+        puts("PASS pinned NVN boxed update and block-linear conversion through Vulkan sampling");
 #endif
+    }
 }
 
 enum { REPLAY_SLOTS = 2, REPLAY_FRAMES = 4 };
@@ -1149,6 +1210,16 @@ int main(void) {
         choice.properties.deviceName, choice.properties.driverVersion, choice.timestamp_bits,
         choice.properties.limits.timestampPeriod);
     report_capabilities(&choice);
+    VkPhysicalDeviceFeatures features;
+    vkGetPhysicalDeviceFeatures(choice.physical, &features);
+    VkFormatProperties bc1_properties;
+    vkGetPhysicalDeviceFormatProperties(choice.physical, bc1_format, &bc1_properties);
+    const VkFormatFeatureFlags bc1_required = VK_FORMAT_FEATURE_TRANSFER_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    const VkBool32 bc1 = features.textureCompressionBC
+        && (bc1_properties.optimalTilingFeatures & bc1_required) == bc1_required;
+    VkPhysicalDeviceFeatures enabled = {.textureCompressionBC = bc1};
+    printf("bc1_sampling=%s bc1_features=0x%x\n", bc1 ? "supported" : "unavailable",
+        bc1_properties.optimalTilingFeatures);
     int has_host_memory = report_extensions(choice.physical);
     static const char *host_memory_extension = "VK_EXT_external_memory_host";
     float priority = 1;
@@ -1157,7 +1228,8 @@ int main(void) {
     VkDeviceCreateInfo device_info = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue_info,
         .enabledExtensionCount = has_host_memory ? 1u : 0u,
-        .ppEnabledExtensionNames = has_host_memory ? &host_memory_extension : NULL};
+        .ppEnabledExtensionNames = has_host_memory ? &host_memory_extension : NULL,
+        .pEnabledFeatures = &enabled};
     Probe probe = {0};
     VK_CHECK(vkCreateDevice(choice.physical, &device_info, NULL, &probe.device));
 #ifdef LAB_KIT_VULKAN
@@ -1251,7 +1323,8 @@ int main(void) {
         .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK_CHECK(vkCreateQueryPool(probe.device, &query_info, NULL, &probe.timestamps));
     run_compute(&probe);
-    run_texture_upload(&probe, choice);
+    run_texture_upload(&probe, choice, 0);
+    if (bc1) run_texture_upload(&probe, choice, 1);
     run_descriptor_replay(&probe, choice);
     run_host_memory_import(&probe, choice, get_host_pointer_properties);
     run_frame(&probe, choice, 0, 0, 0);

@@ -134,6 +134,25 @@ Game-specific shader packs, pipeline records, read-ahead traces and tuning
 values have different inputs from the lab's synthetic workloads.
 [Upstream status](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/README.md#status)
 
+## Mario Kart 8 Deluxe PS4 reference
+
+Reviewed commit `7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b`. The credits
+trace the runtime to the Odyssey port and NX2Jaguar. Its format table maps
+NVN BC1–BC7 formats to Vulkan, and the release notes report compressed
+render-target support. This gives M7 a concrete test path. The lab now
+checks original BC1 blocks through upload, a block-aligned update and
+sampling. Rendering into a compressed texture and broader format coverage
+remain integration work.
+[Credits](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/CREDITS.md) · [Format table](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_formats.c) · [Release notes](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/README.md#whats-new-since-0004)
+
+For M8, the report of controller input stalling until the controller
+screen closed identifies a lifecycle case worth testing when applet and
+controller services are wired together. Compare that behavior with the lab's
+existing disconnect/reconnect checks. Use this project's timings as
+workload-specific observations. The upstream notes record different tracks
+between measurements and pre-recorded pipelines in the later build.
+[Controller lifecycle and performance notes](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/README.md#does-it-work)
+
 ### Platform layer (same commit)
 
 | Milestone | Finding | Effect on the lab |
