@@ -166,7 +166,14 @@ PS4. Its log also prints the `stat` and `fstat` sizes. The observation
 lines can differ from the logical length. The step results and `usable`
 verdict gate the test.
 
-Rebuild only the rename EBOOT and PKG into a fresh output directory and
-retain the schema 3 run. The hosted fault test injects an 8-byte pathname
-size for the five-byte payload and verifies the seek-based query still
-reports 5. Console retest and broader metadata validation remain open.
+The 00.03 console run passed with \`summary usable=1\`. The seek-based
+query returned five bytes before and after rename, and the direct read
+matched the five-byte payload. Both \`stat\` and \`fstat\` still reported
+eight bytes. The source lookup, occupied-destination refusal, both
+directory sync calls and the return rename passed. Hard linking again
+reported errno 78 and remains optional for this probe.
+
+This establishes the seek-based size query for the probe on console.
+File identity, mapping lengths, directory listing sizes and journal size
+accounting still consume metadata sizes and need separate validation.
+Console save recovery and power-loss durability remain open.
