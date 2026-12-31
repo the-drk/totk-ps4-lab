@@ -113,7 +113,9 @@ The M8 `pad_motion_contract` covers synthetic controller calibration, scaled
 motion samples and bounded rumble expiry without a device adapter. The M7
 `pipeline_cache_file_contract` checks a synthetic cache artifact envelope bound
 to build, driver and GPU identity with header and blob checksums; real RADV
-cache artifacts still need qualification on the target driver and GPU.
+cache artifacts still need qualification on the target driver and GPU. The M5
+`module_symbols_contract` checks a synthetic module export/import resolver,
+while the private module set and real runtime symbol resolution remain gates.
 Odyssey's offline RADV cache workflow and real resource storage remain later
 references. Its build guide
 uses one ps4-kit revision to build the patched Mesa driver and another to

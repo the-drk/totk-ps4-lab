@@ -48,6 +48,22 @@ final eviction count of eight after the re-reads.
 This is a synthetic model, not the private 1.4.3 layout, a runtime resource
 loader or a compressed-resource path.
 
+### Hosted module symbol resolution
+
+`module_symbols_contract` checks a hosted resolver for synthetic module
+exports and imports. Names are bounded to 31 bytes plus the terminator and
+entries are bounded to 64 exports and 64 imports. Each export needs a nonzero
+address, a nonzero size and an address range that does not overflow. Every
+import must match one unique export from another module with the same function
+or data kind. Unresolved weak imports stay unresolved; unresolved required
+imports fail. Duplicate export names, self imports, kind mismatches and invalid
+entries fail with all outputs cleared.
+
+The contract reports `PASS module symbol contract: exports=3 imports=4 resolved=3
+weak_unresolved=1 duplicate=1 missing=1 type=1 self=1 invalid=1`. This is a
+synthetic model. It is not an ELF symbol parser, the private 1.4.3 module set or
+a loader, and the real runtime symbol resolution remains a link gate.
+
 ## M6 Vulkan draw and readback
 
 The offscreen executable draws original triangles into an RGBA8 image. Each

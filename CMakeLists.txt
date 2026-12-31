@@ -99,10 +99,16 @@ else()
     add_test(NAME hosted_pipeline_cache_file_contract COMMAND pipeline_cache_file_contract)
     set_tests_properties(hosted_pipeline_cache_file_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS pipeline cache artifact contract: header=56 blob=200 stale_build=1 stale_driver=1 stale_gpu=1 bad_magic=1 bad_blob=1 truncated=1")
+    add_executable(module_symbols_contract tests/module_symbols_contract.c
+        src/experimental/module_symbols.c)
+    target_include_directories(module_symbols_contract PRIVATE src/experimental)
+    add_test(NAME hosted_module_symbols_contract COMMAND module_symbols_contract)
+    set_tests_properties(hosted_module_symbols_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS module symbol contract: exports=3 imports=4 resolved=3 weak_unresolved=1 duplicate=1 missing=1 type=1 self=1 invalid=1")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
-            pipeline_cache_file_contract)
+            pipeline_cache_file_contract module_symbols_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
