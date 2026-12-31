@@ -13,6 +13,7 @@
 #include <stdio.h>
 
 unsigned rt_trace;
+int lab_inherit_mode;
 volatile uint32_t prof_render_tid, prof_replay_tid;
 LabArena16 *kernel_arena;
 LabNativeVm16 *kernel_stack;
@@ -37,6 +38,7 @@ void mem_kernel_free(void *ptr, uint64_t size) {
 }
 
 const char *cfg_get(const char *key) {
+    if (lab_inherit_mode && !strcmp(key, "TOTK_ASYNC_PREEMPT")) return "1";
     return !strcmp(key, "TOTK_KSPIN_US") || !strcmp(key, "TOTK_ASYNC_PREEMPT") ? "0" : NULL;
 }
 const char *cfg_value(const char *key) {

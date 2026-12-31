@@ -11,6 +11,7 @@ REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
             for unit in ("dispatch", "hostfn") for profile in ("mode", "native_page") for mode in range(3)} | {
     *(f"upstream_runtime_kernel16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_kernel16_restart",
+    "upstream_runtime_kernel16_inherit_baseline", "upstream_runtime_kernel16_inherit_backport",
     *(f"upstream_runtime_reroute16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_reroute16_failure_contract",
     "upstream_runtime_dispatch_reject", "upstream_runtime_hostfn_reject", "upstream_runtime_fs_host_contract",
@@ -55,6 +56,8 @@ def main():
               args.build / "fs_host_unsynced_candidate.c",
               args.build / "fs_host_recovery_candidate.c",
               root / "tools/check_runtime_kernel16_restart.py",
+              root / "patches/kernel-inherit-range-check.patch",
+              args.build / "kernel_inherit_candidate.c",
               root / "tests/fs_rename_serialized_contract.c",
               *(root / f"src/platform/{unit}_posix.c" for unit in adapters),
               *(root / f"src/experimental/{unit}.{ext}" for unit in native_units for ext in ("c", "h")),
@@ -76,6 +79,7 @@ def main():
                                               "runtime_fs_host_unsynced_candidate",
                                               "runtime_fs_host_serialized_contract", "fs_rename_serialized_contract",
                                               "runtime_reroute16_failure_contract", "runtime_kernel16_contract",
+                                              "runtime_kernel16_inherit_candidate",
                                               "memory_alloc_contract", "memory_alloc_failure_contract",
                                               "runtime_hostfn_contract", "runtime_hostfn_reject",
                                               "runtime_dispatch_native_page", "runtime_hostfn_native_page")]

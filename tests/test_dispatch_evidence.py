@@ -10,7 +10,7 @@ from hosted_evidence import junit_summary
 
 class DispatchEvidenceTests(unittest.TestCase):
     def test_exact_expanded_coverage(self):
-        self.assertEqual(len(REQUIRED), 32)
+        self.assertEqual(len(REQUIRED), 34)
         self.assertEqual(sum("native_page" in name for name in REQUIRED), 6)
         self.check_names(REQUIRED)
 
@@ -31,7 +31,7 @@ class DispatchEvidenceTests(unittest.TestCase):
                 self.check_names(REQUIRED - {"upstream_runtime_reroute16_" + suffix})
 
     def test_each_kernel_mode_required(self):
-        for suffix in ("mode_0", "mode_1", "mode_2", "restart"):
+        for suffix in ("mode_0", "mode_1", "mode_2", "restart", "inherit_baseline", "inherit_backport"):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 self.check_names(REQUIRED - {f"upstream_runtime_kernel16_{suffix}"})
 

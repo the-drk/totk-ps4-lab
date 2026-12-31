@@ -763,17 +763,41 @@ if(TOTK_PC_SOURCE)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_kernel16_restart.py"
                 --executable $<TARGET_FILE:runtime_kernel16_contract>)
             set_tests_properties(upstream_runtime_kernel16_restart PROPERTIES TIMEOUT 45)
-            foreach(target runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
+            # Isolated upstream backport: the same contract against a patched kernel.c.
+            set(kernel_source "${TOTK_PC_SOURCE}/runtime/kernel.c")
+            find_program(LAB_SAVE_PATCH patch REQUIRED)
+            set(kernel_patch "${CMAKE_CURRENT_SOURCE_DIR}/patches/kernel-inherit-range-check.patch")
+            set(kernel_candidate "${CMAKE_CURRENT_BINARY_DIR}/kernel_inherit_candidate.c")
+            add_custom_command(OUTPUT "${kernel_candidate}"
+                COMMAND "${CMAKE_COMMAND}" -E copy "${kernel_source}" "${kernel_candidate}"
+                COMMAND "${LAB_SAVE_PATCH}" --fuzz=0 --no-backup-if-mismatch "${kernel_candidate}" "${kernel_patch}"
+                DEPENDS "${kernel_source}" "${kernel_patch}" VERBATIM)
+            set_source_files_properties("${kernel_candidate}" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
+            get_target_property(kernel16_sources runtime_kernel16_contract SOURCES)
+            list(REMOVE_ITEM kernel16_sources "${kernel_source}")
+            add_executable(runtime_kernel16_inherit_candidate ${kernel16_sources} "${kernel_candidate}")
+            target_link_options(runtime_kernel16_inherit_candidate PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
+            target_link_libraries(runtime_kernel16_inherit_candidate PRIVATE ${CMAKE_DL_LIBS})
+            target_compile_definitions(runtime_kernel16_inherit_candidate PRIVATE LAB_PINNED_KERNEL=1)
+            add_test(NAME upstream_runtime_kernel16_inherit_baseline COMMAND runtime_kernel16_contract inherit 1)
+            add_test(NAME upstream_runtime_kernel16_inherit_backport COMMAND runtime_kernel16_inherit_candidate inherit 0)
+            set_tests_properties(upstream_runtime_kernel16_inherit_baseline
+                upstream_runtime_kernel16_inherit_backport PROPERTIES TIMEOUT 45)
+            foreach(target runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract
+                    runtime_kernel16_inherit_candidate)
                 target_sources(${target} PRIVATE src/experimental/native_reroute16.c)
                 target_link_libraries(${target} PRIVATE pinned_dispatch16)
             endforeach()
-            foreach(target runtime_fs_host_contract runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
+            foreach(target runtime_fs_host_contract runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract
+                           runtime_kernel16_inherit_candidate)
                 target_sources(${target} PRIVATE tests/runtime_dispatch_support.c
                     src/experimental/native_vm16.c src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c)
                 target_link_libraries(${target} PRIVATE Threads::Threads)
             endforeach()
             foreach(target pinned_dispatch16 pinned_fs_slice runtime_fs_host_contract
-                           runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
+                           runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract
+                           runtime_kernel16_inherit_candidate)
                 target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
                 target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
                 target_compile_options(${target} PRIVATE -Wall -Wextra -Werror

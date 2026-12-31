@@ -133,7 +133,7 @@ ctest --test-dir build/dispatch -R '^upstream_runtime_reroute16_' --repeat until
 Build with the same Clang configuration shown above.
 
 ```bash
-cmake --build build/dispatch --target runtime_kernel16_contract
+cmake --build build/dispatch --target runtime_kernel16_contract runtime_kernel16_inherit_candidate
 ctest --test-dir build/dispatch -R '^upstream_runtime_kernel16_' --repeat until-fail:10 --output-on-failure
 ```
 
@@ -190,12 +190,25 @@ The restart contract seeds the profile under mode 0 and opens it in a
 separate process under mode 2. It verifies committed bytes and that no
 transaction entries remain. Layout, RomFS, loader, configuration, logging
 and the SVC router are fixtures. The general SVC unit, production VM and
-graphics are outside this executable. Asynchronous preemption stays off.
+graphics are outside this executable. Asynchronous preemption stays off in the three modes.
+
+### Priority inheritance when the code range check fails
+
+The pinned `ap_init` turns off priority inheritance and preemption disable,
+not only owner interruption, when its lifted-code range holds host code.
+`patches/kernel-inherit-range-check.patch` carries upstream `b947314f`
+(`kernel.c` only). The `inherit` contract adds `rt_svc` to the module list so
+the check fails. A priority 40 lock owner and a priority 35 thread then share
+a core while a priority 30 thread waits for the lock. The pinned source lets
+the priority 35 thread run while the lock is held; the candidate does not.
+This matters for a console build only if its link layout places host code
+inside that range, which is unmeasured. Asynchronous preemption itself
+remains untested.
 
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.
-Each lane repeats 30 contracts ten times, then runs the million-call
+Each lane repeats 34 contracts ten times, then runs the million-call
 chain with a 256 KiB native stack. A separate TSan lane tests dispatcher readers
 without intentional fork/fault probes; static analysis checks the adapter.
 Pinned source bytes remain unchanged. One source-specific warning exception
