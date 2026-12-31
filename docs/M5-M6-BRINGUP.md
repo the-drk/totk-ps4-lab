@@ -346,3 +346,17 @@ is a GPL-3.0-or-later emulator with a different CPU translation path. Its
 maintainers report roughly 10 FPS for TOTK on a PS4 Slim. That gives a
 comparison point for hardware constraints. The lab keeps its pinned
 static recompilation runtime and its own performance qualification.
+
+### M7 bounded BC1 staging
+
+The two hosted Vulkan draw paths transfer a synthetic 64 × 64 BC1 image
+one block row at a time. Sixteen 128-byte row transfers and one eight-byte
+block replacement reuse a single 128-byte Vulkan staging buffer. Each
+intermediate submission retires at its fence before the CPU overwrites staging.
+A transfer barrier orders the replacement, and the sampler readback checks
+every pixel against the CPU oracle after staging retirement. CI requires the
+128-byte buffer, 2 KiB image and 17-copy result from both paths.
+
+The fixture retains a CPU source copy and measures the Vulkan buffer's requested
+size. Actual driver allocation size and the cost of serial fence waits on PS4
+remain to be measured. Production NVN upload scheduling still needs integration.

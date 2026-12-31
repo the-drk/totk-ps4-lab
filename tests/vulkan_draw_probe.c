@@ -568,6 +568,7 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
 }
 
 enum { BC1_BLOCK = 4, BC1_BYTES = 8, BC1_IMAGE_BYTES = (SIDE / BC1_BLOCK) * (SIDE / BC1_BLOCK) * BC1_BYTES,
+    BC1_ROW_BYTES = SIDE / BC1_BLOCK * BC1_BYTES,
     BC1_PATCH_X = 28, BC1_PATCH_Y = 36 };
 
 static void stage_bc1(uint8_t *staging, uint8_t expected[PIXEL_BYTES]) {
@@ -620,7 +621,7 @@ static void stage_rgba(void *mapped, uint8_t expected[PIXEL_BYTES]) {
 
 static void run_texture_upload(const Probe *probe, DeviceChoice choice, int compressed) {
     const VkFormat texture_format = compressed ? bc1_format : format;
-    const size_t staging_bytes = compressed ? BC1_IMAGE_BYTES + BC1_BYTES : PIXEL_BYTES;
+    const size_t staging_bytes = compressed ? BC1_ROW_BYTES : PIXEL_BYTES;
     VkBufferCreateInfo staging_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
         .size = staging_bytes, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
     VkBuffer staging = VK_NULL_HANDLE;
@@ -633,7 +634,8 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
     void *mapped = NULL;
     VK_CHECK(vkMapMemory(probe->device, staging_mem, 0, VK_WHOLE_SIZE, 0, &mapped));
     uint8_t expected[PIXEL_BYTES];
-    if (compressed) stage_bc1(mapped, expected);
+    uint8_t bc1_source[BC1_IMAGE_BYTES + BC1_BYTES];
+    if (compressed) stage_bc1(bc1_source, expected);
     else stage_rgba(mapped, expected);
     VkMappedMemoryRange flush_range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
         .memory = staging_mem, .size = VK_WHOLE_SIZE};
@@ -652,34 +654,44 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
         VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     VK_CHECK(vkBindImageMemory(probe->device, texture, tex_mem, 0));
 
-    VK_CHECK(vkResetFences(probe->device, 1, &probe->fence));
-    VK_CHECK(vkResetCommandBuffer(probe->draw, 0));
     VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-    VK_CHECK(vkBeginCommandBuffer(probe->draw, &begin));
-    VkImageMemoryBarrier to_dst = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
-        .srcAccessMask = 0, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
-        .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .image = texture, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
-    vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-        VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &to_dst);
-    VkBufferImageCopy region = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-        .imageExtent = {SIDE, SIDE, 1}};
-    vkCmdCopyBufferToImage(probe->draw, staging, texture,
-        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-    if (compressed) {
-        VkImageMemoryBarrier between = to_dst;
-        between.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-        between.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-        vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_TRANSFER_BIT,
-            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &between);
-        VkBufferImageCopy patch = {.bufferOffset = BC1_IMAGE_BYTES,
-            .imageSubresource = region.imageSubresource,
-            .imageOffset = {BC1_PATCH_X, BC1_PATCH_Y, 0},
-            .imageExtent = {BC1_BLOCK, BC1_BLOCK, 1}};
+    VkSubmitInfo upload_submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &probe->draw};
+    const unsigned copies = compressed ? SIDE / BC1_BLOCK + 1 : 1;
+    for (unsigned copy = 0; copy < copies; ++copy) {
+        const int patch = compressed && copy + 1 == copies;
+        if (compressed) {
+            memcpy(mapped, bc1_source + (patch ? BC1_IMAGE_BYTES : copy * BC1_ROW_BYTES),
+                patch ? BC1_BYTES : BC1_ROW_BYTES);
+            VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &flush_range));
+        }
+        VK_CHECK(vkResetFences(probe->device, 1, &probe->fence));
+        VK_CHECK(vkResetCommandBuffer(probe->draw, 0));
+        VK_CHECK(vkBeginCommandBuffer(probe->draw, &begin));
+        if (copy == 0 || patch) {
+            VkImageMemoryBarrier to_dst = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+                .srcAccessMask = patch ? VK_ACCESS_TRANSFER_WRITE_BIT : 0,
+                .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                .oldLayout = patch ? VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .image = texture, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+            vkCmdPipelineBarrier(probe->draw,
+                patch ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &to_dst);
+        }
+        VkBufferImageCopy region = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .imageOffset = {patch ? BC1_PATCH_X : 0, patch ? BC1_PATCH_Y : copy * BC1_BLOCK, 0},
+            .imageExtent = {patch ? BC1_BLOCK : SIDE, compressed ? BC1_BLOCK : SIDE, 1}};
         vkCmdCopyBufferToImage(probe->draw, staging, texture,
-            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &patch);
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        if (copy + 1 == copies) break;
+        // The next block row overwrites the same staging allocation.
+        VK_CHECK(vkEndCommandBuffer(probe->draw));
+        VK_CHECK(vkQueueSubmit(probe->queue, 1, &upload_submit, probe->fence));
+        VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
     }
     VkImageMemoryBarrier to_sample = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
@@ -690,8 +702,6 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
     vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &to_sample);
     VK_CHECK(vkEndCommandBuffer(probe->draw));
-    VkSubmitInfo upload_submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .commandBufferCount = 1, .pCommandBuffers = &probe->draw};
     VK_CHECK(vkQueueSubmit(probe->queue, 1, &upload_submit, probe->fence));
     VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
 
@@ -794,7 +804,8 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
     vkDestroyImage(probe->device, texture, NULL);
     vkFreeMemory(probe->device, tex_mem, NULL);
     if (compressed) {
-        puts("PASS BC1 staged upload, block replacement and sampler readback");
+        printf("PASS BC1 bounded staging and sampler readback: buffer=%zu image=%u copies=%u\n",
+            staging_bytes, (unsigned)BC1_IMAGE_BYTES, copies);
     } else {
         puts("PASS staged texture upload, layout transition, sampler readback and fence-gated retirement");
 #ifdef LAB_PINNED_NVN_TEXTURE
