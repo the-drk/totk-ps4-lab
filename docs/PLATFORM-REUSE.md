@@ -85,3 +85,34 @@ checks, then compare guest CPU time, draw replay, GPU work, frame-time distribut
 and peak memory on the same console. Report median and slow frames separately.
 Texture-layout hosted timing is not a proxy for Jaguar draw replay throughput.
 No compression, aggressive affinity or multi-core recording defaults change here.
+
+## Super Mario Odyssey PS4 reference
+
+Reviewed commit `015d9a43082343e5f15ef17ae99c0c959a59f5db`. The project's credits identify the pinned PC
+runtime's upstream, TotK Recomp, as a source for its recompiler, runtime and
+NVN frontend. Odyssey uses ps4-kit with RADV and VideoOut, similar to the
+lab's M6 path. The top-level MIT license covers original project code.
+Check component notices and compatibility before any source reuse.
+[Credits](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/CREDITS.md) · [License](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/LICENSE) · [PS4 Vulkan platform](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/gfx/platform/gfx_platform_ps4.c)
+
+| Milestone | Candidate | Lab acceptance check |
+| --- | --- | --- |
+| M7 | Count pipeline builds, staging uploads, recorder time, GPU waits and presentation separately. Keep a stable shader and fixed-state recipe so traces can identify pipeline misses. [Counters](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/gfx/perf_stats.h) · [Recipes and prewarm interface](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/gfx/pipe_ahead.h) | Start with the existing synthetic scenes. Compare identical GPU readbacks and frame counts with cold and warm runs. Bound queued warmup work and report misses. |
+| M7 | The recorder owns the active command pool, descriptor pools and queue while processing an ordered ring. The producer drains the recorder before operations that reset or read back resources. GPU fences govern resource lifetime separately. [Recorder](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/gfx/vk_record.h) | Extend the lab's independent-worker probe with a bounded producer/recorder handoff. Verify ordering and backpressure with a full ring and ensure fence-gated reuse after the recorder drains. |
+| M5 | Bind module images and resource metadata to a build identity. Compare read-ahead policies against a recorded or synthetic sequence while shrinking the cache under pressure. [Data identity interface](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/ps4/data_id.h) · [Hosted storage replay test](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/ps4/test_romfs_cache_linux.c) | Use synthetic fixtures to reject stale manifests, verify every read against the backing files and measure bytes retained after reclaim. |
+| M6, M11 | Correlate per-frame CPU replay, GPU execution and wait time with the presentation trace. [Performance counters](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/gfx/perf_stats.h) | Preserve the current VideoOut run and its readbacks as the baseline. Add missing counters only where they explain gaps in that baseline. |
+
+The best first candidate is an M7 synthetic pipeline miss and warmup check.
+Odyssey's offline RADV cache workflow is a later reference. Its build guide
+uses one ps4-kit revision to build the patched Mesa driver and another to
+build the application. Its driver changes touch GPU virtual addresses,
+buffer retirement and Fossilize cache storage. The lab currently pins kit
+`e06a015`. Keep that baseline for the current console run. Qualify cache
+artifacts against the effective driver build and GPU identity before
+attempting reuse. [Build guide](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/docs/BUILDING.md#7-pipelines) · [Mesa patch](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/ps4/driver.patch)
+
+Odyssey's reported PS4 Pro timings describe its own workload and configuration.
+Use them as an example of what to record for the lab's console baselines.
+Game-specific shader packs, pipeline records, read-ahead traces and tuning
+values have different inputs from the lab's synthetic workloads.
+[Upstream status](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/README.md#status)
