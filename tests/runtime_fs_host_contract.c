@@ -135,6 +135,19 @@ enum { FAIL_EVERY_RENAME = 9 };
 static int fail_commit, failed_renames;
 // The rename happens, then reports failure, as a failed directory sync does.
 static int publish_then_fail;
+static int fail_superseded_cleanup, cleanup_failures;
+
+int __real_plat_fs_unlink(const char *path);
+int __wrap_plat_fs_unlink(const char *path) {
+    static const char held[] = "/save-tx/ready-0000000001/slot_00/b.bin";
+    size_t length = strlen(path);
+    if (fail_superseded_cleanup && length >= sizeof(held) - 1 &&
+        !strcmp(path + length - (sizeof(held) - 1), held)) {
+        ++cleanup_failures;
+        return PLAT_FS_BUSY;
+    }
+    return __real_plat_fs_unlink(path);
+}
 
 int __real_plat_fs_rename(const char *from, const char *to, int durable);
 int __wrap_plat_fs_rename(const char *from, const char *to, int durable) {
@@ -169,6 +182,8 @@ static int recovery_command(const char *command, const char *argument) {
     const char *paths[] = {"save:/slot_00/a.bin", "save:/slot_00/b.bin"};
     const char *initial[] = {"old-a", "old-b"};
     const char *updated[] = {"new-a", "new-b"};
+    const char *later[] = {"3rd-a", "3rd-b"};
+    if (!strcmp(command, "verify-held")) fail_superseded_cleanup = 1;
     uint64_t uid[2];
     account_uid(uid);
     REQUIRE(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0);
@@ -201,11 +216,16 @@ static int recovery_command(const char *command, const char *argument) {
         }
         fprintf(stderr, "save interruption point %d was not reached\n", interrupt_commit);
         return 1;
-    } else if (!strcmp(command, "unsynced")) {
-        // Two commits in one session while every durable rename reports failure.
-        publish_then_fail = 1;
-        const char *later[] = {"3rd-a", "3rd-b"};
+    } else if (!strcmp(command, "unsynced") || !strcmp(command, "supersede")) {
+        int unsynced = !strcmp(command, "unsynced");
+        publish_then_fail = unsynced;
         for (int round = 0; round < 2; ++round) {
+            if (!unsynced) {
+                // Leave the first generation ready. During the second commit
+                // allow installation but deny deletion of one older file.
+                fail_commit = round ? 0 : AFTER_OLD;
+                fail_superseded_cleanup = round;
+            }
             for (size_t i = 0; i < 2; ++i) {
                 REQUIRE(RES(S_DELETE_FILE, U(paths[i])) == 0);
                 REQUIRE(RES(S_WRITE_AT_ONCE, U(paths[i]), U(round ? later[i] : updated[i]), 5) == 0);
@@ -213,16 +233,19 @@ static int recovery_command(const char *command, const char *argument) {
             // Both commits report success to the guest.
             REQUIRE(commit_sync("save"));
         }
+        if (!unsynced) REQUIRE(failed_renames > 0 && cleanup_failures > 0);
     } else {
-        REQUIRE(!strcmp(command, "verify"));
-        REQUIRE(!strcmp(argument, "old") || !strcmp(argument, "new"));
-        const char **expected = !strcmp(argument, "old") ? initial : updated;
+        REQUIRE(!strcmp(command, "verify") || !strcmp(command, "verify-held"));
+        REQUIRE(!strcmp(argument, "old") || !strcmp(argument, "new") || !strcmp(argument, "later"));
+        const char **expected = !strcmp(argument, "old") ? initial :
+            !strcmp(argument, "new") ? updated : later;
         for (size_t i = 0; i < 2; ++i) {
             char bytes[5];
             REQUIRE(RES(S_READ_AT_ONCE, U(paths[i]), U(bytes), sizeof(bytes)) == 0);
             REQUIRE(!memcmp(bytes, expected[i], sizeof(bytes)));
         }
         REQUIRE(!fs_save_busy());
+        if (fail_superseded_cleanup) REQUIRE(cleanup_failures > 0);
     }
     CALL(S_UNMOUNT, U("save"));
     return 0;

@@ -195,7 +195,7 @@ graphics are outside this executable. Asynchronous preemption stays off.
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.
-Each lane repeats 29 contracts ten times, then runs the million-call
+Each lane repeats 30 contracts ten times, then runs the million-call
 chain with a 256 KiB native stack. A separate TSan lane tests dispatcher readers
 without intentional fork/fault probes; static analysis checks the adapter.
 Pinned source bytes remain unchanged. One source-specific warning exception

@@ -15,6 +15,7 @@ REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
     "upstream_runtime_reroute16_failure_contract",
     "upstream_runtime_dispatch_reject", "upstream_runtime_hostfn_reject", "upstream_runtime_fs_host_contract",
     "upstream_runtime_fs_host_recovery",
+    "upstream_runtime_fs_host_superseded_recovery",
     "upstream_runtime_fs_host_serialized_contract", "upstream_runtime_fs_host_serialized_recovery",
     "upstream_runtime_fs_host_serialized_rename",
     "upstream_memory_alloc_contract", "upstream_memory_alloc_failure_contract"}
@@ -46,6 +47,8 @@ def main():
                 "thread", "process", "alloc", "thread_identity")
     inputs = [reference / "runtime/dispatch.c", reference / "runtime/fs_host.c",
               root / "tools/check_runtime_save_recovery.py",
+              root / "patches/fs-host-superseded-save.patch",
+              args.build / "fs_host_recovery_candidate.c",
               root / "tools/check_runtime_kernel16_restart.py",
               root / "tests/fs_rename_serialized_contract.c",
               *(root / f"src/platform/{unit}_posix.c" for unit in adapters),
@@ -64,6 +67,7 @@ def main():
               *sorted((root / "tests").glob("memory_alloc*.c"))]
     binaries = [args.build / name for name in ("runtime_dispatch_contract", "runtime_dispatch_reject",
                                               "runtime_fs_host_contract", "runtime_reroute16_contract",
+                                              "runtime_fs_host_recovery_candidate",
                                               "runtime_fs_host_serialized_contract", "fs_rename_serialized_contract",
                                               "runtime_reroute16_failure_contract", "runtime_kernel16_contract",
                                               "memory_alloc_contract", "memory_alloc_failure_contract",

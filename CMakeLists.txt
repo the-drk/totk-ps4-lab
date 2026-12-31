@@ -701,7 +701,7 @@ if(TOTK_PC_SOURCE)
                 "${TOTK_PC_SOURCE}/runtime/fs_host.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c")
             add_executable(runtime_fs_host_contract tests/runtime_fs_host_contract.c
                 tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c")
-            target_link_options(runtime_fs_host_contract PRIVATE -Wl,--wrap=plat_fs_rename)
+            target_link_options(runtime_fs_host_contract PRIVATE -Wl,--wrap=plat_fs_rename -Wl,--wrap=plat_fs_unlink)
             add_executable(runtime_reroute16_contract tests/runtime_reroute16_contract.c
                 tests/runtime_reroute16_io.c src/experimental/fiber_posix.c
                 src/experimental/fiber_switch_x86_64.S)
@@ -776,7 +776,7 @@ if(TOTK_PC_SOURCE)
                 tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c"
                 tests/runtime_dispatch_support.c src/experimental/native_vm16.c
                 src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c)
-            target_link_options(runtime_fs_host_serialized_contract PRIVATE -Wl,--wrap=plat_fs_rename)
+            target_link_options(runtime_fs_host_serialized_contract PRIVATE -Wl,--wrap=plat_fs_rename -Wl,--wrap=plat_fs_unlink)
             target_link_libraries(runtime_fs_host_serialized_contract PRIVATE pinned_fs_slice_serialized Threads::Threads)
             foreach(target pinned_fs_slice_serialized runtime_fs_host_serialized_contract)
                 target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
@@ -799,6 +799,35 @@ if(TOTK_PC_SOURCE)
             set_tests_properties(upstream_runtime_fs_host_serialized_contract
                 upstream_runtime_fs_host_serialized_recovery upstream_runtime_fs_host_serialized_rename
                 PROPERTIES TIMEOUT 60)
+
+            # Compare the clean pinned source with one isolated upstream backport.
+            set(fs_source "${TOTK_PC_SOURCE}/runtime/fs_host.c")
+            set(fs_patch "${CMAKE_CURRENT_SOURCE_DIR}/patches/fs-host-superseded-save.patch")
+            set(fs_candidate "${CMAKE_CURRENT_BINARY_DIR}/fs_host_recovery_candidate.c")
+            find_program(LAB_SAVE_PATCH patch REQUIRED)
+            add_custom_command(OUTPUT "${fs_candidate}"
+                COMMAND "${LAB_SAVE_PATCH}" --batch --forward --fuzz=0
+                    -i "${fs_patch}" -o "${fs_candidate}" "${fs_source}"
+                DEPENDS "${fs_source}" "${fs_patch}" VERBATIM)
+            list(REMOVE_ITEM fs_slice_sources "${fs_source}")
+            set_source_files_properties("${fs_candidate}" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
+            add_executable(runtime_fs_host_recovery_candidate tests/runtime_fs_host_contract.c
+                tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c"
+                tests/runtime_dispatch_support.c src/experimental/native_vm16.c
+                src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c
+                ${fs_slice_sources} "${fs_candidate}")
+            target_include_directories(runtime_fs_host_recovery_candidate SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+            target_include_directories(runtime_fs_host_recovery_candidate PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
+            target_compile_options(runtime_fs_host_recovery_candidate PRIVATE -Wall -Wextra -Werror
+                -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+            target_link_options(runtime_fs_host_recovery_candidate PRIVATE -Wl,--wrap=plat_fs_rename -Wl,--wrap=plat_fs_unlink)
+            target_link_libraries(runtime_fs_host_recovery_candidate PRIVATE Threads::Threads)
+            add_test(NAME upstream_runtime_fs_host_superseded_recovery COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_save_recovery.py"
+                --executable $<TARGET_FILE:runtime_fs_host_recovery_candidate>
+                --superseded-baseline $<TARGET_FILE:runtime_fs_host_contract>)
+            set_tests_properties(upstream_runtime_fs_host_superseded_recovery PROPERTIES TIMEOUT 60)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)

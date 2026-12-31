@@ -99,6 +99,29 @@ ctest --test-dir build/fs16 -R '^upstream_runtime_fs_host_contract$' --repeat un
 
 ## Save recovery across process exits
 
+### Superseded generation cleanup
+
+The hosted regression holds the first commit in `ready-0000000001` by
+failing its move-aside rename. During the next commit, it denies deletion
+of one file in the older ready directory. The pinned baseline installs the
+newer save, then a fresh startup replaces it with the incomplete older
+generation. The test checks that transition on disk as a negative control.
+
+The [backport](../patches/fs-host-superseded-save.patch) queues older ready
+directories for cleanup before installing the latest one. With deletion
+still blocked, two fresh starts read the latest complete pending generation.
+After the fault is lifted, two further starts check the installed bytes,
+empty transaction directory, and preservation of the prior committed save
+in backup. The candidate is built from a copy of the pinned source. The
+pin and the combined runtime executable still use the original source.
+
+```bash
+cmake --build build/fs16 --target runtime_fs_host_recovery_candidate runtime_fs_host_contract
+ctest --test-dir build/fs16 -R '^upstream_runtime_fs_host_superseded_recovery$' --output-on-failure
+```
+
+### Publication and backup recovery
+
 `upstream_runtime_fs_host_recovery` seeds two files through guest filesystem
 calls, opens the profile in a second process, and exits from the commit worker
 at each of five rename boundaries. Each run starts with a fresh temporary

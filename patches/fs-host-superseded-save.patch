@@ -1,0 +1,56 @@
+Backport of superseded-save handling from valentderah/totk-pc-recomp
+b0bafd03e489b5e09f150e7b684aa77ed0342a3e, runtime/fs_host.c.
+Copyright (c) 2026 Valiantsin Dzerakh
+Upstream runtime and changes are MIT licensed. Keep the notices in fs_host.c.
+
+--- fs_host.c
++++ fs_host.c
+@@ -215,4 +215,5 @@
+ static char ready_root[1100];   // the newest finished commit not swapped in, empty when none
+ static unsigned ready_seq;      // the highest ready-<n> this run made or found
++static Listing superseded;      // older ready directories to remove before swapping in ready_root
+ static PlatMutex tx_lock = PLAT_MUTEX_INIT;   // taken before lock, never inside it
+ static int save_mounts;                  // M_SAVE mounts: the working copy exists while this is above 0
+@@ -428,4 +429,16 @@
+ static int swap_in(void) {
+     if (!*ready_root) return 0;
++    // A partially removed older ready directory must never win the next startup scan.
++    while (superseded.n) {
++        char *path = superseded.e[superseded.n - 1].name;
++        if (remove_tree(path)) {
++            rt_log("fs: cannot remove superseded save %s; the newest save waits in %s", path, ready_root);
++            return -1;
++        }
++        free(path);
++        superseded.n--;
++    }
++    free(superseded.e);
++    superseded = (Listing){0};
+     rotate_backup();   // an old left by a failed (5): (3) needs its name
+     if (exists(save_root) && move_dir(save_root, old_root, SWAP_TRIES)) {
+@@ -463,9 +476,10 @@
+     for (int i = 0; i < l.n; i++)
+         if (l.e[i].kind == PLAT_FS_DIR && ready_number(l.e[i].name) > ready_seq) ready_seq = ready_number(l.e[i].name);
++    // Retry cleanup before installing the newest ready generation.
+     for (int i = 0; i < l.n; i++) {
+         unsigned n = l.e[i].kind == PLAT_FS_DIR ? ready_number(l.e[i].name) : 0;
+         char *p = n ? join(tx_root, l.e[i].name) : NULL;
+         if (n == ready_seq && p) snprintf(ready_root, sizeof ready_root, "%s", p);
+-        else if (p) remove_tree(p);
++        else if (p) listing_add(p, PLAT_FS_DIR, 0, &superseded);
+         free(p);
+     }
+@@ -476,4 +490,6 @@
+ static void save_recover(void) {
+     const char *did = "nothing to recover";
++    listing_free(superseded.e, superseded.n);
++    superseded = (Listing){0};
+     ready_scan();
+     int has_save = exists(save_root);
+@@ -551,5 +567,5 @@
+     }
+     ready_seq++;
+-    if (*ready_root) remove_tree(ready_root);   // superseded: the working copy it was made from held all of it
++    if (*ready_root) listing_add(ready_root, PLAT_FS_DIR, 0, &superseded);
+     snprintf(ready_root, sizeof ready_root, "%s", ready);
+     commits++;

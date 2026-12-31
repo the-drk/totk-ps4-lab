@@ -75,10 +75,58 @@ def check(executable):
         print("PASS renames published but reported failed, the later commit is lost")
 
 
+def slot_files(slot):
+    return {entry.name: entry.read_bytes() for entry in sorted(slot.iterdir())}
+
+
+def check_superseded(executable, baseline):
+    initial = {"a.bin": b"old-a", "b.bin": b"old-b"}
+    latest = {"a.bin": b"3rd-a", "b.bin": b"3rd-b"}
+    remnants = {"b.bin": b"new-b"}
+    for binary, fixed in ((baseline, False), (executable, True)):
+        with TemporaryDirectory(prefix="lab-save-superseded-") as directory:
+            run(binary, directory, "seed", "-")
+            run(binary, directory, "supersede", "-")
+            profile = Path(directory) / "profile"
+            (committed,) = (profile / "save").glob("*/slot_00")
+            tx = profile / "save-tx"
+            older = tx / "ready-0000000001" / "slot_00"
+            newer = tx / "ready-0000000002" / "slot_00"
+            if slot_files(older) != remnants:
+                raise RuntimeError("Fixture did not leave a partially removed older generation")
+            if not fixed:
+                if slot_files(committed) != latest or newer.exists():
+                    raise RuntimeError("Pinned baseline did not install the newest save before restart")
+                run(binary, directory, "verify", "later", 1)
+                if slot_files(committed) != remnants:
+                    raise RuntimeError("Pinned baseline did not reproduce the stale-generation rollback")
+                print("PASS negative control reproduced the pinned rollback to an incomplete older save")
+                continue
+
+            # With the old file still blocked, both startup and the prior
+            # commit must keep the latest complete generation in ready.
+            for _ in range(2):
+                if slot_files(committed) != initial or slot_files(newer) != latest:
+                    raise RuntimeError("Latest generation was installed before older cleanup completed")
+                run(binary, directory, "verify-held", "later")
+            for _ in range(2):
+                run(binary, directory, "verify", "later")
+                if slot_files(committed) != latest or any(tx.iterdir()):
+                    raise RuntimeError("Latest save did not install cleanly after cleanup resumed")
+                backups = list((profile / "save-backup").glob("*/slot_00"))
+                if len(backups) != 1 or slot_files(backups[0]) != initial:
+                    raise RuntimeError("The previous committed save was not preserved")
+            print("PASS latest save survived blocked cleanup, restart and eventual installation")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
-    check(parser.parse_args().executable.resolve())
+    parser.add_argument("--superseded-baseline", type=Path)
+    args = parser.parse_args()
+    check(args.executable.resolve())
+    if args.superseded_baseline:
+        check_superseded(args.executable.resolve(), args.superseded_baseline.resolve())
 
 
 if __name__ == "__main__":
