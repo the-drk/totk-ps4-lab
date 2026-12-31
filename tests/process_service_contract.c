@@ -21,11 +21,25 @@ int main(void) {
     check(plat_setenv(name, "second") && !strcmp(getenv(name), "second"));
     check(plat_getenv(name, value, sizeof(value)) == 6 && !strcmp(value, "second"));
     check(plat_setenv(name, NULL) && !getenv(name) && !plat_getenv(name, value, sizeof(value)));
+    uint64_t up_before = plat_process_uptime_ns();
     uint64_t before = plat_process_cpu_ns();
     volatile uint64_t work = 1;
     for (unsigned i = 0; i < 1000000; ++i) work = work * 1664525 + 1013904223;
     uint64_t after = plat_process_cpu_ns();
+    uint64_t up_after = plat_process_uptime_ns();
     check(before && after >= before && work);
-    puts("PASS process identity, environment get/set/remove validation and CPU clock");
+    check(up_after >= up_before && up_after > 0);
+    check(plat_random(NULL, 0) == 1);
+    check(!plat_random(NULL, 16));
+    uint8_t r1[512] = {0}, r2[512] = {0};
+#ifdef __linux__
+    check(plat_random(r1, sizeof(r1)) == 1);
+    check(plat_random(r2, sizeof(r2)) == 1);
+    check(memcmp(r1, r2, sizeof(r1)) != 0);
+#else
+    check(plat_random(r1, sizeof(r1)) == 0);
+    check(plat_random(r2, 1) == 0);
+#endif
+    puts("PASS process identity, env, CPU/uptime clocks and random validation");
     return 0;
 }

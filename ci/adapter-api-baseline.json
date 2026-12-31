@@ -24,6 +24,6 @@
     "plat_file_sync", "plat_file_flush", "plat_file_truncate", "plat_file_write_atomic",
     "plat_full_path", "plat_file_mkdir_p", "plat_file_delete", "plat_file_list",
     "plat_append_open", "plat_append_write", "plat_file_replace", "plat_file_map",
-    "plat_getenv", "plat_tz_west"
+    "plat_getenv", "plat_tz_west", "plat_process_uptime_ns", "plat_random"
   ]
 }

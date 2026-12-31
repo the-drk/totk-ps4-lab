@@ -1,0 +1,68 @@
+Candidate fix for durable renames that move the directory before returning failure.
+Original laboratory patch against valentderah/totk-pc-recomp runtime/fs_host.c @ a08476d1d70f9b88148bf60b630d14201d849fcb.
+Upstream runtime is MIT licensed. Keep the notices in fs_host.c.
+
+--- fs_host.c
++++ fs_host.c
+@@ -238,6 +238,21 @@
+     return -1;
+ }
+ 
++// Distinguish a rename that failed before moving from one that moved before
++// failing durability sync so ready_seq and ready_root stay truthful.
++static int move_dir_checked(const char *from, const char *to, int tries, int *landed) {
++    if (landed) *landed = 0;
++    if (!move_dir(from, to, tries)) {
++        if (landed) *landed = 1;
++        return 0;
++    }
++    if (!exists(from) && exists(to)) {
++        if (landed) *landed = 1;
++        rt_log("fs: rename %s -> %s moved before reporting failure (durability sync failed)", from, to);
++    }
++    return -1;
++}
++
+ // Copy one file; the source may be open for writing (a save file the game has not closed). 0 on success.
+ static int copy_file(const char *src, const char *dst, int durable, uint64_t *bytes) {
+     PlatFile *in = plat_fs_open(src, 0, NULL);
+@@ -405,7 +420,8 @@
+         while (strcmp(name, newest) <= 0 && k < 100000);
+     }
+     char *dst = join(backup_root, name);
+-    if (move_dir(old_root, dst, MOVE_TRIES)) {
++    int backup_landed = 0;
++    if (move_dir_checked(old_root, dst, MOVE_TRIES, &backup_landed) && !backup_landed) {
+         rt_log("fs: cannot move the replaced save to save-backup; deleted");
+         remove_tree(old_root);
+     }
+@@ -428,7 +444,8 @@
+ static int swap_in(void) {
+     if (!*ready_root) return 0;
+     rotate_backup();   // an old left by a failed (5): (3) needs its name
+-    if (exists(save_root) && move_dir(save_root, old_root, SWAP_TRIES)) {
++    int old_landed = 0;
++    if (exists(save_root) && move_dir_checked(save_root, old_root, SWAP_TRIES, &old_landed) && !old_landed) {
+         char why[512];
+         plat_fs_busy_reason(save_root, why, sizeof why);
+         rt_log("fs: save commit: the committed save cannot be replaced (%s); the commit waits in %s and the next "
+@@ -436,7 +453,8 @@
+         return -1;
+     }
+     if (crashed()) return -1;
+-    if (move_dir(ready_root, save_root, MOVE_TRIES)) {
++    int new_landed = 0;
++    if (move_dir_checked(ready_root, save_root, MOVE_TRIES, &new_landed) && !new_landed) {
+         rt_log("fs: save commit: cannot move the finished commit to the committed save; it waits in %s", ready_root);
+         move_dir(old_root, save_root, MOVE_TRIES);   // else save/<uid> stays absent and the next start rolls forward
+         return -1;
+@@ -544,7 +562,8 @@
+     }
+     char ready[1100];
+     snprintf(ready, sizeof ready, "%s/ready-%010u", tx_root, ready_seq + 1);
+-    if (move_dir(new_root, ready, MOVE_TRIES)) {
++    int ready_landed = 0;
++    if (move_dir_checked(new_root, ready, MOVE_TRIES, &ready_landed) && !ready_landed) {
+         rt_log("fs: save commit: cannot finish the staging copy; the newest save is unchanged");
+         remove_tree(new_root);
+         return FS_R_INVALID_ARGUMENT;

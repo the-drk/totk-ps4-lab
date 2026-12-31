@@ -202,6 +202,15 @@ first; the second is lost, because upstream does not advance `ready-<n>` after
 the first error and the next staging rename finds that name taken. If PS4
 rejects directory `fsync` every time, this is what saving would look like.
 
+The candidate [patch](../patches/fs-host-ready-published.patch) checks whether
+a failed rename moved `from` to `to` before returning failure so `ready_seq`,
+`ready_root`, `swap_in`, and backup logging reflect the actual directory move
+(still logging that durability sync failed). `upstream_runtime_fs_host_unsynced_publish`
+runs the pinned baseline as a negative control (second commit lost) and the
+patched candidate (second commit preserved across two restarts with an empty
+`save-tx/` directory). The pinned reference and combined runtime executable
+remain unchanged.
+
 ## Handle close race
 
 In the pinned `close_file`, validating a handle and freeing its slot take the

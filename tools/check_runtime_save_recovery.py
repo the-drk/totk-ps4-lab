@@ -119,11 +119,36 @@ def check_superseded(executable, baseline):
             print("PASS latest save survived blocked cleanup, restart and eventual installation")
 
 
+def check_unsynced(executable, baseline):
+    for binary, fixed in ((baseline, False), (executable, True)):
+        with TemporaryDirectory(prefix="lab-save-unsynced-fix-") as directory:
+            run(binary, directory, "seed", "-")
+            run(binary, directory, "unsynced", "-")
+            profile = Path(directory) / "profile"
+            tx = profile / "save-tx"
+            if not fixed:
+                for _ in range(2):
+                    run(binary, directory, "verify", "new")
+                if any(tx.iterdir()):
+                    raise RuntimeError("Pinned unsynced baseline left transaction entries")
+                print("PASS negative control reproduced lost second commit on unsynced rename")
+                continue
+            for _ in range(2):
+                run(binary, directory, "verify", "later")
+                if any(tx.iterdir()):
+                    raise RuntimeError(f"Unsynced candidate left transaction entries in {tx}")
+            print("PASS published rename error kept the later commit across restarts")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--superseded-baseline", type=Path)
+    parser.add_argument("--unsynced-baseline", type=Path)
     args = parser.parse_args()
+    if args.unsynced_baseline:
+        check_unsynced(args.executable.resolve(), args.unsynced_baseline.resolve())
+        return
     check(args.executable.resolve())
     if args.superseded_baseline:
         check_superseded(args.executable.resolve(), args.superseded_baseline.resolve())

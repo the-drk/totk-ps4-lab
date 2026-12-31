@@ -858,6 +858,33 @@ if(TOTK_PC_SOURCE)
                 --baseline $<TARGET_FILE:runtime_fs_host_contract>
                 --candidate $<TARGET_FILE:runtime_fs_host_close_candidate>)
             set_tests_properties(upstream_runtime_fs_host_close_race PROPERTIES TIMEOUT 60)
+
+            # A third isolated backport: renames that moved before returning failure.
+            set(unsynced_patch "${CMAKE_CURRENT_SOURCE_DIR}/patches/fs-host-ready-published.patch")
+            set(unsynced_candidate "${CMAKE_CURRENT_BINARY_DIR}/fs_host_unsynced_candidate.c")
+            add_custom_command(OUTPUT "${unsynced_candidate}"
+                COMMAND "${LAB_SAVE_PATCH}" --batch --forward --fuzz=0
+                    -i "${unsynced_patch}" -o "${unsynced_candidate}" "${fs_source}"
+                DEPENDS "${fs_source}" "${unsynced_patch}" VERBATIM)
+            set_source_files_properties("${unsynced_candidate}" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
+            add_executable(runtime_fs_host_unsynced_candidate tests/runtime_fs_host_contract.c
+                tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c"
+                tests/runtime_dispatch_support.c src/experimental/native_vm16.c
+                src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c
+                ${fs_slice_sources} "${unsynced_candidate}")
+            target_include_directories(runtime_fs_host_unsynced_candidate SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+            target_include_directories(runtime_fs_host_unsynced_candidate PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
+            target_compile_options(runtime_fs_host_unsynced_candidate PRIVATE -Wall -Wextra -Werror
+                -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+            target_link_options(runtime_fs_host_unsynced_candidate PRIVATE -Wl,--wrap=plat_fs_rename -Wl,--wrap=plat_fs_unlink
+                -Wl,--wrap=plat_mutex_lock -Wl,--wrap=plat_file_close)
+            target_link_libraries(runtime_fs_host_unsynced_candidate PRIVATE Threads::Threads)
+            add_test(NAME upstream_runtime_fs_host_unsynced_publish COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_save_recovery.py"
+                --executable $<TARGET_FILE:runtime_fs_host_unsynced_candidate>
+                --unsynced-baseline $<TARGET_FILE:runtime_fs_host_contract>)
+            set_tests_properties(upstream_runtime_fs_host_unsynced_publish PROPERTIES TIMEOUT 60)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)
