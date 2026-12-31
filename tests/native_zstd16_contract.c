@@ -72,6 +72,8 @@ static int file_cases(uintptr_t address, const unsigned char *compressed, size_t
 
 int main(void) {
     enum { BYTES = 2 * LAB_VM16_PAGE + 13, MAPPED = 3 * LAB_VM16_PAGE };
+    // Keep exact-address retries clear of host allocator and sanitizer mappings.
+    const uintptr_t address = UINT64_C(0x62000000);
     unsigned char data[BYTES];
     for (size_t i = 0; i < sizeof(data); ++i)
         data[i] = (unsigned char)((i * 31) ^ (i >> 7));
@@ -86,11 +88,10 @@ int main(void) {
         CHECK(!ZSTD_isError(bytes));
         CHECK(ZSTD_getFrameContentSize(compressed, bytes) ==
               (declared ? BYTES : ZSTD_CONTENTSIZE_UNKNOWN));
-        LabNativeImage16 *image = lab_native_zstd16_load(0, compressed, bytes, BYTES);
+        LabNativeImage16 *image = lab_native_zstd16_load(address, compressed, bytes, BYTES);
         CHECK(image);
         const unsigned char *base = lab_native_image16_base(image);
-        uintptr_t address = (uintptr_t)base;
-        CHECK(address && !(address % LAB_VM16_PAGE) && !memcmp(base, data, BYTES));
+        CHECK((uintptr_t)base == address && !memcmp(base, data, BYTES));
         for (size_t i = BYTES; i < MAPPED; ++i) CHECK(base[i] == 0);
         CHECK(!lab_native_zstd16_load(address, compressed, bytes, BYTES));
         CHECK(!memcmp(base, data, BYTES));
