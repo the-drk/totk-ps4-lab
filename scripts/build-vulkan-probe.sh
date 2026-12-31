@@ -11,5 +11,6 @@ source "$PS4_KIT/toolchain/env.sh"
 python3 "$root/tools/lab.py" provenance --kit "$PS4_KIT" --output "$build/provenance.json"
 ps4_cmake -S "$root" -B "$build" -G Ninja -DTOTK_LAB_PS4=ON \
     -DPS4_KIT="$PS4_KIT" -DPS4_KIT_NETFS=OFF -DTOTK_LAB_PS4_VULKAN=ON "$@"
-cmake --build "$build" --target vulkan_draw_probe --parallel "${TOTK_LAB_JOBS:-2}"
+cmake --build "$build" --target vulkan_draw_probe vulkan_present_probe \
+    --parallel "${TOTK_LAB_JOBS:-2}"
 printf 'Vulkan probe build directory: %s\n' "$build"

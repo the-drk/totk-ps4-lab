@@ -10,6 +10,7 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
     X(vkGetPhysicalDeviceFormatProperties) \
     X(vkGetPhysicalDeviceMemoryProperties) \
     X(vkGetPhysicalDeviceProperties) \
+    X(vkGetPhysicalDeviceProperties2) \
     X(vkGetPhysicalDeviceQueueFamilyProperties)
 
 #define LAB_VK_DEVICE(X) \
@@ -22,6 +23,7 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
     X(vkCmdBeginRenderPass) \
     X(vkCmdBindPipeline) \
     X(vkCmdBindDescriptorSets) \
+    X(vkCmdCopyBuffer) \
     X(vkCmdCopyBufferToImage) \
     X(vkCmdCopyImageToBuffer) \
     X(vkCmdDraw) \

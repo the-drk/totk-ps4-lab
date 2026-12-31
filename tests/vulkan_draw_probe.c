@@ -31,11 +31,18 @@ enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
 enum { UNIFORM_REWRITES = 38, UNIFORM_SLOTS = 1 + UNIFORM_REWRITES, UNIFORM_BYTES = 16 };
 static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
 static const VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
+static const VkFormatFeatureFlags color_features_required =
+    VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT |
+    VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT |
+    VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+static const VkFormatFeatureFlags depth_features_required =
+    VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT;
 static const VkShaderStageFlags draw_stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
 
 typedef struct {
     VkPhysicalDevice physical;
     VkPhysicalDeviceProperties properties;
+    VkFormatFeatureFlags color_features, depth_features;
     uint32_t family, timestamp_bits;
 } DeviceChoice;
 
@@ -50,11 +57,11 @@ static DeviceChoice select_device(VkInstance instance) {
     for (uint32_t i = 0; i < count && !choice.physical; ++i) {
         VkFormatProperties formats;
         vkGetPhysicalDeviceFormatProperties(devices[i], format, &formats);
-        VkFormatFeatureFlags required = VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT |
-            VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
-        if ((formats.optimalTilingFeatures & required) != required) continue;
+        if ((formats.optimalTilingFeatures & color_features_required) != color_features_required) continue;
+        VkFormatFeatureFlags color_features = formats.optimalTilingFeatures;
         vkGetPhysicalDeviceFormatProperties(devices[i], depth_format, &formats);
-        if (!(formats.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT)) continue;
+        if ((formats.optimalTilingFeatures & depth_features_required) != depth_features_required) continue;
+        VkFormatFeatureFlags depth_features = formats.optimalTilingFeatures;
         uint32_t families = 0;
         vkGetPhysicalDeviceQueueFamilyProperties(devices[i], &families, NULL);
         VkQueueFamilyProperties *queues = calloc(families, sizeof(*queues));
@@ -65,6 +72,8 @@ static DeviceChoice select_device(VkInstance instance) {
             if (queues[j].queueCount && (queues[j].queueFlags & queue_flags) == queue_flags &&
                 queues[j].timestampValidBits) {
                 choice.physical = devices[i];
+                choice.color_features = color_features;
+                choice.depth_features = depth_features;
                 choice.family = j;
                 choice.timestamp_bits = queues[j].timestampValidBits;
                 vkGetPhysicalDeviceProperties(devices[i], &choice.properties);
@@ -76,6 +85,23 @@ static DeviceChoice select_device(VkInstance instance) {
     free(devices);
     REQUIRE(choice.physical && choice.timestamp_bits <= 64);
     return choice;
+}
+
+static void report_capabilities(const DeviceChoice *choice) {
+    const VkPhysicalDeviceLimits *limits = &choice->properties.limits;
+    printf("device_formats color=%d color_features=0x%x color_required=0x%x "
+        "depth=%d depth_features=0x%x depth_required=0x%x\n",
+        (int)format, choice->color_features, (unsigned)color_features_required,
+        (int)depth_format, choice->depth_features, (unsigned)depth_features_required);
+    printf("device_limits push_constants=%u sampled_images=%u samplers=%u "
+        "storage_buffers=%u uniform_buffers=%u descriptor_sets=%u color_attachments=%u "
+        "image_2d=%u framebuffer=%ux%u uniform_offset_alignment=%llu\n",
+        limits->maxPushConstantsSize,
+        limits->maxPerStageDescriptorSampledImages, limits->maxPerStageDescriptorSamplers,
+        limits->maxPerStageDescriptorStorageBuffers, limits->maxPerStageDescriptorUniformBuffers,
+        limits->maxBoundDescriptorSets, limits->maxColorAttachments, limits->maxImageDimension2D,
+        limits->maxFramebufferWidth, limits->maxFramebufferHeight,
+        (unsigned long long)limits->minUniformBufferOffsetAlignment);
 }
 
 static VkDeviceMemory allocate(VkDevice device, VkPhysicalDevice physical,
@@ -431,7 +457,7 @@ static void run_compute(const Probe *probe) {
     puts("PASS storage-buffer compute readback");
 }
 
-static void report_extensions(VkPhysicalDevice physical) {
+static int report_extensions(VkPhysicalDevice physical) {
     uint32_t count = 0;
     VK_CHECK(vkEnumerateDeviceExtensionProperties(physical, NULL, &count, NULL));
     int has_host_mem = 0;
@@ -446,6 +472,89 @@ static void report_extensions(VkPhysicalDevice physical) {
         free(exts);
     }
     printf("device_extensions=%u ext_external_memory_host=%s\n", count, has_host_mem ? "yes" : "no");
+    return has_host_mem;
+}
+
+static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
+    PFN_vkGetMemoryHostPointerPropertiesEXT get_host_pointer_properties) {
+    if (!get_host_pointer_properties) {
+        puts("SKIP host-memory import: VK_EXT_external_memory_host unavailable");
+        return;
+    }
+    VkPhysicalDeviceExternalMemoryHostPropertiesEXT host_props = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_MEMORY_HOST_PROPERTIES_EXT};
+    VkPhysicalDeviceProperties2 properties = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &host_props};
+    vkGetPhysicalDeviceProperties2(choice.physical, &properties);
+    VkDeviceSize alignment = host_props.minImportedHostPointerAlignment;
+    REQUIRE(alignment && !(alignment & (alignment - 1)));
+    if (alignment < sizeof(void *)) alignment = sizeof(void *);
+    size_t size = ((size_t)PIXEL_BYTES + (size_t)alignment - 1) / (size_t)alignment * (size_t)alignment;
+    uint8_t *host = NULL;
+    REQUIRE(posix_memalign((void **)&host, (size_t)alignment, size) == 0 && host);
+    uint8_t expected[PIXEL_BYTES];
+    for (size_t i = 0; i < sizeof(expected); ++i)
+        expected[i] = (uint8_t)((i * 29u + 7u) ^ (i >> 3));
+    VkMemoryHostPointerPropertiesEXT host_pointer = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT};
+    VK_CHECK(get_host_pointer_properties(probe->device,
+        VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT, host, &host_pointer));
+    REQUIRE(host_pointer.memoryTypeBits);
+    VkPhysicalDeviceMemoryProperties memory;
+    vkGetPhysicalDeviceMemoryProperties(choice.physical, &memory);
+    uint32_t type = 0;
+    while (type < memory.memoryTypeCount &&
+        !((host_pointer.memoryTypeBits & (UINT32_C(1) << type)) &&
+          (memory.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)))
+        ++type;
+    REQUIRE(type < memory.memoryTypeCount);
+    VkImportMemoryHostPointerInfoEXT import = {
+        .sType = VK_STRUCTURE_TYPE_IMPORT_MEMORY_HOST_POINTER_INFO_EXT,
+        .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
+        .pHostPointer = host};
+    VkMemoryAllocateInfo alloc = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .pNext = &import, .allocationSize = size, .memoryTypeIndex = type};
+    VkDeviceMemory imported_memory = VK_NULL_HANDLE;
+    VK_CHECK(vkAllocateMemory(probe->device, &alloc, NULL, &imported_memory));
+    VkExternalMemoryBufferCreateInfo external = {
+        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
+        .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT};
+    VkBufferCreateInfo imported_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .pNext = &external, .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
+    VkBuffer imported = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateBuffer(probe->device, &imported_info, NULL, &imported));
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(probe->device, imported, &req);
+    REQUIRE(req.size <= size && (req.memoryTypeBits & (UINT32_C(1) << type)));
+    VK_CHECK(vkBindBufferMemory(probe->device, imported, imported_memory, 0));
+    void *mapped = NULL;
+    VK_CHECK(vkMapMemory(probe->device, imported_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
+    memcpy(mapped, expected, sizeof(expected));
+    VkMappedMemoryRange flush = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = imported_memory, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &flush));
+    vkUnmapMemory(probe->device, imported_memory);
+    VK_CHECK(vkResetFences(probe->device, 1, &probe->fence));
+    VK_CHECK(vkResetCommandBuffer(probe->draw, 0));
+    VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    VK_CHECK(vkBeginCommandBuffer(probe->draw, &begin));
+    VkBufferCopy region = {.srcOffset = 0, .dstOffset = 0, .size = PIXEL_BYTES};
+    vkCmdCopyBuffer(probe->draw, imported, probe->readback, 1, &region);
+    VK_CHECK(vkEndCommandBuffer(probe->draw));
+    VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &probe->draw};
+    VK_CHECK(vkQueueSubmit(probe->queue, 1, &submit, probe->fence));
+    VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
+    VkMappedMemoryRange read_range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = probe->readback_memory, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &read_range));
+    REQUIRE(memcmp(probe->pixels, expected, sizeof(expected)) == 0);
+    vkDestroyBuffer(probe->device, imported, NULL);
+    vkFreeMemory(probe->device, imported_memory, NULL);
+    free(host);
+    printf("host_import_min_alignment=%llu host_memory_import=PASS\n",
+        (unsigned long long)alignment);
 }
 
 static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
@@ -630,21 +739,28 @@ int main(void) {
     kit_load_instance(instance);
 #endif
     DeviceChoice choice = select_device(instance);
-    const VkPhysicalDeviceLimits *limits = &choice.properties.limits;
-    printf("device=%s driver=%u timestamp_bits=%u timestamp_period_ns=%.3f push_constant_bytes=%u sampled_images_per_stage=%u\n",
+    printf("device=%s driver=%u timestamp_bits=%u timestamp_period_ns=%.3f\n",
         choice.properties.deviceName, choice.properties.driverVersion, choice.timestamp_bits,
-        limits->timestampPeriod, limits->maxPushConstantsSize, limits->maxPerStageDescriptorSampledImages);
-    report_extensions(choice.physical);
+        choice.properties.limits.timestampPeriod);
+    report_capabilities(&choice);
+    int has_host_memory = report_extensions(choice.physical);
+    static const char *host_memory_extension = "VK_EXT_external_memory_host";
     float priority = 1;
     VkDeviceQueueCreateInfo queue_info = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
         .queueFamilyIndex = choice.family, .queueCount = 1, .pQueuePriorities = &priority};
     VkDeviceCreateInfo device_info = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-        .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue_info};
+        .queueCreateInfoCount = 1, .pQueueCreateInfos = &queue_info,
+        .enabledExtensionCount = has_host_memory ? 1u : 0u,
+        .ppEnabledExtensionNames = has_host_memory ? &host_memory_extension : NULL};
     Probe probe = {0};
     VK_CHECK(vkCreateDevice(choice.physical, &device_info, NULL, &probe.device));
 #ifdef LAB_KIT_VULKAN
     kit_load_device(probe.device);
 #endif
+    PFN_vkGetMemoryHostPointerPropertiesEXT get_host_pointer_properties = NULL;
+    if (has_host_memory)
+        get_host_pointer_properties = (PFN_vkGetMemoryHostPointerPropertiesEXT)
+            vkGetDeviceProcAddr(probe.device, "vkGetMemoryHostPointerPropertiesEXT");
     vkGetDeviceQueue(probe.device, choice.family, 0, &probe.queue);
     VkImageCreateInfo image_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D, .format = format, .extent = {SIDE, SIDE, 1},
@@ -730,6 +846,7 @@ int main(void) {
     VK_CHECK(vkCreateQueryPool(probe.device, &query_info, NULL, &probe.timestamps));
     run_compute(&probe);
     run_texture_upload(&probe, choice);
+    run_host_memory_import(&probe, choice, get_host_pointer_properties);
     run_frame(&probe, choice, 0, 0, 0);
     const unsigned draws[] = {100, 500, 1000, 2500};
     for (size_t i = 0; i < sizeof(draws) / sizeof(*draws); ++i) {
