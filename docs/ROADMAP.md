@@ -1,6 +1,6 @@
 # PS4 Pro milestone tracker
 
-[Detailed plan and acceptance criteria](PS4-PRO-BRINGUP-PLAN.md) · Target 1.4.3
+[Detailed plan and acceptance criteria](PS4-PRO-BRINGUP-PLAN.md) · [M1–M7 audit and PS4 test guide](ANTIGRAVITY-PS4-TEST.md) · Target 1.4.3
 
 - [x] M0 Publish plan and record the hosted baseline at `d3797bc`.
 - [ ] M1 Basic and native diagnostics on PS4 Pro.
@@ -28,13 +28,13 @@ The checklist above tracks full milestone acceptance. This table records complet
 
 | Milestone | Verified checkpoint | Remaining gate |
 | --- | --- | --- |
-| M1 | Asset-free diagnostics, journal checks, and prior diagnostic EBOOT validation. [Run order](CONSOLE-DIAGNOSTIC-RUN.md) | Basic and native diagnostics on PS4 Pro |
-| M2 | Platform API census and synthetic save-rename failure coverage. [Service inventory](PLATFORM-SERVICE-COMPLETION.md) | Remaining adapters, console dependency provenance and save durability |
+| M1 | Asset-free diagnostics, journal checks, prior diagnostic EBOOT validation and a separate platform soak target with a short hosted check. [Run order](ANTIGRAVITY-PS4-TEST.md#run-in-this-order-on-ps4-pro) | PS4 cross-build of the soak EBOOT and console diagnostic, journal and 15-minute soak acceptance |
+| M2 | Platform API census, synthetic save-rename failure coverage and selected thin-archive member verification. [Service inventory](PLATFORM-SERVICE-COMPLETION.md) | Remaining adapters, effective dependency capture and console save durability |
 | M3 | 16 KiB reservations, permissions, watched I/O, dirty tracking and quiescent invalidation. [Memory contracts](NATIVE-VM16.md) | Production layout integration and console backing and fault behavior |
 | M4 | Pinned kernel cooperative scheduling, thread and handle lifetime, fiber exit and IPC. [Kernel contract](RUNTIME-DISPATCH.md#hosted-kernel) | Production scheduler integration and native interruption validation |
 | M5 | Combined hosted runtime verifies same-core IPC during blocking storage I/O and save persistence across fresh launches. A separate backport candidate preserves the newest save when older-generation cleanup fails. The hosted kernel also runs with the combined save candidate and inheritance fix, including the PS4 rename candidate. ELF64 RELR and bounded file-backed Zstandard contracts also pass. [Loader and storage evidence](M5-M6-BRINGUP.md) | Carry the integrated save candidate into the console link, private 1.4.3 layout and resource index, full runtime link and console self-test |
 | M6 | Hosted 100, 500, 1,000 and 2,500 draw workloads, depth, blending, compute, ordered submission, staged texture upload and sampler readback, format-feature selection and device-limit reporting, a conditional host-memory import contract, and a hosted headless-swapchain presentation probe with present timing and swapchain color readback, plus ps4-kit EBOOT build targets. [Graphics evidence](M5-M6-BRINGUP.md#m6-vulkan-draw-and-readback) | PS4 cross-build, console host-memory behavior and the 30-minute console VideoOut presentation run |
-| M7 | Hosted uniform snapshots with 38 rewrites, pinned NVN block-linear conversion, and double-buffered Vulkan replay with dirty rectangle uploads and clean texture reuse after fence retirement. [Texture and snapshot contracts](M5-M6-BRINGUP.md#m7-mid-pass-uniform-snapshots) | Real NVN producer integration, live texture cache invalidation, threaded recording and PS4 frame timing |
+| M7 | Hosted uniform snapshots with 38 rewrites, pinned NVN block-linear conversion, and double-buffered Vulkan replay with dirty uploads, clean texture reuse, independent recording workers and ordered submission. Synthetic shaders pass Vulkan 1.1 SPIR-V validation. [Texture and snapshot contracts](M5-M6-BRINGUP.md#m7-mid-pass-uniform-snapshots) | Real NVN producer integration, live texture cache invalidation, pipeline cache qualification and PS4 frame timing |
 | M15 | Three hosted scene tiers at 720p, 648p and 540p, GPU-pressure hysteresis and fixed 1080p UI dimensions. [Pacing plan](PS4-PRO-BRINGUP-PLAN.md#m15--resolution-and-pacing) | Renderer integration, presentation pacing and measured game speed |
 
 ## Historical engineering checklist

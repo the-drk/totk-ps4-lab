@@ -21,16 +21,24 @@ add_executable(totk_lab_probe src/probe.cpp)
 target_compile_features(totk_lab_probe PRIVATE cxx_std_17)
 target_compile_options(totk_lab_probe PRIVATE -Wall -Wextra -Werror)
 if(TOTK_LAB_PS4)
-    target_compile_definitions(totk_lab_probe PRIVATE TOTK_LAB_PS4=1)
-    target_compile_options(totk_lab_probe PRIVATE -march=btver2 -mno-avx2 -mno-fma)
-    ps4_kit_app(totk_lab_probe)
-    # Pull libc-only wrapped definitions in even when this tiny app does not
-    # call them; otherwise create-fself sees unresolved plain-name imports.
-    target_link_options(totk_lab_probe PRIVATE
-        --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+    add_executable(totk_lab_soak_probe src/probe.cpp)
+    target_compile_features(totk_lab_soak_probe PRIVATE cxx_std_17)
+    target_compile_definitions(totk_lab_soak_probe PRIVATE LAB_PLATFORM_SOAK)
+    target_compile_options(totk_lab_soak_probe PRIVATE -Wall -Wextra -Werror)
+    foreach(target totk_lab_probe totk_lab_soak_probe)
+        target_compile_definitions(${target} PRIVATE TOTK_LAB_PS4=1)
+        target_compile_options(${target} PRIVATE -march=btver2 -mno-avx2 -mno-fma)
+        ps4_kit_app(${target})
+        # Keep the kit's libc-only wrapper definitions in the EBOOT link.
+        target_link_options(${target} PRIVATE
+            --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
+    endforeach()
 else()
     enable_testing()
     add_test(NAME asset_free_probe COMMAND totk_lab_probe)
+    add_test(NAME asset_free_short_soak COMMAND totk_lab_probe --short-soak)
+    set_tests_properties(asset_free_short_soak PROPERTIES TIMEOUT 10
+        PASS_REGULAR_EXPRESSION "PASS platform soak elapsed_s=[1-9][0-9]* iterations=[1-9][0-9]*")
     add_executable(page_model_test tests/page_model_test.cpp)
     target_include_directories(page_model_test PRIVATE src)
     target_compile_features(page_model_test PRIVATE cxx_std_17)
@@ -53,7 +61,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         set(shader "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/draw_probe.${stage}")
         set(header "${CMAKE_CURRENT_BINARY_DIR}/draw_probe_${stage}.h")
         add_custom_command(OUTPUT "${header}"
-            COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1
+            COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1 --spirv-val
                 --vn lab_probe_${stage} -o "${header}" "${shader}"
             DEPENDS "${shader}" VERBATIM)
         list(APPEND draw_probe_shaders "${header}")
@@ -61,7 +69,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
     set(tex_shader "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/draw_probe_tex.comp")
     set(tex_header "${CMAKE_CURRENT_BINARY_DIR}/draw_probe_tex.h")
     add_custom_command(OUTPUT "${tex_header}"
-        COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1
+        COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1 --spirv-val
             --vn lab_probe_tex -o "${tex_header}" "${tex_shader}"
         DEPENDS "${tex_shader}" VERBATIM)
     list(APPEND draw_probe_shaders "${tex_header}")
@@ -76,6 +84,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Vulkan 1.1 REQUIRED)
+        find_package(Threads REQUIRED)
         if(LAB_VMA_HEADER_DIR)
             if(NOT EXISTS "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" OR
                NOT EXISTS "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")
@@ -95,7 +104,8 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         target_compile_definitions(vulkan_draw_kit_contract PRIVATE LAB_KIT_VULKAN)
         list(APPEND draw_probe_targets vulkan_draw_kit_contract)
         foreach(target IN LISTS draw_probe_targets)
-            target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
+            target_link_libraries(${target} PRIVATE Vulkan::Vulkan Threads::Threads)
+            target_compile_definitions(${target} PRIVATE LAB_HOST_REPLAY_THREADS)
             if(LAB_VMA_HEADER_DIR)
                 target_sources(${target} PRIVATE tests/vulkan_nvn_texture.c
                     "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")

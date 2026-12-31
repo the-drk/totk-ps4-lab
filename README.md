@@ -3,7 +3,7 @@
 An asset-free engineering workspace for assessing a native *Tears of the Kingdom*
 PS4 port. **Not a playable port, emulator, or game installer.** Nothing here boots TOTK yet.
 
-**[PS4 Pro bring-up plan](docs/PS4-PRO-BRINGUP-PLAN.md)** · [Milestone tracker](docs/ROADMAP.md)
+**[PS4 Pro bring-up plan](docs/PS4-PRO-BRINGUP-PLAN.md)** · [Milestone tracker](docs/ROADMAP.md) · [Antigravity build and PS4 test guide](docs/ANTIGRAVITY-PS4-TEST.md)
 
 Target version 1.4.3 with 30 FPS in normal play and 20 FPS in demanding
 scenes. The planned scene resolution ranges from 720p to 540p with a 1080p UI.
@@ -71,10 +71,10 @@ compile commands against Jaguar flags and linked safeguards. Enable it with
 It is **not** in the first/basic PKG; run the basic diagnostic before testing
 fault-handling candidates. See [hardware run order](docs/CONSOLE-DIAGNOSTIC-RUN.md).
 
-There is **no game runtime integration, Vulkan probe, or validated console run**.
-The asset-free diagnostic now has an original CPU-rendered VideoOut status screen
-and a local package script; the first PKG passed tool-level validation, not hardware
-acceptance. See [console diagnostic](docs/CONSOLE-DIAGNOSTIC-RUN.md).
+The asset-free diagnostic has an original CPU-rendered VideoOut status screen
+and a local package script. The [Vulkan probes](docs/M5-M6-BRINGUP.md) cover
+hosted draw and presentation checks. Console execution and game runtime
+integration remain open. See [console diagnostic](docs/CONSOLE-DIAGNOSTIC-RUN.md).
 The path guard is a safety net, not a complete content or license scanner.
 
 ## Start in WSL

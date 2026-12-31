@@ -1,5 +1,7 @@
 import importlib.util
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -62,3 +64,21 @@ class ToolchainManifestTests(unittest.TestCase):
         with patch.object(manifest, "git_identity", return_value={"head": "other"}):
             with self.assertRaisesRegex(ValueError, "Toolchain drift"):
                 manifest.verify(baseline, self.roots, tools)
+
+    @unittest.skipUnless(shutil.which("ar"), "ar is required for thin archive fixtures")
+    def test_thin_archive_detects_member_drift(self):
+        archive = self.root / "lib" / "fixture.a"
+        archive.parent.mkdir()
+        member = self.root / "fixture.o"
+        member.write_bytes(b"first object")
+        subprocess.run(["ar", "rcT", "lib/fixture.a", "fixture.o"], cwd=self.root, check=True)
+        original_archive = archive.read_bytes()
+        baseline = manifest.capture(self.roots, {}, [archive])
+        manifest.verify(baseline, self.roots, {}, [archive])
+        member.write_bytes(b"changed object")
+        self.assertEqual(original_archive, archive.read_bytes())
+        with self.assertRaisesRegex(ValueError, "Toolchain drift: 1 file"):
+            manifest.verify(baseline, self.roots, {}, [archive])
+        member.unlink()
+        with self.assertRaisesRegex(ValueError, "Cannot list thin archive members|Missing toolchain file"):
+            manifest.verify(baseline, self.roots, {}, [archive])

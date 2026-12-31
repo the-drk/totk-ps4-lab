@@ -8,6 +8,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#ifdef LAB_HOST_REPLAY_THREADS
+#include <pthread.h>
+#endif
 
 #define VK_CHECK(expr) do { VkResult code = (expr); if (code != VK_SUCCESS) { \
     fprintf(stderr, "%s returned %d\n", #expr, code); exit(1); \
@@ -747,6 +750,7 @@ typedef struct {
     VkDeviceMemory readback_memory;
     unsigned char *readback_pixels;
     VkDescriptorSet set;
+    VkCommandPool command_pool;
     VkCommandBuffer command;
     VkFence fence;
     unsigned char expected[PIXEL_BYTES];
@@ -810,6 +814,23 @@ static void record_replay_frame(const Probe *probe, const ReplaySlot *slot,
         VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
     VK_CHECK(vkEndCommandBuffer(slot->command));
 }
+
+#ifdef LAB_HOST_REPLAY_THREADS
+typedef struct {
+    const Probe *probe;
+    const ReplaySlot *slot;
+    VkPipeline pipeline;
+    VkPipelineLayout layout;
+    const VkBufferImageCopy *upload;
+} ReplayRecording;
+
+static void *record_initial_replay(void *arg) {
+    const ReplayRecording *job = arg;
+    record_replay_frame(job->probe, job->slot, job->pipeline, job->layout,
+        VK_IMAGE_LAYOUT_UNDEFINED, job->upload);
+    return NULL;
+}
+#endif
 
 static void stage_replay_patch(ReplaySlot *slot) {
     enum { PATCH_ROW_BYTES = LAB_TEXTURE_PATCH_WIDTH * 4 };
@@ -881,9 +902,6 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     VK_CHECK(vkCreateSampler(probe->device, &sampler_info, NULL, &sampler));
     VkCommandPoolCreateInfo command_pool_info = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
         .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = choice.family};
-    VkCommandPool command_pool = VK_NULL_HANDLE;
-    VK_CHECK(vkCreateCommandPool(probe->device, &command_pool_info, NULL, &command_pool));
-
     ReplaySlot slots[REPLAY_SLOTS] = {{0}};
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
         ReplaySlot *slot = &slots[i];
@@ -938,23 +956,37 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
              .pBufferInfo = &desc_buf},
         };
         vkUpdateDescriptorSets(probe->device, 2, writes, 0, NULL);
+        VK_CHECK(vkCreateCommandPool(probe->device, &command_pool_info, NULL, &slot->command_pool));
         VkCommandBufferAllocateInfo command_alloc = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
-            .commandPool = command_pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
+            .commandPool = slot->command_pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
         VK_CHECK(vkAllocateCommandBuffers(probe->device, &command_alloc, &slot->command));
         VkFenceCreateInfo fence_info = {.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
         VK_CHECK(vkCreateFence(probe->device, &fence_info, NULL, &slot->fence));
     }
 
-    // Record both slots before submitting either, so two replay frames are in flight.
     const unsigned seeds[REPLAY_SLOTS] = {0x11u, 0x27u};
     const VkBufferImageCopy full_upload = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageExtent = {SIDE, SIDE, 1}};
+#ifdef LAB_HOST_REPLAY_THREADS
+    ReplayRecording recordings[REPLAY_SLOTS];
+    pthread_t recorders[REPLAY_SLOTS];
+#endif
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
         replay_pattern(slots[i].expected, seeds[i]);
         memcpy(slots[i].staging_mapping, slots[i].expected, PIXEL_BYTES);
+#ifdef LAB_HOST_REPLAY_THREADS
+        recordings[i] = (ReplayRecording){probe, &slots[i], pipeline, layout, &full_upload};
+        REQUIRE(pthread_create(&recorders[i], NULL, record_initial_replay, &recordings[i]) == 0);
+#else
         record_replay_frame(probe, &slots[i], pipeline, layout,
             VK_IMAGE_LAYOUT_UNDEFINED, &full_upload);
+#endif
     }
+#ifdef LAB_HOST_REPLAY_THREADS
+    for (unsigned i = 0; i < REPLAY_SLOTS; ++i)
+        REQUIRE(pthread_join(recorders[i], NULL) == 0);
+#endif
+    // Command-pool ownership returns to this thread before ordered submission.
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
         VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
             .commandBufferCount = 1, .pCommandBuffers = &slots[i].command};
@@ -989,10 +1021,14 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     printf("replay_slots=%u replay_frames=%u replay_reuse_after_retire=yes\n",
         (unsigned)REPLAY_SLOTS, (unsigned)REPLAY_FRAMES);
     puts("PASS dirty texture rectangle and clean resident replay");
+#ifdef LAB_HOST_REPLAY_THREADS
+    puts("PASS independent replay recording threads and ordered queue submission");
+#endif
 
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
         ReplaySlot *slot = &slots[i];
         vkDestroyFence(probe->device, slot->fence, NULL);
+        vkDestroyCommandPool(probe->device, slot->command_pool, NULL);
         vkUnmapMemory(probe->device, slot->readback_memory);
         vkDestroyBuffer(probe->device, slot->readback, NULL);
         vkFreeMemory(probe->device, slot->readback_memory, NULL);
@@ -1003,7 +1039,6 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
         vkDestroyImage(probe->device, slot->texture, NULL);
         vkFreeMemory(probe->device, slot->texture_memory, NULL);
     }
-    vkDestroyCommandPool(probe->device, command_pool, NULL);
     vkDestroySampler(probe->device, sampler, NULL);
     vkDestroyPipeline(probe->device, pipeline, NULL);
     vkDestroyPipelineLayout(probe->device, layout, NULL);

@@ -137,8 +137,11 @@ NVN boxed write and deswizzle fixture. Staging bytes outside the packed
 rectangle are zeroed so an accidental full upload would fail the oracle.
 The fourth frame clears the prior readback and samples the resident image
 without recording any texture transfer. The oracle checks every pixel in
-all four frames, including the untouched area and the other slot. Live NVN
-dirty tracking, threaded recording and PS4 frame timing remain open.
+all four frames, including the untouched area and the other slot. In hosted
+builds each of the first two recordings uses its own worker and command pool.
+The main thread joins both before ordered submission. The PS4 build records
+serially. Shader generation validates the synthetic SPIR-V for Vulkan 1.1.
+Live NVN dirty tracking and PS4 frame timing remain open.
 
 ```bash
 python3 tools/lab.py fetch pc-recomp

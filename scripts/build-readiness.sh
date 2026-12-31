@@ -23,8 +23,8 @@ env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS -u LIBS \
     -DTOTK_LAB_PS4=ON -DPS4_KIT="$PS4_KIT" -DPS4_KIT_NETFS=OFF \
     -DTOTK_PC_SOURCE="$ROOT/refs/pc-recomp"
 cmake --build "$TOTK_LAB_BUILD" --target totk_lab_probe_eboot \
-    totk_lab_diagnostic_eboot ps4_adapter_compile --parallel "${TOTK_LAB_JOBS:-2}"
-targets=(totk_lab_probe totk_lab_diagnostic)
+    totk_lab_soak_probe_eboot totk_lab_diagnostic_eboot ps4_adapter_compile --parallel "${TOTK_LAB_JOBS:-2}"
+targets=(totk_lab_probe totk_lab_soak_probe totk_lab_diagnostic)
 if [[ "${TOTK_LAB_NATIVE_CANDIDATES:-0}" == 1 ]]; then
     cmake --build "$TOTK_LAB_BUILD" --target totk_lab_native_diagnostic_eboot --parallel "${TOTK_LAB_JOBS:-2}"
     targets+=(totk_lab_native_diagnostic)
