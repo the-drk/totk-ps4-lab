@@ -181,5 +181,11 @@ lengths, directory listing sizes and journal size accounting. The hosted
 schema 4 contract injects incorrect sizes into `stat`, `fstat` and
 `fstatat`, checks the exact length passed to `mmap`, verifies the bytes of
 the whole-file read, and validates the starting length when the log is
-opened again. Schema 4 console execution, save recovery and power-loss
-durability remain open.
+opened again.
+
+The first schema 4 console run passed with `summary usable=1`. Directory
+listing, file identity, mapped payload and whole-file read all passed.
+The logical size and payload were five bytes, while `stat` and `fstat`
+still reported eight. The log started at byte zero, so relaunch evidence
+is still needed for accounting against an existing console journal. Save
+recovery and power-loss durability remain open.
