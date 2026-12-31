@@ -1,11 +1,7 @@
 #include "lab_stream.h"
+#include "file_read_internal.h"
 #include "lab_vm.h"
 #include <stdlib.h>
-
-static int same(const PlatFileId *a, const PlatFileId *b) {
-    return a->volume == b->volume && a->file_id == b->file_id && a->size == b->size
-        && a->write_time == b->write_time && a->create_time == b->create_time;
-}
 
 LabStreamResult lab_stream_read(PlatFile *file, uint64_t file_offset,
     LabGuestMemory *memory, uint64_t guest_offset, size_t bytes) {
@@ -40,20 +36,17 @@ LabStreamResult lab_stream_readv(PlatFile *file, LabGuestMemory *memory,
     size_t staged = 0;
     LabGuestWrite writes[LAB_GUEST_MAX_SEGMENTS];
     for (size_t i = 0; i < count; ++i) {
-        size_t offset = 0;
         writes[i] = (LabGuestWrite){requests[i].guest_offset, staging + staged, requests[i].bytes};
-        while (offset < requests[i].bytes) {
-            size_t remaining = requests[i].bytes - offset;
-            uint32_t chunk = (uint32_t)(remaining > 65536 ? 65536 : remaining);
-            int64_t result = plat_file_pread(file, staging + staged + offset, chunk, requests[i].file_offset + offset);
-            if (result < 0 || result > chunk) { status = LAB_STREAM_IO; goto done; }
-            if (!result) { status = LAB_STREAM_EOF; goto done; }
-            offset += (size_t)result;
+        LabFileReadResult result = lab_file_read_exact(file, requests[i].file_offset,
+            staging + staged, requests[i].bytes);
+        if (result != LAB_FILE_READ_OK) {
+            status = result == LAB_FILE_READ_EOF ? LAB_STREAM_EOF : LAB_STREAM_IO;
+            goto done;
         }
         staged += requests[i].bytes;
     }
     if (!plat_file_id(file, &after)) { status = LAB_STREAM_IO; goto done; }
-    if (!same(&before, &after)) { status = LAB_STREAM_CHANGED; goto done; }
+    if (!lab_file_id_equal(&before, &after)) { status = LAB_STREAM_CHANGED; goto done; }
     if (!lab_guest_writev(memory, writes, count)) status = LAB_STREAM_DENIED;
 done:
     free(staging);

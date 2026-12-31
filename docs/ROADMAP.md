@@ -35,9 +35,9 @@ The pinned filesystem runtime now passes fresh-process recovery checks at five
 save commit boundaries, including two-file consistency and backup preservation.
 See [save recovery across process exits](RUNTIME-FS-HOST.md#save-recovery-across-process-exits).
 
-The M5 resource contract loads bounded Zstandard frames into read-only 16 KiB
-images using synthetic payloads. The private resource reader and console
-decoder build remain open.
+The M5 resource contract loads bounded Zstandard frames from memory or file
+slices into read-only 16 KiB images using synthetic payloads. Private resource
+indexing and the console decoder build remain open.
 See [bounded compressed resource loading](NATIVE-VM-CONSUMERS.md#bounded-compressed-resource-loading).
 
 The hosted frame-policy contract now covers the M15 control logic. It starts at

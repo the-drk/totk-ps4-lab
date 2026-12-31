@@ -366,10 +366,12 @@ if(TOTK_PC_SOURCE)
             find_library(LAB_ZSTD_LIBRARY zstd REQUIRED)
             add_executable(native_zstd16_contract tests/native_zstd16_contract.c
                 src/experimental/native_zstd16.c src/experimental/native_image16.c
-                src/experimental/native_layout16.c src/experimental/native_vm16.c)
+                src/experimental/native_layout16.c src/experimental/native_vm16.c
+                src/platform/file_posix.c)
             target_include_directories(native_zstd16_contract PRIVATE
-                src/experimental "${LAB_ZSTD_INCLUDE_DIR}")
+                src src/experimental "${TOTK_PC_SOURCE}/runtime/platform" "${LAB_ZSTD_INCLUDE_DIR}")
             target_link_libraries(native_zstd16_contract PRIVATE "${LAB_ZSTD_LIBRARY}")
+            target_link_options(native_zstd16_contract PRIVATE -Wl,--wrap=plat_file_pread)
             target_compile_options(native_zstd16_contract PRIVATE
                 -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
             add_test(NAME experimental_native_zstd16_contract COMMAND native_zstd16_contract)
