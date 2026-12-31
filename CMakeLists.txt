@@ -931,6 +931,45 @@ if(TOTK_PC_SOURCE)
                 --executable $<TARGET_FILE:runtime_fs_host_unsynced_candidate>
                 --unsynced-baseline $<TARGET_FILE:runtime_fs_host_contract>)
             set_tests_properties(upstream_runtime_fs_host_unsynced_publish PROPERTIES TIMEOUT 60)
+
+            # The three fs_host.c candidates together, with the default rename and
+            # with the opt-in PS4 rename candidate.
+            set(combined_patch "${CMAKE_CURRENT_SOURCE_DIR}/patches/fs-host-save-combined.patch")
+            set(combined_candidate "${CMAKE_CURRENT_BINARY_DIR}/fs_host_combined_candidate.c")
+            add_custom_command(OUTPUT "${combined_candidate}"
+                COMMAND "${LAB_SAVE_PATCH}" --batch --forward --fuzz=0
+                    -i "${combined_patch}" -o "${combined_candidate}" "${fs_source}"
+                DEPENDS "${fs_source}" "${combined_patch}" VERBATIM)
+            set_source_files_properties("${combined_candidate}" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
+            add_custom_target(fs_host_combined_source DEPENDS "${combined_candidate}")
+            foreach(variant combined combined_serialized)
+                set(target runtime_fs_host_${variant}_candidate)
+                add_executable(${target} tests/runtime_fs_host_contract.c
+                    tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c"
+                    tests/runtime_dispatch_support.c src/experimental/native_vm16.c
+                    src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c
+                    ${fs_slice_sources} "${combined_candidate}")
+                add_dependencies(${target} fs_host_combined_source)
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+                target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
+                target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                    -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+                target_link_options(${target} PRIVATE -Wl,--wrap=plat_fs_rename -Wl,--wrap=plat_fs_unlink
+                    -Wl,--wrap=plat_mutex_lock -Wl,--wrap=plat_file_close)
+                target_link_libraries(${target} PRIVATE Threads::Threads)
+                add_test(NAME upstream_runtime_fs_host_${variant}_recovery COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_save_recovery.py"
+                    --executable $<TARGET_FILE:${target}>
+                    --combined-baseline $<TARGET_FILE:runtime_fs_host_contract>)
+                add_test(NAME upstream_runtime_fs_host_${variant}_close_race COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_close_race.py"
+                    --baseline $<TARGET_FILE:runtime_fs_host_contract>
+                    --candidate $<TARGET_FILE:${target}>)
+                set_tests_properties(upstream_runtime_fs_host_${variant}_recovery
+                    upstream_runtime_fs_host_${variant}_close_race PROPERTIES TIMEOUT 90)
+            endforeach()
+            target_compile_definitions(runtime_fs_host_combined_serialized_candidate PRIVATE LAB_FS_RENAME_SERIALIZED)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)

@@ -35,7 +35,7 @@ def verify(executable, directory, label, generation, backup_lost=False):
                 raise RuntimeError(f"{label}: previous-save backups {pairs}, expected {expected}")
 
 
-def check(executable):
+def check(executable, unsynced_generation="new"):
     cases = (
         ("before ready publication", "old"),
         ("after ready publication", "new"),
@@ -71,8 +71,8 @@ def check(executable):
         run(executable, directory, "seed", "-")
         run(executable, directory, "unsynced", "-")
         for _ in range(2):
-            run(executable, directory, "verify", "new")
-        print("PASS renames published but reported failed, the later commit is lost")
+            run(executable, directory, "verify", unsynced_generation)
+        print(f"PASS renames published but reported failed, restart loads the {unsynced_generation} save")
 
 
 def slot_files(slot):
@@ -145,7 +145,14 @@ def main():
     parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--superseded-baseline", type=Path)
     parser.add_argument("--unsynced-baseline", type=Path)
+    parser.add_argument("--combined-baseline", type=Path)
     args = parser.parse_args()
+    if args.combined_baseline:
+        candidate, baseline = args.executable.resolve(), args.combined_baseline.resolve()
+        check(candidate, "later")
+        check_superseded(candidate, baseline)
+        check_unsynced(candidate, baseline)
+        return
     if args.unsynced_baseline:
         check_unsynced(args.executable.resolve(), args.unsynced_baseline.resolve())
         return

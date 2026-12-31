@@ -18,6 +18,8 @@ REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
     "upstream_runtime_fs_host_recovery",
     "upstream_runtime_fs_host_superseded_recovery", "upstream_runtime_fs_host_close_race",
     "upstream_runtime_fs_host_unsynced_publish",
+    *(f"upstream_runtime_fs_host_{variant}_{kind}"
+      for variant in ("combined", "combined_serialized") for kind in ("recovery", "close_race")),
     "upstream_runtime_fs_host_serialized_contract", "upstream_runtime_fs_host_serialized_recovery",
     "upstream_runtime_fs_host_serialized_rename",
     "upstream_memory_alloc_contract", "upstream_memory_alloc_failure_contract"}
@@ -52,6 +54,8 @@ def main():
               root / "patches/fs-host-superseded-save.patch",
               root / "patches/fs-host-handle-close.patch", root / "tools/check_runtime_close_race.py",
               root / "patches/fs-host-ready-published.patch",
+              root / "patches/fs-host-save-combined.patch",
+              args.build / "fs_host_combined_candidate.c",
               args.build / "fs_host_close_candidate.c",
               args.build / "fs_host_unsynced_candidate.c",
               args.build / "fs_host_recovery_candidate.c",
@@ -77,6 +81,8 @@ def main():
                                               "runtime_fs_host_contract", "runtime_reroute16_contract",
                                               "runtime_fs_host_recovery_candidate", "runtime_fs_host_close_candidate",
                                               "runtime_fs_host_unsynced_candidate",
+                                              "runtime_fs_host_combined_candidate",
+                                              "runtime_fs_host_combined_serialized_candidate",
                                               "runtime_fs_host_serialized_contract", "fs_rename_serialized_contract",
                                               "runtime_reroute16_failure_contract", "runtime_kernel16_contract",
                                               "runtime_kernel16_inherit_candidate",
