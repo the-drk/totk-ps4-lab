@@ -11,6 +11,9 @@ REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
             for unit in ("dispatch", "hostfn") for profile in ("mode", "native_page") for mode in range(3)} | {
     *(f"upstream_runtime_kernel16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_kernel16_restart",
+    *(f"upstream_runtime_kernel16_{variant}_{case}"
+      for variant in ("integrated", "integrated_serialized")
+      for case in ("mode_0", "mode_1", "mode_2", "restart", "inherit")),
     "upstream_runtime_kernel16_inherit_baseline", "upstream_runtime_kernel16_inherit_backport",
     *(f"upstream_runtime_reroute16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_reroute16_failure_contract",
@@ -86,6 +89,8 @@ def main():
                                               "runtime_fs_host_serialized_contract", "fs_rename_serialized_contract",
                                               "runtime_reroute16_failure_contract", "runtime_kernel16_contract",
                                               "runtime_kernel16_inherit_candidate",
+                                              "runtime_kernel16_integrated_candidate",
+                                              "runtime_kernel16_integrated_serialized_candidate",
                                               "memory_alloc_contract", "memory_alloc_failure_contract",
                                               "runtime_hostfn_contract", "runtime_hostfn_reject",
                                               "runtime_dispatch_native_page", "runtime_hostfn_native_page")]

@@ -992,6 +992,36 @@ if(TOTK_PC_SOURCE)
                     upstream_runtime_fs_host_${variant}_close_race PROPERTIES TIMEOUT 90)
             endforeach()
             target_compile_definitions(runtime_fs_host_combined_serialized_candidate PRIVATE LAB_FS_RENAME_SERIALIZED)
+
+            # The hosted kernel with every adopted candidate in it: patched kernel.c
+            # and the combined fs_host.c, with the default and the PS4 rename.
+            add_custom_target(kernel_inherit_source DEPENDS "${kernel_candidate}")
+            add_dependencies(runtime_kernel16_inherit_candidate kernel_inherit_source)
+            get_target_property(integrated_sources runtime_kernel16_inherit_candidate SOURCES)
+            list(REMOVE_ITEM integrated_sources "${TOTK_PC_SOURCE}/runtime/fs_host.c")
+            foreach(variant integrated integrated_serialized)
+                set(target runtime_kernel16_${variant}_candidate)
+                add_executable(${target} ${integrated_sources} "${combined_candidate}")
+                add_dependencies(${target} fs_host_combined_source kernel_inherit_source)
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+                target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
+                target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                    -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+                target_compile_definitions(${target} PRIVATE LAB_PINNED_KERNEL=1)
+                target_link_options(${target} PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
+                target_link_libraries(${target} PRIVATE pinned_dispatch16 Threads::Threads ${CMAKE_DL_LIBS})
+                foreach(mode 0 1 2)
+                    add_test(NAME upstream_runtime_kernel16_${variant}_mode_${mode} COMMAND ${target} ${mode})
+                    set_tests_properties(upstream_runtime_kernel16_${variant}_mode_${mode} PROPERTIES TIMEOUT 60)
+                endforeach()
+                add_test(NAME upstream_runtime_kernel16_${variant}_restart COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_kernel16_restart.py"
+                    --executable $<TARGET_FILE:${target}>)
+                add_test(NAME upstream_runtime_kernel16_${variant}_inherit COMMAND ${target} inherit 0)
+                set_tests_properties(upstream_runtime_kernel16_${variant}_restart
+                    upstream_runtime_kernel16_${variant}_inherit PROPERTIES TIMEOUT 45)
+            endforeach()
+            target_compile_definitions(runtime_kernel16_integrated_serialized_candidate PRIVATE LAB_FS_RENAME_SERIALIZED)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)

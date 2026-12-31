@@ -205,10 +205,19 @@ This matters for a console build only if its link layout places host code
 inside that range, which is unmeasured. Asynchronous preemption itself
 remains untested.
 
+### Integrated candidate runtime
+
+`runtime_kernel16_integrated_candidate` links the hosted kernel with both
+adopted patches, the inheritance fix and the combined save candidate.
+`..._integrated_serialized_candidate` also uses the PS4 rename candidate.
+Each runs the three modes, the two-process restart and the inheritance case.
+The pinned targets stay as the baseline. These are Linux executables with
+the fixtures listed above, not a console runtime link.
+
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.
-Each lane repeats 38 contracts ten times, then runs the million-call
+Each lane repeats 48 contracts ten times, then runs the million-call
 chain with a 256 KiB native stack. A separate TSan lane tests dispatcher readers
 without intentional fork/fault probes; static analysis checks the adapter.
 Pinned source bytes remain unchanged. One source-specific warning exception
