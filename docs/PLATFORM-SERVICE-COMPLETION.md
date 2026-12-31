@@ -68,7 +68,11 @@ rename uses Linux renameat2 without a check-then-replace fallback. The console
 implementation returns ENOTSUP until an atomic native primitive is verified;
 therefore save transactions are **not console-complete**. A durability failure
 after rename reports failure even if the namespace change already occurred.
-Caller recovery must inspect state rather than blindly retrying.
+On Linux, durable rename attempts both parent directory syncs after publication
+and preserves the first failure. The failure contract injects destination-only,
+source-only and dual failures across separate directories, checking both sync
+attempts and the resulting filesystem state. Inspect the namespace before any
+retry.
 
 `plat_fs_os_error` is preserved across successful calls. Positional write/fsync
 use their API's failure return and errno, not a promise to update fs error state.

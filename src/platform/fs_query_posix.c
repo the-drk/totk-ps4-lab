@@ -142,9 +142,15 @@ int plat_fs_rename(const char *from_path, const char *to_path, int durable) {
     // No check-then-rename fallback: that would overwrite a concurrent destination.
     if (syscall(SYS_renameat2, AT_FDCWD, from, AT_FDCWD, to, 1u)) return failed(errno);
     if (durable) {
-        int result = sync_parent(to);
-        if (result != PLAT_FS_OK) return result;
-        return sync_parent(from);
+        // The rename has already changed both directory entries.
+        int destination_result = sync_parent(to);
+        int destination_error = last_error;
+        int source_result = sync_parent(from);
+        if (destination_result != PLAT_FS_OK) {
+            last_error = destination_error;
+            return destination_result;
+        }
+        return source_result;
     }
     return PLAT_FS_OK;
 #else
