@@ -27,6 +27,27 @@ the same virtual core completes IPC. A fresh launch in a different dispatch
 mode verifies the same committed bytes. This closes the hosted composition
 checkpoint. See the [combined runtime contract](RUNTIME-DISPATCH.md#hosted-kernel).
 
+### Hosted resource index replay and cache reclaim
+
+The hosted resource cache model binds a synthetic manifest of resource ids,
+offsets, sizes and checksums to an active build identity. It rejects stale
+build manifests, unknown ids, out-of-range or oversized entries and backing
+bytes whose checksum no longer matches the manifest. Every read is compared
+with the synthetic backing file. The eight-slot cache is bounded to 512 bytes
+and evicts the oldest entry first.
+
+`resource_cache_contract` checks those rejections, verifies repeated reads
+against the backing oracle, compares read-ahead policies and shrinks the
+cache under pressure. On a strided sequence with a 48-byte cache, read-ahead
+reads 80 backing bytes instead of 64 because prefetched entries are not used.
+On a sequential sequence it turns later requests into hits. Shrinking an
+80-byte cache to 32 bytes reclaims 48 bytes and evicts three entries.
+Reading all five ids again matches the backing bytes and keeps retained
+bytes at 32. The contract reports `before=80 after=32 reclaimed=48` and a
+final eviction count of eight after the re-reads.
+This is a synthetic model, not the private 1.4.3 layout, a runtime resource
+loader or a compressed-resource path.
+
 ## M6 Vulkan draw and readback
 
 The offscreen executable draws original triangles into an RGBA8 image. Each

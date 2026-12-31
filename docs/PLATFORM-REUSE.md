@@ -102,8 +102,10 @@ Check component notices and compatibility before any source reuse.
 | M5 | Bind module images and resource metadata to a build identity. Compare read-ahead policies against a recorded or synthetic sequence while shrinking the cache under pressure. [Data identity interface](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/ps4/data_id.h) · [Hosted storage replay test](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/ps4/test_romfs_cache_linux.c) | Use synthetic fixtures to reject stale manifests, verify every read against the backing files and measure bytes retained after reclaim. |
 | M6, M11 | Correlate per-frame CPU replay, GPU execution and wait time with the presentation trace. [Performance counters](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/gfx/perf_stats.h) | Preserve the current VideoOut run and its readbacks as the baseline. Add missing counters only where they explain gaps in that baseline. |
 
-The best first candidate is an M7 synthetic pipeline miss and warmup check.
-Odyssey's offline RADV cache workflow is a later reference. Its build guide
+The hosted M7 pipeline warmup contract and M5 resource-index replay contract
+now cover recipe identity, bounded warmup and synthetic cache reclaim.
+Odyssey's offline RADV cache workflow and real resource storage remain later
+references. Its build guide
 uses one ps4-kit revision to build the patched Mesa driver and another to
 build the application. Its driver changes touch GPU virtual addresses,
 buffer retirement and Fossilize cache storage. The lab currently pins kit

@@ -63,7 +63,14 @@ else()
     add_test(NAME hosted_pipeline_warmup_contract COMMAND pipeline_warmup_contract)
     set_tests_properties(hosted_pipeline_warmup_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS pipeline warmup contract: warmup_queue=4 cache_slots=16")
-    foreach(target media_session_contract boot_checkpoint_contract pipeline_warmup_contract)
+    add_executable(resource_cache_contract tests/resource_cache_contract.c
+        src/experimental/resource_cache.c)
+    target_include_directories(resource_cache_contract PRIVATE src/experimental)
+    add_test(NAME hosted_resource_cache_contract COMMAND resource_cache_contract)
+    set_tests_properties(hosted_resource_cache_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS resource cache reclaim: before=80 after=32 reclaimed=48 evictions=8")
+    foreach(target media_session_contract boot_checkpoint_contract
+            pipeline_warmup_contract resource_cache_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
