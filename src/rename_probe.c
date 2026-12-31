@@ -11,6 +11,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #ifdef TOTK_LAB_PS4
 #include "ps4_kit.h"
@@ -58,6 +59,11 @@ static int check_size(const char *name, const char *path) {
     int64_t size = plat_file_size(path);
     int error = errno;
     record("observation=%s bytes=%" PRId64 " errno=%d", name, size, error);
+    struct stat info;
+    int rc;
+    do { rc = stat(path, &info); } while (rc < 0 && errno == EINTR);
+    record("metadata=%s stat_bytes=%" PRId64 " errno=%d", name,
+        rc == 0 ? (int64_t)info.st_size : INT64_C(-1), rc == 0 ? 0 : errno);
     return step(name, size == (int64_t)(sizeof(payload) - 1), error);
 }
 
@@ -74,6 +80,11 @@ static int check_moved_payload(const char *path) {
     int fd;
     do { fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK); } while (fd < 0 && errno == EINTR);
     if (fd < 0) return step("moved_payload", 0, errno);
+    struct stat info;
+    int rc;
+    do { rc = fstat(fd, &info); } while (rc < 0 && errno == EINTR);
+    record("metadata=moved_payload fstat_bytes=%" PRId64 " errno=%d",
+        rc == 0 ? (int64_t)info.st_size : INT64_C(-1), rc == 0 ? 0 : errno);
     size_t total = 0;
     int error = 0;
     while (total < sizeof(bytes)) {
@@ -144,7 +155,7 @@ int main(int argc, char **argv) {
 #endif
     char path[PLAT_PATH_MAX];
     if (!join(path, root, "rename-probe.log") || !lab_journal_open(&journal, path)) journal_ok = 0;
-    record("begin probe=rename schema=2");
+    record("begin probe=rename schema=3");
     int usable = probe(root);
     record("summary usable=%d", usable);
     if (!lab_journal_close(&journal)) journal_ok = 0;

@@ -150,27 +150,49 @@ int plat_dir_exists(const char *path) {
     return path_info(path, &info) && S_ISDIR(info.st_mode);
 }
 
-int64_t plat_file_size(const char *path) {
-    struct stat info;
-    if (!path_info(path, &info) || !S_ISREG(info.st_mode) || info.st_size < 0) return -1;
-    return (int64_t)info.st_size;
-}
-
-PlatFile *plat_file_open(const char *path) {
+static int open_readonly_regular(const char *path) {
     char normalized[PLAT_PATH_MAX];
-    if (!normalize(path, normalized)) return NULL;
+    if (!normalize(path, normalized)) return -1;
     int fd;
     // O_NONBLOCK prevents a FIFO/device path hanging before regular-file type
     // validation. It has no effect on regular-file positional reads.
     do { fd = open(normalized, O_RDONLY | O_CLOEXEC | O_NONBLOCK); } while (fd < 0 && errno == EINTR);
-    if (fd < 0) return NULL;
+    if (fd < 0) return -1;
     struct stat info;
     int result;
     do { result = fstat(fd, &info); } while (result < 0 && errno == EINTR);
     if (result != 0 || !S_ISREG(info.st_mode)) {
+        int error = result != 0 ? errno : EINVAL;
         close(fd);
-        return NULL;
+        errno = error;
+        return -1;
     }
+    return fd;
+}
+
+int64_t plat_file_size(const char *path) {
+#if defined(__ORBIS__) || defined(LAB_FILE_SIZE_SEEK)
+    // The PS4 probe observed correct content with an incorrect pathname st_size.
+    // This private descriptor lets SEEK_END measure the logical byte length.
+    _Static_assert(sizeof(off_t) == sizeof(int64_t), "64-bit file offsets required");
+    int fd = open_readonly_regular(path);
+    if (fd < 0) return -1;
+    off_t size;
+    do { size = lseek(fd, 0, SEEK_END); } while (size < 0 && errno == EINTR);
+    int error = errno;
+    int closed = close(fd);
+    if (size < 0) errno = error;
+    return closed || size < 0 ? -1 : (int64_t)size;
+#else
+    struct stat info;
+    if (!path_info(path, &info) || !S_ISREG(info.st_mode) || info.st_size < 0) return -1;
+    return (int64_t)info.st_size;
+#endif
+}
+
+PlatFile *plat_file_open(const char *path) {
+    int fd = open_readonly_regular(path);
+    if (fd < 0) return NULL;
     PlatFile *file = malloc(sizeof(*file));
     if (!file) { close(fd); return NULL; }
     file->fd = fd;

@@ -23,6 +23,6 @@ int __wrap_stat(const char *path, struct stat *info) {
     size_t length = strlen(path);
     if (!result && fault && !strcmp(fault, "size") && length >= sizeof(suffix) - 1
         && !strcmp(path + length - (sizeof(suffix) - 1), suffix))
-        info->st_size = 0;
+        info->st_size = 8;
     return result;
 }

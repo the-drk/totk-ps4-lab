@@ -115,7 +115,7 @@ measured clock as `machine cpu_mhz=`: about 1600, or about 2130 with Boost Mode.
    and a clean exit. Record memory observations where available. If progress
    stops, capture the last line and stop using the normal test-runner controls.
 4. **Rename and sync.** Run `totk_lab_rename_probe`. Copy
-   `/data/totk-ps4-lab/rename-probe.log`. In package 00.02 (schema 2), require
+   `/data/totk-ps4-lab/rename-probe.log`. In package 00.03 (schema 3), require
    successful `source_size_before`, `rename_dir`, `moved_size`,
    `source_missing`, `moved_payload`, `refuse_existing`, `sync_parent_dir`, `sync_child_dir` and
    `rename_dir_durable` steps and `summary usable=1`. Record the hard-link
@@ -155,7 +155,18 @@ need a playable build.
 The console's 00.01 run reported `usable=0` at the combined `moved_contents`
 check. Rename, occupied-destination refusal, directory sync and the return
 rename each reported success. Hard linking reported errno 78 and remains
-optional for this verdict. Rebuild only the rename EBOOT and PKG with a fresh
-output directory, then capture the schema 2 run. It reports the file size
-before and after the move, the source lookup result and a direct comparison
-of the moved payload.
+optional for this verdict.
+
+The 00.02 rerun reported a pathname size of 8 bytes both before and after
+the move. The five-byte payload matched, the source was gone, and rename
+and sync calls reported success. The size discrepancy was already present
+before rename. Package 00.03 measures the logical length using
+`lseek(SEEK_END)` on an independently opened regular-file descriptor on
+PS4. Its log also prints the `stat` and `fstat` sizes. The observation
+lines can differ from the logical length. The step results and `usable`
+verdict gate the test.
+
+Rebuild only the rename EBOOT and PKG into a fresh output directory and
+retain the schema 3 run. The hosted fault test injects an 8-byte pathname
+size for the five-byte payload and verifies the seek-based query still
+reports 5. Console retest and broader metadata validation remain open.

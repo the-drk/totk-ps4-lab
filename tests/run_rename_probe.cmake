@@ -9,7 +9,10 @@ if(NOT status EQUAL "${STATUS}" OR NOT output MATCHES "summary usable=${USABLE}"
 endif()
 set(size_ok 1)
 if(FAULT STREQUAL "size")
-    set(size_ok 0)
+    if(NOT output MATCHES "metadata=moved_size stat_bytes=8 errno=0")
+        message(FATAL_ERROR "the pathname-size fault did not reach the probe")
+    endif()
+    set(size_ok "${USABLE}")
 endif()
 if(NOT output MATCHES "step=moved_size ok=${size_ok} "
    OR NOT output MATCHES "step=source_missing ok=1 "

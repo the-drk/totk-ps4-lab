@@ -236,12 +236,16 @@ if(TOTK_PC_SOURCE)
         target_link_options(totk_lab_rename_probe PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
-        list(APPEND rename_probe_targets rename_probe_fault_contract)
-        add_executable(rename_probe_fault_contract ${rename_probe_sources} tests/rename_probe_fault.c)
-        target_link_options(rename_probe_fault_contract PRIVATE -Wl,--wrap=fsync -Wl,--wrap=stat)
+        foreach(target rename_probe_fault_contract rename_probe_seek_contract)
+            list(APPEND rename_probe_targets ${target})
+            add_executable(${target} ${rename_probe_sources} tests/rename_probe_fault.c)
+            target_link_options(${target} PRIVATE -Wl,--wrap=fsync -Wl,--wrap=stat)
+        endforeach()
+        target_compile_definitions(rename_probe_seek_contract PRIVATE LAB_FILE_SIZE_SEEK)
         foreach(case "totk_lab_rename_probe;rename_probe;0;1;none"
                      "rename_probe_fault_contract;rename_probe_no_dirsync;1;0;dirsync"
-                     "rename_probe_fault_contract;rename_probe_bad_moved_size;1;0;size")
+                     "rename_probe_fault_contract;rename_probe_bad_moved_size;1;0;size"
+                     "rename_probe_seek_contract;rename_probe_seek_moved_size;0;1;size")
             list(GET case 0 target)
             list(GET case 1 name)
             list(GET case 2 status)
