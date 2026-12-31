@@ -107,6 +107,24 @@ The 38 rewrites model the frequency reported by the
 [legacy PS4 port](https://github.com/iHaiDeeZ/TOTK-PS4/blob/v00.72/README.md).
 The hosted probe covers the snapshot lifetime and ordered consumption.
 
+### Block-linear textures through Vulkan readback
+
+Set `TOTK_PC_SOURCE` to the clean pinned reference and
+`LAB_VMA_HEADER_DIR` to the directory containing the pinned VMA 3.4.0
+header when configuring the hosted graphics build. This links the
+unmodified `nvn_tex.c` and `tex_deswizzle.c` into both draw probes.
+VMA is a header dependency for these units. The hosted check records its
+hash and the texture source hashes.
+
+The fixture uses a two-layer RGBA8 array with independent block-linear
+addressing. A boxed write crosses both a GOB column and a block row in
+the second layer. The CPU verifies the packed bytes and checks that
+the first layer stays intact. Pinned NVN deswizzling then fills the
+Vulkan staging buffer. The compute sampler checks the entire uploaded
+image after transfer and shader barriers. This covers an ordered
+conversion and upload with a known descriptor. Live NVN submission
+and cache invalidation remain separate integration steps.
+
 ## M7 descriptor slots and replay retirement
 
 The same executable now keeps two replay slots with independent textures,
@@ -121,7 +139,12 @@ slots and descriptor lifetimes; real NVN commands, threaded recording and
 PS4 frame timing remain open.
 
 ```bash
-cmake -S . -B build/vulkan -G Ninja -DTOTK_LAB_HOST_VULKAN=ON
+python3 tools/lab.py fetch pc-recomp
+mkdir -p build/vma
+curl -fsSL https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/v3.4.0/include/vk_mem_alloc.h \
+    -o build/vma/vk_mem_alloc.h
+cmake -S . -B build/vulkan -G Ninja -DTOTK_LAB_HOST_VULKAN=ON \
+    -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DLAB_VMA_HEADER_DIR="$PWD/build/vma"
 cmake --build build/vulkan --target vulkan_draw_probe vulkan_draw_kit_contract vulkan_present_probe
 ctest --test-dir build/vulkan -R '^hosted_vulkan_(draw_(probe|kit_contract)|present_probe)$' -V
 ```

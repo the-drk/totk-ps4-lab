@@ -226,6 +226,8 @@ static int recovery_command(const char *command, const char *argument) {
     const char *updated[] = {"new-a", "new-b"};
     const char *later[] = {"3rd-a", "3rd-b"};
     if (!strcmp(command, "verify-held")) fail_superseded_cleanup = 1;
+    // Startup recovery runs at mount, so the persistent fault is armed first.
+    if (!strcmp(command, "verify-stuck")) fail_commit = AFTER_BACKUP;
     uint64_t uid[2];
     account_uid(uid);
     REQUIRE(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0);
@@ -262,6 +264,27 @@ static int recovery_command(const char *command, const char *argument) {
         }
         fprintf(stderr, "save interruption point %d was not reached\n", interrupt_commit);
         return 1;
+    } else if (!strcmp(command, "backup-stuck") || !strcmp(command, "stacked")) {
+        // Two commits. backup-stuck: the backup rename fails both times.
+        // stacked: the first commit stays in ready; the second publishes its
+        // renames with errors while the older generation cannot be removed.
+        int stuck = !strcmp(command, "backup-stuck");
+        for (int round = 0; round < 2; ++round) {
+            if (stuck) {
+                fail_commit = AFTER_BACKUP;
+            } else {
+                fail_commit = round ? 0 : AFTER_OLD;
+                publish_then_fail = round;
+                fail_superseded_cleanup = round;
+            }
+            for (size_t i = 0; i < 2; ++i) {
+                REQUIRE(RES(S_DELETE_FILE, U(paths[i])) == 0);
+                REQUIRE(RES(S_WRITE_AT_ONCE, U(paths[i]), U(round ? later[i] : updated[i]), 5) == 0);
+            }
+            REQUIRE(commit_sync("save"));
+        }
+        REQUIRE(failed_renames > 0);
+        if (!stuck) REQUIRE(cleanup_failures > 0);
     } else if (!strcmp(command, "unsynced") || !strcmp(command, "supersede")) {
         int unsynced = !strcmp(command, "unsynced");
         publish_then_fail = unsynced;
@@ -281,7 +304,8 @@ static int recovery_command(const char *command, const char *argument) {
         }
         if (!unsynced) REQUIRE(failed_renames > 0 && cleanup_failures > 0);
     } else {
-        REQUIRE(!strcmp(command, "verify") || !strcmp(command, "verify-held"));
+        REQUIRE(!strcmp(command, "verify") || !strcmp(command, "verify-held") ||
+                !strcmp(command, "verify-stuck"));
         REQUIRE(!strcmp(argument, "old") || !strcmp(argument, "new") || !strcmp(argument, "later"));
         const char **expected = !strcmp(argument, "old") ? initial :
             !strcmp(argument, "new") ? updated : later;

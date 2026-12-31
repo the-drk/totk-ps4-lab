@@ -15,13 +15,13 @@
 #define BOUND UINT64_C(5000000000)
 extern LabArena16 *kernel_arena;
 extern LabNativeVm16 *kernel_stack;
-extern int lab_dispatch_mode;
+extern int lab_dispatch_mode, lab_inherit_mode;
 void lab_kernel16_ipc(Cpu *cpu);
 void lab_kernel16_storage_init(const char *base, int restore);
 void lab_kernel16_storage_run(Cpu *cpu);
 void lab_kernel16_storage_cleanup(void);
 enum { ENTRY = 0x100000, FIBER = ENTRY + 4, STACK = 65536, WORKERS = 6 };
-enum { EVENT, LOCK, EXIT_FIBER };
+enum { EVENT, LOCK, EXIT_FIBER, OWNER, WAITER, MIDDLE };
 typedef struct {
     uint32_t handle, core, kind, priority, tid;
     uintptr_t stack, tls, tlr;
@@ -37,12 +37,21 @@ typedef struct {
 static Shared *shared;
 static uint64_t blocking;
 static uint32_t main_handle;
+static atomic_uint inherit_locked, inherit_go, middle_ran, middle_seen;
 static void worker_entry(Cpu *c);
 static void fiber_entry(Cpu *c);
 int rt_linked_modules(RtModule *out, int max) {
     static const uint64_t addresses[] = {ENTRY, FIBER};
     static const GuestFn functions[] = {worker_entry, fiber_entry};
     CHECK(max > 0);
+    // The inheritance control adds a host function to the module, so the pinned
+    // lifted-code range check is certain to fail. It is never dispatched.
+    static const uint64_t wide_addresses[] = {ENTRY, FIBER, ENTRY + 8};
+    static const GuestFn wide_functions[] = {worker_entry, fiber_entry, (GuestFn)(uintptr_t)rt_svc};
+    if (lab_inherit_mode) {
+        out[0] = (RtModule){"scheduler", ENTRY, 4096, wide_addresses, wide_functions, 3};
+        return 1;
+    }
     out[0] = (RtModule){"scheduler", ENTRY, 4096, addresses, functions, 2};
     return 1;
 }
@@ -127,6 +136,29 @@ static void worker_entry(Cpu *c) {
         CHECK(wait_one(c, &shared->readable, BOUND) == expected);
         for (size_t i = 0; i < bytes; ++i) CHECK(scratch[i] == (w->handle & 255));
         mem_kernel_free(scratch, bytes);
+    } else if (w->kind == OWNER) {
+        uintptr_t addr = (uintptr_t)&shared->lock;
+        __atomic_store_n(&shared->lock, w->handle | KERN_WAITERS_BIT, __ATOMIC_RELEASE);
+        atomic_store(&inherit_locked, 1);
+        uint64_t start = plat_now_ns();
+        while (!atomic_load(&inherit_go)) {
+            CHECK(plat_now_ns() - start < BOUND);
+            plat_yield();
+        }
+        // Each SVC is a preemption point. Without inheritance the middle
+        // thread takes this core while the lock is still held.
+        start = plat_now_ns();
+        while (!atomic_load(&middle_ran) && plat_now_ns() - start < 500000000)
+            svc(c, 0x10, 0, 0, 0, 0);
+        atomic_store(&middle_seen, atomic_load(&middle_ran));
+        CHECK(!svc(c, 0x1b, addr, 0, 0, 0));
+    } else if (w->kind == WAITER) {
+        uintptr_t addr = (uintptr_t)&shared->lock;
+        uint32_t owner = shared->workers[0].handle;
+        CHECK(!svc(c, 0x1a, owner, addr, w->handle, 0));
+        CHECK(!svc(c, 0x1b, addr, 0, 0, 0));
+    } else if (w->kind == MIDDLE) {
+        atomic_store(&middle_ran, 1);
     } else if (w->kind == LOCK) {
         uintptr_t addr = (uintptr_t)&shared->lock;
         CHECK(!svc(c, 0x1a, shared->owner, addr, w->handle, 0));
@@ -146,10 +178,10 @@ static void worker_entry(Cpu *c) {
     abort();
 }
 
-static void start_worker(Cpu *c, unsigned index, unsigned kind) {
+static void start_thread(Cpu *c, unsigned index, unsigned kind, unsigned core, unsigned priority) {
     Worker *w = &shared->workers[index];
-    *w = (Worker){.kind = kind, .core = (index + 1) % 3,
-                  .priority = kind == LOCK ? 32 - index : 40,
+    *w = (Worker){.kind = kind, .core = core,
+                  .priority = priority,
                   .stack = (uintptr_t)mem_kernel_alloc(STACK, STACK)};
     c->x[4] = 40; c->x[5] = UINT64_MAX;
     CHECK(!svc(c, 0x08, 0, ENTRY, (uintptr_t)w, w->stack + STACK));
@@ -162,6 +194,9 @@ static void start_worker(Cpu *c, unsigned index, unsigned kind) {
     CHECK(!svc(c, 0x0e, 0, 0, w->handle, 0));
     CHECK(c->x[1] == w->core && c->x[2] == (1u << w->core));
     CHECK(!svc(c, 0x09, w->handle, 0, 0, 0));
+}
+static void start_worker(Cpu *c, unsigned index, unsigned kind) {
+    start_thread(c, index, kind, (index + 1) % 3, kind == LOCK ? 32 - index : 40);
 }
 static void retire(Cpu *c, unsigned index) {
     Worker *w = &shared->workers[index];
@@ -248,6 +283,30 @@ static void guest(Cpu *c) {
     CHECK(*(uint64_t *)c->tpidr == c->tpidrro);
 }
 
+// One low-priority lock owner and a middle thread share core 1; the high-priority
+// waiter blocks on the lock from core 2.
+static void inherit_guest(Cpu *c) {
+    Cpu *main_cpu;
+    main_handle = kern_main_thread(&main_cpu);
+    CHECK(main_cpu == c);
+    check_context(c);
+    CHECK(!svc(c, 0x0f, main_handle, 0, 1, 0));
+    shared = mem_kernel_alloc(sizeof(*shared), 512);
+    start_thread(c, 0, OWNER, 1, 40);
+    uint64_t start = plat_now_ns();
+    while (!atomic_load(&inherit_locked)) {
+        CHECK(plat_now_ns() - start < BOUND);
+        svc(c, 0x0b, 1000000, 0, 0, 0);
+    }
+    start_thread(c, 1, WAITER, 2, 30);
+    until_state(c, &shared->workers[1], KERN_WAIT_LOCK);
+    start_thread(c, 2, MIDDLE, 1, 35);
+    atomic_store(&inherit_go, 1);
+    for (unsigned i = 0; i < 3; ++i) retire(c, i);
+    CHECK(!shared->lock && atomic_load(&middle_ran));
+    mem_kernel_free(shared, sizeof(*shared));
+}
+
 static void arena_controls(RtRange r) {
     CHECK(!lab_arena16_create(0, r.size));
     CHECK(!lab_arena16_create((UINT64_C(1) << 39) - LAB_VM16_PAGE, r.size));
@@ -287,8 +346,9 @@ static void identity_controls(void) {
 
 int main(int argc, char **argv) {
     identity_controls();
-    CHECK(argc == 2 || (argc == 4 && (!strcmp(argv[2], "seed") || !strcmp(argv[2], "restore"))));
-    lab_dispatch_mode = atoi(argv[1]);
+    lab_inherit_mode = argc == 3 && !strcmp(argv[1], "inherit");
+    CHECK(lab_inherit_mode || argc == 2 || (argc == 4 && (!strcmp(argv[2], "seed") || !strcmp(argv[2], "restore"))));
+    lab_dispatch_mode = lab_inherit_mode ? 0 : atoi(argv[1]);
     CHECK(!plat_fiber_new((256u << 20) + 1, free, NULL));
     RtRange r = mem_layout()->kernel, stack = mem_layout()->stack;
     arena_controls(r);
@@ -301,11 +361,11 @@ int main(int argc, char **argv) {
     CHECK(!kern_cpu() && !kern_threads_created());
     // One outer lease covers all child calls, including nonlocal exits.
     lab_reroute16_enter();
-    kern_run_on_guest_main(guest);
+    kern_run_on_guest_main(lab_inherit_mode ? inherit_guest : guest);
     lab_reroute16_leave();
     int held, peak;
     kern_core_stats(&held, &peak);
-    CHECK(!held && peak == 3 && !kern_cpu());
+    CHECK(!held && (lab_inherit_mode || peak == 3) && !kern_cpu());
     CHECK(kern_thread_state(main_handle) == KERN_THREAD_EXITED);
     kern_handle_close(main_handle); // terminal teardown, no subsequent guest launch
     LabArenaStats16 stats = lab_arena16_stats(kernel_arena);
@@ -313,6 +373,13 @@ int main(int argc, char **argv) {
     CHECK(lab_arena16_destroy(kernel_arena) && lab_vm16_free(kernel_stack));
     CHECK(rt_dispatch_reroute(ENTRY, fiber_entry));
     lab_kernel16_storage_cleanup();
+    if (lab_inherit_mode) {
+        // argv[2] is the expected result: 1 for the pinned baseline, 0 with the backport.
+        unsigned seen = atomic_load(&middle_seen);
+        CHECK(seen == (unsigned)atoi(argv[2]));
+        printf("PASS kernel16 inherit middle_ran_while_locked=%u\n", seen);
+        return 0;
+    }
     printf("PASS kernel16 mode=%d threads=39 cores=%d peak_bytes=%zu\n", lab_dispatch_mode, peak, stats.peak);
     return 0;
 }

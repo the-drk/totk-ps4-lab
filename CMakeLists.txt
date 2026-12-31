@@ -7,6 +7,7 @@ option(TOTK_LAB_PS4 "Build the asset-free PS4 platform probe" OFF)
 option(TOTK_LAB_HOST_ZSTD "Build the hosted Zstandard resource contract" OFF)
 option(TOTK_LAB_HOST_VULKAN "Build the offscreen Vulkan draw probe" OFF)
 option(TOTK_LAB_PS4_VULKAN "Build the offscreen draw probe with ps4-kit RADV" OFF)
+set(LAB_VMA_HEADER_DIR "" CACHE PATH "VMA 3.4.0 header directory for the hosted pinned NVN texture probe")
 if(TOTK_LAB_PS4)
     set(PS4_KIT "$ENV{PS4_KIT}" CACHE PATH "External ps4-kit checkout")
     if(NOT EXISTS "${PS4_KIT}/ps4-kit.cmake")
@@ -75,11 +76,32 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Vulkan 1.1 REQUIRED)
+        if(LAB_VMA_HEADER_DIR)
+            if(NOT EXISTS "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" OR
+               NOT EXISTS "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")
+                message(FATAL_ERROR "The NVN texture probe requires TOTK_PC_SOURCE")
+            endif()
+            set(vma_header "${LAB_VMA_HEADER_DIR}/vk_mem_alloc.h")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${vma_header}")
+            file(SHA256 "${vma_header}" vma_sha256)
+            if(NOT vma_sha256 STREQUAL "8487b7995ad3b263eb73bc5b9a77d71aa69b6bef5d58a715c02d2663afd81f1a")
+                message(FATAL_ERROR "The NVN texture probe requires the pinned VMA 3.4.0 header")
+            endif()
+            # Clang 18 diagnoses boolean bitwise expressions in the pinned SIMD header.
+            set_property(SOURCE "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c" APPEND PROPERTY
+                COMPILE_OPTIONS "$<$<COMPILE_LANG_AND_ID:C,Clang,AppleClang>:-Wno-bitwise-instead-of-logical>")
+        endif()
         add_executable(vulkan_draw_kit_contract tests/vulkan_draw_probe.c tests/vulkan_kit_host_loader.c)
         target_compile_definitions(vulkan_draw_kit_contract PRIVATE LAB_KIT_VULKAN)
         list(APPEND draw_probe_targets vulkan_draw_kit_contract)
         foreach(target IN LISTS draw_probe_targets)
             target_link_libraries(${target} PRIVATE Vulkan::Vulkan)
+            if(LAB_VMA_HEADER_DIR)
+                target_sources(${target} PRIVATE tests/vulkan_nvn_texture.c
+                    "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime" "${LAB_VMA_HEADER_DIR}")
+                target_compile_definitions(${target} PRIVATE LAB_PINNED_NVN_TEXTURE)
+            endif()
             add_test(NAME hosted_${target} COMMAND ${target})
             set_tests_properties(hosted_${target} PROPERTIES TIMEOUT 45)
         endforeach()
@@ -763,17 +785,41 @@ if(TOTK_PC_SOURCE)
                 "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_kernel16_restart.py"
                 --executable $<TARGET_FILE:runtime_kernel16_contract>)
             set_tests_properties(upstream_runtime_kernel16_restart PROPERTIES TIMEOUT 45)
-            foreach(target runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
+            # Isolated upstream backport: the same contract against a patched kernel.c.
+            set(kernel_source "${TOTK_PC_SOURCE}/runtime/kernel.c")
+            find_program(LAB_SAVE_PATCH patch REQUIRED)
+            set(kernel_patch "${CMAKE_CURRENT_SOURCE_DIR}/patches/kernel-inherit-range-check.patch")
+            set(kernel_candidate "${CMAKE_CURRENT_BINARY_DIR}/kernel_inherit_candidate.c")
+            add_custom_command(OUTPUT "${kernel_candidate}"
+                COMMAND "${CMAKE_COMMAND}" -E copy "${kernel_source}" "${kernel_candidate}"
+                COMMAND "${LAB_SAVE_PATCH}" --fuzz=0 --no-backup-if-mismatch "${kernel_candidate}" "${kernel_patch}"
+                DEPENDS "${kernel_source}" "${kernel_patch}" VERBATIM)
+            set_source_files_properties("${kernel_candidate}" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
+            get_target_property(kernel16_sources runtime_kernel16_contract SOURCES)
+            list(REMOVE_ITEM kernel16_sources "${kernel_source}")
+            add_executable(runtime_kernel16_inherit_candidate ${kernel16_sources} "${kernel_candidate}")
+            target_link_options(runtime_kernel16_inherit_candidate PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
+            target_link_libraries(runtime_kernel16_inherit_candidate PRIVATE ${CMAKE_DL_LIBS})
+            target_compile_definitions(runtime_kernel16_inherit_candidate PRIVATE LAB_PINNED_KERNEL=1)
+            add_test(NAME upstream_runtime_kernel16_inherit_baseline COMMAND runtime_kernel16_contract inherit 1)
+            add_test(NAME upstream_runtime_kernel16_inherit_backport COMMAND runtime_kernel16_inherit_candidate inherit 0)
+            set_tests_properties(upstream_runtime_kernel16_inherit_baseline
+                upstream_runtime_kernel16_inherit_backport PROPERTIES TIMEOUT 45)
+            foreach(target runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract
+                    runtime_kernel16_inherit_candidate)
                 target_sources(${target} PRIVATE src/experimental/native_reroute16.c)
                 target_link_libraries(${target} PRIVATE pinned_dispatch16)
             endforeach()
-            foreach(target runtime_fs_host_contract runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
+            foreach(target runtime_fs_host_contract runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract
+                           runtime_kernel16_inherit_candidate)
                 target_sources(${target} PRIVATE tests/runtime_dispatch_support.c
                     src/experimental/native_vm16.c src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c)
                 target_link_libraries(${target} PRIVATE Threads::Threads)
             endforeach()
             foreach(target pinned_dispatch16 pinned_fs_slice runtime_fs_host_contract
-                           runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
+                           runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract
+                           runtime_kernel16_inherit_candidate)
                 target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
                 target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
                 target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
@@ -907,6 +953,45 @@ if(TOTK_PC_SOURCE)
                 --executable $<TARGET_FILE:runtime_fs_host_unsynced_candidate>
                 --unsynced-baseline $<TARGET_FILE:runtime_fs_host_contract>)
             set_tests_properties(upstream_runtime_fs_host_unsynced_publish PROPERTIES TIMEOUT 60)
+
+            # The three fs_host.c candidates together, with the default rename and
+            # with the opt-in PS4 rename candidate.
+            set(combined_patch "${CMAKE_CURRENT_SOURCE_DIR}/patches/fs-host-save-combined.patch")
+            set(combined_candidate "${CMAKE_CURRENT_BINARY_DIR}/fs_host_combined_candidate.c")
+            add_custom_command(OUTPUT "${combined_candidate}"
+                COMMAND "${LAB_SAVE_PATCH}" --batch --forward --fuzz=0
+                    -i "${combined_patch}" -o "${combined_candidate}" "${fs_source}"
+                DEPENDS "${fs_source}" "${combined_patch}" VERBATIM)
+            set_source_files_properties("${combined_candidate}" PROPERTIES
+                COMPILE_OPTIONS "-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
+            add_custom_target(fs_host_combined_source DEPENDS "${combined_candidate}")
+            foreach(variant combined combined_serialized)
+                set(target runtime_fs_host_${variant}_candidate)
+                add_executable(${target} tests/runtime_fs_host_contract.c
+                    tests/runtime_fs16_contract.c "${TOTK_PC_SOURCE}/runtime/dispatch.c"
+                    tests/runtime_dispatch_support.c src/experimental/native_vm16.c
+                    src/experimental/vm_epoch.c src/platform/memory_alloc_posix.c
+                    ${fs_slice_sources} "${combined_candidate}")
+                add_dependencies(${target} fs_host_combined_source)
+                target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime")
+                target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
+                target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
+                    -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
+                target_link_options(${target} PRIVATE -Wl,--wrap=plat_fs_rename -Wl,--wrap=plat_fs_unlink
+                    -Wl,--wrap=plat_mutex_lock -Wl,--wrap=plat_file_close)
+                target_link_libraries(${target} PRIVATE Threads::Threads)
+                add_test(NAME upstream_runtime_fs_host_${variant}_recovery COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_save_recovery.py"
+                    --executable $<TARGET_FILE:${target}>
+                    --combined-baseline $<TARGET_FILE:runtime_fs_host_contract>)
+                add_test(NAME upstream_runtime_fs_host_${variant}_close_race COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_close_race.py"
+                    --baseline $<TARGET_FILE:runtime_fs_host_contract>
+                    --candidate $<TARGET_FILE:${target}>)
+                set_tests_properties(upstream_runtime_fs_host_${variant}_recovery
+                    upstream_runtime_fs_host_${variant}_close_race PROPERTIES TIMEOUT 90)
+            endforeach()
+            target_compile_definitions(runtime_fs_host_combined_serialized_candidate PRIVATE LAB_FS_RENAME_SERIALIZED)
         endif()
         foreach(target fs_query_contract fs_query_failure_contract fs_directory_contract)
             add_executable(${target} tests/${target}.c src/platform/fs_query_posix.c)

@@ -1,0 +1,153 @@
+The three fs_host.c candidates in one, against valentderah/totk-pc-recomp @ a08476d1d70f9b88148bf60b630d14201d849fcb:
+fs-host-superseded-save.patch (upstream b0bafd03, (c) 2026 Valiantsin Dzerakh),
+fs-host-handle-close.patch (upstream e5b315a5, (c) 2026 Valiantsin Dzerakh, from MacNativeGames dc53be38) and
+fs-host-ready-published.patch (laboratory). All MIT. Keep the notices in fs_host.c.
+
+Plus one laboratory change found only here: a replaced save that cannot be
+moved to save-backup is kept in save-tx/old instead of deleted.
+
+--- fs_host.c
++++ fs_host.c
+@@ -214,6 +214,7 @@
+ static char tx_root[1100], backup_root[1100], new_root[1100], old_root[1100];
+ static char ready_root[1100];   // the newest finished commit not swapped in, empty when none
+ static unsigned ready_seq;      // the highest ready-<n> this run made or found
++static Listing superseded;      // older ready directories to remove before swapping in ready_root
+ static PlatMutex tx_lock = PLAT_MUTEX_INIT;   // taken before lock, never inside it
+ static int save_mounts;                  // M_SAVE mounts: the working copy exists while this is above 0
+ 
+@@ -238,6 +239,21 @@
+     return -1;
+ }
+ 
++// Distinguish a rename that failed before moving from one that moved before
++// failing durability sync so ready_seq and ready_root stay truthful.
++static int move_dir_checked(const char *from, const char *to, int tries, int *landed) {
++    if (landed) *landed = 0;
++    if (!move_dir(from, to, tries)) {
++        if (landed) *landed = 1;
++        return 0;
++    }
++    if (!exists(from) && exists(to)) {
++        if (landed) *landed = 1;
++        rt_log("fs: rename %s -> %s moved before reporting failure (durability sync failed)", from, to);
++    }
++    return -1;
++}
++
+ // Copy one file; the source may be open for writing (a save file the game has not closed). 0 on success.
+ static int copy_file(const char *src, const char *dst, int durable, uint64_t *bytes) {
+     PlatFile *in = plat_fs_open(src, 0, NULL);
+@@ -405,9 +421,9 @@
+         while (strcmp(name, newest) <= 0 && k < 100000);
+     }
+     char *dst = join(backup_root, name);
+-    if (move_dir(old_root, dst, MOVE_TRIES)) {
+-        rt_log("fs: cannot move the replaced save to save-backup; deleted");
+-        remove_tree(old_root);
++    int backup_landed = 0;
++    if (move_dir_checked(old_root, dst, MOVE_TRIES, &backup_landed) && !backup_landed) {
++        rt_log("fs: cannot move the replaced save to save-backup; kept in %s for the next Commit or start", old_root);
+     }
+     free(dst);
+     n = backup_names(names);
+@@ -427,8 +443,25 @@
+ #define SWAP_TRIES 4
+ static int swap_in(void) {
+     if (!*ready_root) return 0;
++    // A partially removed older ready directory must never win the next startup scan.
++    while (superseded.n) {
++        char *path = superseded.e[superseded.n - 1].name;
++        if (remove_tree(path)) {
++            rt_log("fs: cannot remove superseded save %s; the newest save waits in %s", path, ready_root);
++            return -1;
++        }
++        free(path);
++        superseded.n--;
++    }
++    free(superseded.e);
++    superseded = (Listing){0};
+     rotate_backup();   // an old left by a failed (5): (3) needs its name
+-    if (exists(save_root) && move_dir(save_root, old_root, SWAP_TRIES)) {
++    if (exists(old_root) && exists(save_root)) {   // never rename over a previous save that has no backup yet
++        rt_log("fs: save commit: the previous save is not backed up yet; the commit waits in %s", ready_root);
++        return -1;
++    }
++    int old_landed = 0;
++    if (exists(save_root) && move_dir_checked(save_root, old_root, SWAP_TRIES, &old_landed) && !old_landed) {
+         char why[512];
+         plat_fs_busy_reason(save_root, why, sizeof why);
+         rt_log("fs: save commit: the committed save cannot be replaced (%s); the commit waits in %s and the next "
+@@ -436,7 +469,8 @@
+         return -1;
+     }
+     if (crashed()) return -1;
+-    if (move_dir(ready_root, save_root, MOVE_TRIES)) {
++    int new_landed = 0;
++    if (move_dir_checked(ready_root, save_root, MOVE_TRIES, &new_landed) && !new_landed) {
+         rt_log("fs: save commit: cannot move the finished commit to the committed save; it waits in %s", ready_root);
+         move_dir(old_root, save_root, MOVE_TRIES);   // else save/<uid> stays absent and the next start rolls forward
+         return -1;
+@@ -462,11 +496,12 @@
+     *ready_root = 0, ready_seq = 0;
+     for (int i = 0; i < l.n; i++)
+         if (l.e[i].kind == PLAT_FS_DIR && ready_number(l.e[i].name) > ready_seq) ready_seq = ready_number(l.e[i].name);
++    // Retry cleanup before installing the newest ready generation.
+     for (int i = 0; i < l.n; i++) {
+         unsigned n = l.e[i].kind == PLAT_FS_DIR ? ready_number(l.e[i].name) : 0;
+         char *p = n ? join(tx_root, l.e[i].name) : NULL;
+         if (n == ready_seq && p) snprintf(ready_root, sizeof ready_root, "%s", p);
+-        else if (p) remove_tree(p);
++        else if (p) listing_add(p, PLAT_FS_DIR, 0, &superseded);
+         free(p);
+     }
+     listing_free(l.e, l.n);
+@@ -475,6 +510,8 @@
+ // Startup: finish or roll back an interrupted Commit and drop uncommitted changes (the rule above).
+ static void save_recover(void) {
+     const char *did = "nothing to recover";
++    listing_free(superseded.e, superseded.n);
++    superseded = (Listing){0};
+     ready_scan();
+     int has_save = exists(save_root);
+     if (exists(new_root) && !has_save && !*ready_root) {
+@@ -544,13 +581,14 @@
+     }
+     char ready[1100];
+     snprintf(ready, sizeof ready, "%s/ready-%010u", tx_root, ready_seq + 1);
+-    if (move_dir(new_root, ready, MOVE_TRIES)) {
++    int ready_landed = 0;
++    if (move_dir_checked(new_root, ready, MOVE_TRIES, &ready_landed) && !ready_landed) {
+         rt_log("fs: save commit: cannot finish the staging copy; the newest save is unchanged");
+         remove_tree(new_root);
+         return FS_R_INVALID_ARGUMENT;
+     }
+     ready_seq++;
+-    if (*ready_root) remove_tree(ready_root);   // superseded: the working copy it was made from held all of it
++    if (*ready_root) listing_add(ready_root, PLAT_FS_DIR, 0, &superseded);
+     snprintf(ready_root, sizeof ready_root, "%s", ready);
+     commits++;
+     memcpy(last_slot, changed_slot, sizeof last_slot);
+@@ -1081,11 +1119,18 @@
+         romfs_close(h);
+         return;
+     }
+-    if (!file_of(h, NULL, NULL)) rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
++    if (h < FILE_BASE || h >= FILE_BASE + NFILES)
++        rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
++    // Validate and free under one lock so concurrent closes of the same handle cannot both pass.
+     plat_mutex_lock(&lock);
+-    PlatFile *f = files[h - FILE_BASE].h;
+-    int save = files[h - FILE_BASE].save;
+-    files[h - FILE_BASE] = (File){0};
++    File *slot = &files[h - FILE_BASE];
++    PlatFile *f = slot->h;
++    if (!f) {
++        plat_mutex_unlock(&lock);
++        rt_fatal("fs: close of invalid file handle %#llx", (unsigned long long)h);
++    }
++    int save = slot->save;
++    *slot = (File){0};
+     plat_mutex_unlock(&lock);
+     plat_file_close(f);
+     if (save) {

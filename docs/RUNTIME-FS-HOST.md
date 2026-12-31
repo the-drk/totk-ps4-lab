@@ -240,3 +240,31 @@ explicitly asserts `!plat_file_set_readonly(lab_fs_temp, 1)`.
 - Uses a synthetic RomFS fixture and test-only `rt_config` / memory callbacks
   rather than `romfs.c`, `memory.c`, or `loader.c`.
 - Does not establish complete runtime linkage, game asset parsing, or game boot.
+
+## Combined save candidate
+
+`patches/fs-host-save-combined.patch` applies the superseded-save,
+single-lock close and published-rename candidates together. The first two
+apply cleanly in sequence. The third conflicts in `swap_in` with the first,
+so that one line was merged by hand. The combined source is built twice,
+with the default rename and with `LAB_FS_RENAME_SERIALIZED`.
+
+Both builds run the interruption and rename-failure matrix, the superseded
+and published-rename cases against the pinned negative controls, and the
+double-close race.
+
+The candidate also changes one upstream behaviour: a replaced save that
+cannot be moved to `save-backup` stays in `save-tx/old` instead of being
+deleted. While that rename keeps failing, later commits wait in
+`ready-<n>`, the game loads the newest one, and `save/` stays one commit
+behind. A test keeps the rename failing over two commits and three
+restarts, then clears it and finds all three generations. The pinned build
+keeps no previous save in the same run.
+
+A second test combines blocked older-generation cleanup with renames that
+succeed and report failure. Other fault pairs are untested.
+
+```bash
+cmake --build build/dispatch --target runtime_fs_host_contract runtime_fs_host_combined_candidate runtime_fs_host_combined_serialized_candidate
+ctest --test-dir build/dispatch -R '^upstream_runtime_fs_host_combined' --output-on-failure
+```
