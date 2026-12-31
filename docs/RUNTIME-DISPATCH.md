@@ -137,9 +137,10 @@ cmake --build build/dispatch --target runtime_kernel16_contract
 ctest --test-dir build/dispatch -R '^upstream_runtime_kernel16_' --repeat until-fail:10 --output-on-failure
 ```
 
-This Linux target links the pinned kernel, registry and dispatcher. The
+This Linux target links the pinned kernel, IPC dispatcher, filesystem,
+host registry and indirect dispatcher in one executable. The
 kernel provides the real checkpoint and virtual-core scheduling functions.
-Each of the three modes launches one main guest thread and 37 workers in
+Each of the three modes launches one main guest thread and 38 workers in
 total. Four rounds each block six workers on an event and queue three more
 for a priority-ordered lock handoff. The last worker exits from a fiber.
 
@@ -176,16 +177,25 @@ measurements. LeakSanitizer then found 1,824 bytes across 38 conditions.
 The [waiter lifetime fix](HOSTED-BRINGUP.md) removes per-condition heap
 ownership. The shared wait queue lock still needs contention measurements.
 
-The pinned IPC dispatcher now runs alongside the kernel. The fixture checks
-CMIF and TIPC echo requests, service manager registration, cloning and final
-close, and transfer-memory handle lifetime. Layout, loader, configuration,
-logging and the SVC router are test fixtures. The general SVC unit, production
-VM and graphics are outside this executable. Asynchronous preemption stays off.
+The fixture checks CMIF and TIPC echo requests, service manager registration,
+cloning and final close, and transfer-memory handle lifetime. It also writes
+and commits a save through the pinned filesystem overrides, remounts it and
+reads the payload into guest memory spanning native pages. A test wrapper
+pauses the positional read until a second pinned guest thread on the same
+virtual core completes its own IPC checks. A bounded wait exposes a failure
+to release the core around the blocking call. Shutdown verifies that handles,
+cores, and arena allocations retire before dispatch admission closes.
+
+The restart contract seeds the profile under mode 0 and opens it in a
+separate process under mode 2. It verifies committed bytes and that no
+transaction entries remain. Layout, RomFS, loader, configuration, logging
+and the SVC router are fixtures. The general SVC unit, production VM and
+graphics are outside this executable. Asynchronous preemption stays off.
 
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.
-Each lane repeats 25 contracts ten times, then runs the million-call
+Each lane repeats 29 contracts ten times, then runs the million-call
 chain with a 256 KiB native stack. A separate TSan lane tests dispatcher readers
 without intentional fork/fault probes; static analysis checks the adapter.
 Pinned source bytes remain unchanged. One source-specific warning exception

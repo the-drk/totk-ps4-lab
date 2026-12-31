@@ -10,6 +10,7 @@ from check_runtime_hostfn import CASES as HOST_CASES
 REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
             for unit in ("dispatch", "hostfn") for profile in ("mode", "native_page") for mode in range(3)} | {
     *(f"upstream_runtime_kernel16_mode_{mode}" for mode in range(3)),
+    "upstream_runtime_kernel16_restart",
     *(f"upstream_runtime_reroute16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_reroute16_failure_contract",
     "upstream_runtime_dispatch_reject", "upstream_runtime_hostfn_reject", "upstream_runtime_fs_host_contract",
@@ -45,6 +46,7 @@ def main():
                 "thread", "process", "alloc", "thread_identity")
     inputs = [reference / "runtime/dispatch.c", reference / "runtime/fs_host.c",
               root / "tools/check_runtime_save_recovery.py",
+              root / "tools/check_runtime_kernel16_restart.py",
               root / "tests/fs_rename_serialized_contract.c",
               *(root / f"src/platform/{unit}_posix.c" for unit in adapters),
               *(root / f"src/experimental/{unit}.{ext}" for unit in native_units for ext in ("c", "h")),

@@ -27,12 +27,14 @@ static RtConfig test_config = {
     .plugin_init = NULL,
 };
 
+#ifndef LAB_PINNED_KERNEL
 void rt_logf(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
     (void)vfprintf(stderr, fmt, ap);
     va_end(ap);
 }
+#endif
 
 const RtConfig *rt_config(void) { return &test_config; }
 
@@ -50,6 +52,7 @@ const char *ldr_label(uint64_t address, int *plugin) {
 int ldr_plugin_count(void) { return 0; }
 uint64_t plugins_import_caller(void) { return 0; }
 
+#ifndef LAB_PINNED_KERNEL
 void *mem_kernel_alloc(uint64_t size, uint64_t align) {
     size_t a = align < sizeof(void *) ? sizeof(void *) : (size_t)align;
     void *p = NULL;
@@ -62,23 +65,35 @@ void mem_kernel_free(void *p, uint64_t size) {
     (void)size;
     free(p);
 }
+#endif
 
 void mem_thaw(uint64_t address, uint64_t bytes) {
+#ifdef LAB_PINNED_KERNEL
+    // The combined fixture supplies precommitted, unprotected guest storage.
+    if (bytes && !plat_mem_readable(address, bytes)) abort();
+#else
     test_fs16_thaw(address, bytes);
+#endif
     __atomic_add_fetch(&lab_mem_thaw_calls, 1, __ATOMIC_RELAXED);
 }
 
 void mem_heap_commit(uint64_t address, uint64_t bytes) {
+#ifdef LAB_PINNED_KERNEL
+    if (bytes && !plat_mem_readable(address, bytes)) abort();
+#else
     (void)address;
     (void)bytes;
+#endif
     __atomic_add_fetch(&lab_mem_commit_calls, 1, __ATOMIC_RELAXED);
 }
 
+#ifndef LAB_PINNED_KERNEL
 int plat_mem_readable(uint64_t address, uint64_t bytes) {
     (void)address;
     (void)bytes;
     return 0;
 }
+#endif
 
 int plat_temp_dir(char *out, size_t cap) {
     if (!out || !cap || !lab_fs_temp[0]) return 0;

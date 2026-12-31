@@ -1,0 +1,155 @@
+// Real filesystem overrides run on the pinned scheduler with guest storage.
+#define _POSIX_C_SOURCE 200809L
+#include "fs.h"
+#include "kernel.h"
+#include "native_vm16.h"
+#include "platform.h"
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { \
+    fprintf(stderr, "kernel storage line %d: %s\n", __LINE__, #expr); abort(); \
+} } while (0)
+#define TIMEOUT_NS UINT64_C(5000000000)
+#define U(pointer) ((uint64_t)(uintptr_t)(pointer))
+
+enum { MOUNT, UNMOUNT, WRITE, OPEN, READ, CLOSE, COMMIT, CALLS };
+static const char *const symbols[CALLS] = {
+    "_ZN2nn2fs13MountSaveDataEPKcRKNS_7account3UidE",
+    "_ZN2nn2fs7UnmountEPKc",
+    "_ZN2nn2fs24CreateAndWriteFileAtOnceEPKcPKvm",
+    "_ZN2nn2fs8OpenFileEPNS0_10FileHandleEPKci",
+    "_ZN2nn2fs8ReadFileEPmNS0_10FileHandleElPvm",
+    "_ZN2nn2fs9CloseFileENS0_10FileHandleE",
+    "_ZN2nn2fs6CommitEPKc",
+};
+enum { PAYLOAD = LAB_VM16_PAGE + 53, STACK_BYTES = 64 * 1024 };
+typedef struct {
+    uint64_t uid[2], file, received;
+    char mount[8], path[32];
+    unsigned char payload[PAYLOAD];
+    unsigned char readback[PAYLOAD];
+} GuestStorage;
+
+extern char lab_fs_profile[PLAT_PATH_MAX];
+extern char lab_fs_temp[PLAT_PATH_MAX];
+extern int test_fs_cleanup_dir(const char *path);
+void lab_kernel16_ipc(Cpu *cpu);
+static char directory[] = "/tmp/lab-kernel-storage-XXXXXX";
+static uint64_t calls[CALLS], peer_entry;
+static atomic_uintptr_t gated_destination;
+static atomic_int read_entered, peer_completed;
+static int keep_profile, restore_profile;
+
+static uint64_t svc(Cpu *cpu, unsigned id, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t x3) {
+    cpu->x[0] = x0; cpu->x[1] = x1; cpu->x[2] = x2; cpu->x[3] = x3;
+    rt_svc(cpu, id, cpu->pc);
+    return cpu->x[0];
+}
+
+static void peer(Cpu *cpu) {
+    uint64_t started = plat_now_ns();
+    while (!atomic_load(&read_entered)) {
+        CHECK(plat_now_ns() - started < TIMEOUT_NS);
+        svc(cpu, 0x0b, 1000000, 0, 0, 0);
+    }
+    CHECK(svc(cpu, 0x10, 0, 0, 0, 0) == 0);
+    lab_kernel16_ipc(cpu);
+    atomic_store(&peer_completed, 1);
+    svc(cpu, 0x0a, 0, 0, 0, 0);
+    abort();
+}
+
+int64_t __real_plat_file_pread(PlatFile *file, void *buffer, uint32_t count, uint64_t offset);
+int64_t __wrap_plat_file_pread(PlatFile *file, void *buffer, uint32_t count, uint64_t offset) {
+    if (U(buffer) == atomic_load(&gated_destination)) {
+        CHECK(count == PAYLOAD && !offset && kern_cpu() && !kern_core_away());
+        CHECK(!atomic_exchange(&read_entered, 1));
+        uint64_t started = plat_now_ns();
+        while (!atomic_load(&peer_completed)) {
+            CHECK(plat_now_ns() - started < TIMEOUT_NS);
+            plat_yield();
+        }
+    }
+    return __real_plat_file_pread(file, buffer, count, offset);
+}
+
+void lab_kernel16_storage_init(const char *base, int restore) {
+    keep_profile = base != NULL;
+    restore_profile = restore;
+    if (!base) base = mkdtemp(directory);
+    CHECK(base && plat_fs_kind(base) == PLAT_FS_DIR);
+    CHECK(snprintf(lab_fs_profile, sizeof(lab_fs_profile), "%s/profile", base) < PLAT_PATH_MAX);
+    CHECK(snprintf(lab_fs_temp, sizeof(lab_fs_temp), "%s/tmp", base) < PLAT_PATH_MAX);
+    if (restore_profile) {
+        CHECK(plat_fs_kind(lab_fs_profile) == PLAT_FS_DIR);
+        CHECK(plat_fs_kind(lab_fs_temp) == PLAT_FS_DIR);
+    } else {
+        CHECK(plat_fs_kind(lab_fs_profile) == PLAT_FS_MISSING);
+        CHECK(plat_fs_mkdir(lab_fs_temp) == PLAT_FS_OK);
+    }
+    for (unsigned i = 0; i < CALLS; ++i) {
+        GuestFn fn = hostfn_override(symbols[i]);
+        CHECK(fn);
+        calls[i] = hostfn_register(symbols[i], fn);
+    }
+    peer_entry = hostfn_register("lab.kernel.storage.peer", peer);
+}
+
+static void read_file(Cpu *cpu, GuestStorage *guest) {
+    CHECK(rt_call(cpu, calls[READ], 5, U(&guest->received), guest->file, UINT64_C(0),
+        U(guest->readback), (uint64_t)sizeof(guest->readback)) == 0);
+    CHECK(guest->received == PAYLOAD && !memcmp(guest->readback, guest->payload, PAYLOAD));
+}
+
+void lab_kernel16_storage_run(Cpu *cpu) {
+    CHECK(svc(cpu, 0x10, 0, 0, 0, 0) == 0);
+    GuestStorage *guest = mem_kernel_alloc(sizeof(*guest), LAB_VM16_PAGE);
+    void *stack = mem_kernel_alloc(STACK_BYTES, LAB_VM16_PAGE);
+    account_uid(guest->uid);
+    strcpy(guest->mount, "save");
+    strcpy(guest->path, "save:/synthetic.bin");
+    for (size_t i = 0; i < sizeof(guest->payload); ++i)
+        guest->payload[i] = (unsigned char)(i ^ (i >> 8));
+
+    CHECK(!rt_call(cpu, calls[MOUNT], 2, U(guest->mount), U(guest->uid)));
+    if (!restore_profile) {
+        CHECK(!rt_call(cpu, calls[WRITE], 3, U(guest->path), U(guest->payload), (uint64_t)PAYLOAD));
+        CHECK(fs_save_busy());
+        CHECK(!rt_call(cpu, calls[COMMIT], 1, U(guest->mount)));
+        fs_save_flush();
+        CHECK(!fs_save_busy());
+        rt_call(cpu, calls[UNMOUNT], 1, U(guest->mount));
+        CHECK(!rt_call(cpu, calls[MOUNT], 2, U(guest->mount), U(guest->uid)));
+    }
+    CHECK(!rt_call(cpu, calls[OPEN], 3, U(&guest->file), U(guest->path), (uint64_t)FS_OPEN_READ));
+
+    cpu->x[4] = 48; // Below the main thread's priority.
+    cpu->x[5] = 0;  // The same virtual core.
+    CHECK(!svc(cpu, 0x08, 0, peer_entry, 0, U(stack) + STACK_BYTES));
+    uint32_t thread = (uint32_t)cpu->x[1];
+    atomic_store(&gated_destination, (uintptr_t)guest->readback);
+    CHECK(!svc(cpu, 0x09, thread, 0, 0, 0));
+    read_file(cpu, guest);
+    atomic_store(&gated_destination, 0);
+    CHECK(atomic_load(&read_entered) && atomic_load(&peer_completed));
+    CHECK(svc(cpu, 0x10, 0, 0, 0, 0) == 0);
+    CHECK(!svc(cpu, 0x18, 0, U(&thread), 1, TIMEOUT_NS));
+    CHECK(kern_thread_state(thread) == KERN_THREAD_EXITED);
+    CHECK(!svc(cpu, 0x16, thread, 0, 0, 0));
+    CHECK(kern_thread_state(thread) == -1);
+
+    rt_call(cpu, calls[CLOSE], 1, guest->file);
+    rt_call(cpu, calls[UNMOUNT], 1, U(guest->mount));
+    CHECK(!fs_save_busy());
+    mem_kernel_free(stack, STACK_BYTES);
+    mem_kernel_free(guest, sizeof(*guest));
+    puts("PASS save readback with IPC progress on the same guest core");
+    if (restore_profile) puts("PASS fresh runtime read the committed profile");
+}
+
+void lab_kernel16_storage_cleanup(void) {
+    if (!keep_profile) CHECK(test_fs_cleanup_dir(directory));
+}

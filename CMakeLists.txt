@@ -719,13 +719,16 @@ if(TOTK_PC_SOURCE)
                 COMPILE_OPTIONS "-ffunction-sections;-fdata-sections;-Wno-bitwise-instead-of-logical;-Wno-missing-field-initializers")
             add_executable(runtime_kernel16_contract tests/runtime_kernel16_contract.c
                 tests/runtime_kernel16_support.c tests/runtime_kernel16_ipc.c src/experimental/native_arena16.c
+                tests/runtime_kernel16_storage.c tests/runtime_fs_host_support.c
                 src/experimental/fiber_posix.c src/experimental/fiber_switch_x86_64.S
                 src/experimental/intr_posix.c src/platform/thread_identity_posix.c
                 src/platform/thread_posix.c src/platform/time_posix.c
                 src/platform/sync_posix.c src/platform/alloc_posix.c
+                src/platform/fs_query_posix.c src/platform/file_posix.c
+                src/platform/clock_posix.c src/platform/process_posix.c
                 "${TOTK_PC_SOURCE}/runtime/kernel.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c"
-                "${TOTK_PC_SOURCE}/runtime/ipc.c")
-            target_link_options(runtime_kernel16_contract PRIVATE -Wl,--gc-sections)
+                "${TOTK_PC_SOURCE}/runtime/ipc.c" "${TOTK_PC_SOURCE}/runtime/fs_host.c")
+            target_link_options(runtime_kernel16_contract PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
             target_sources(runtime_kernel16_contract PRIVATE src/experimental/identity_linux.c)
             target_link_libraries(runtime_kernel16_contract PRIVATE ${CMAKE_DL_LIBS})
             target_compile_definitions(runtime_kernel16_contract PRIVATE LAB_PINNED_KERNEL=1)
@@ -733,6 +736,10 @@ if(TOTK_PC_SOURCE)
                 add_test(NAME upstream_runtime_kernel16_mode_${mode} COMMAND runtime_kernel16_contract ${mode})
                 set_tests_properties(upstream_runtime_kernel16_mode_${mode} PROPERTIES TIMEOUT 60)
             endforeach()
+            add_test(NAME upstream_runtime_kernel16_restart COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_kernel16_restart.py"
+                --executable $<TARGET_FILE:runtime_kernel16_contract>)
+            set_tests_properties(upstream_runtime_kernel16_restart PROPERTIES TIMEOUT 45)
             foreach(target runtime_reroute16_contract runtime_reroute16_failure_contract runtime_kernel16_contract)
                 target_sources(${target} PRIVATE src/experimental/native_reroute16.c)
                 target_link_libraries(${target} PRIVATE pinned_dispatch16)

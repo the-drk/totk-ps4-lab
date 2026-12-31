@@ -17,6 +17,9 @@ extern LabArena16 *kernel_arena;
 extern LabNativeVm16 *kernel_stack;
 extern int lab_dispatch_mode;
 void lab_kernel16_ipc(Cpu *cpu);
+void lab_kernel16_storage_init(const char *base, int restore);
+void lab_kernel16_storage_run(Cpu *cpu);
+void lab_kernel16_storage_cleanup(void);
 enum { ENTRY = 0x100000, FIBER = ENTRY + 4, STACK = 65536, WORKERS = 6 };
 enum { EVENT, LOCK, EXIT_FIBER };
 typedef struct {
@@ -213,6 +216,8 @@ static void guest(Cpu *c) {
     CHECK(svc(c, 0x08, 0, ENTRY, 0, c->sp) == KERN_R_BAD_STATE && kern_threads_created() == 1);
     CHECK(!svc(c, 0x0f, main_handle, 0, 1, 0));
     lab_kernel16_ipc(c);
+    lab_kernel16_storage_run(c);
+    CHECK(lab_arena16_stats(kernel_arena).live == 2);
     shared = mem_kernel_alloc(sizeof(*shared), 512);
     shared->owner = main_handle;
     for (int i = 0; i < 4; ++i) {
@@ -239,7 +244,7 @@ static void guest(Cpu *c) {
     kern_fiber_finalize(c);
     mem_kernel_free((void *)shared->fiber_stack, STACK);
     mem_kernel_free(shared, sizeof(*shared));
-    CHECK(kern_threads_created() == 38);
+    CHECK(kern_threads_created() == 39);
     CHECK(*(uint64_t *)c->tpidr == c->tpidrro);
 }
 
@@ -282,7 +287,7 @@ static void identity_controls(void) {
 
 int main(int argc, char **argv) {
     identity_controls();
-    CHECK(argc == 2);
+    CHECK(argc == 2 || (argc == 4 && (!strcmp(argv[2], "seed") || !strcmp(argv[2], "restore"))));
     lab_dispatch_mode = atoi(argv[1]);
     CHECK(!plat_fiber_new((256u << 20) + 1, free, NULL));
     RtRange r = mem_layout()->kernel, stack = mem_layout()->stack;
@@ -291,6 +296,7 @@ int main(int argc, char **argv) {
     kernel_stack = lab_vm16_reserve(stack.base, stack.size, 0);
     CHECK(kernel_arena && kernel_stack && !plat_mem_commit(r.base, r.size));
     blocking = hostfn_register("_ZN2nn2fsLabWait", host_wait);
+    lab_kernel16_storage_init(argc == 4 ? argv[3] : NULL, argc == 4 && !strcmp(argv[2], "restore"));
     hostfn_seal();
     CHECK(!kern_cpu() && !kern_threads_created());
     // One outer lease covers all child calls, including nonlocal exits.
@@ -306,6 +312,7 @@ int main(int argc, char **argv) {
     CHECK(!stats.live && !stats.occupied && stats.peak < r.size);
     CHECK(lab_arena16_destroy(kernel_arena) && lab_vm16_free(kernel_stack));
     CHECK(rt_dispatch_reroute(ENTRY, fiber_entry));
-    printf("PASS kernel16 mode=%d threads=38 cores=%d peak_bytes=%zu\n", lab_dispatch_mode, peak, stats.peak);
+    lab_kernel16_storage_cleanup();
+    printf("PASS kernel16 mode=%d threads=39 cores=%d peak_bytes=%zu\n", lab_dispatch_mode, peak, stats.peak);
     return 0;
 }

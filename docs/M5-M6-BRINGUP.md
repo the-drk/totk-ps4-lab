@@ -20,6 +20,13 @@ transfer-memory handles. Audio and NFC service bodies remain fixtures.
 M5 still requires the version-verified private layout and resource index,
 symbol resolution and the complete runtime link, and the console self-test.
 
+The hosted standalone runtime self-test now composes the pinned kernel and
+IPC with filesystem overrides and the native-page dispatcher. A synthetic
+guest writes and commits a save, then reads it while another guest thread on
+the same virtual core completes IPC. A fresh launch in a different dispatch
+mode verifies the same committed bytes. This closes the hosted composition
+checkpoint. See the [combined runtime contract](RUNTIME-DISPATCH.md#hosted-kernel).
+
 ## M6 Vulkan draw and readback
 
 The offscreen executable draws original triangles into an RGBA8 image. Each
