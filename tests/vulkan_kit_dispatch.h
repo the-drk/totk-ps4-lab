@@ -87,6 +87,10 @@ extern void *ps4kit_vk_get_instance_proc_addr(void);
 DECLARE(vkCreateInstance)
 LAB_VK_INSTANCE(DECLARE)
 LAB_VK_DEVICE(DECLARE)
+#ifdef LAB_HOST_PIPELINE_CACHE
+#define LAB_VK_CACHE(X) X(vkCreatePipelineCache) X(vkGetPipelineCacheData) X(vkDestroyPipelineCache)
+LAB_VK_CACHE(DECLARE)
+#endif
 #undef DECLARE
 
 static PFN_vkGetInstanceProcAddr kit_get_instance_proc_addr(void) {
@@ -110,6 +114,10 @@ static void kit_load_instance(VkInstance instance) {
 static void kit_load_device(VkDevice device) {
 #define LOAD(proc) proc = (PFN_##proc)vkGetDeviceProcAddr(device, #proc); REQUIRE(proc);
     LAB_VK_DEVICE(LOAD)
+#ifdef LAB_HOST_PIPELINE_CACHE
+    LAB_VK_CACHE(LOAD)
+#undef LAB_VK_CACHE
+#endif
 #undef LOAD
 }
 

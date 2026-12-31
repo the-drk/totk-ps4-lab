@@ -192,7 +192,8 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         list(APPEND draw_probe_targets vulkan_draw_kit_contract)
         foreach(target IN LISTS draw_probe_targets)
             target_link_libraries(${target} PRIVATE Vulkan::Vulkan Threads::Threads)
-            target_compile_definitions(${target} PRIVATE LAB_HOST_REPLAY_THREADS)
+            target_compile_definitions(${target} PRIVATE LAB_HOST_REPLAY_THREADS LAB_HOST_PIPELINE_CACHE)
+            target_sources(${target} PRIVATE src/experimental/pipeline_cache_file.c)
             if(LAB_VMA_HEADER_DIR)
                 target_sources(${target} PRIVATE tests/vulkan_nvn_texture.c
                     "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")

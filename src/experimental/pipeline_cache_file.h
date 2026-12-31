@@ -5,9 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
-// Hosted model for persisted pipeline cache artifacts. The envelope binds a
-// synthetic cache blob to build, driver and GPU identity. It is not a RADV
-// cache file format and performs no driver or GPU work.
+// Lab envelope for opaque pipeline cache bytes from a fixture or a driver.
+// Binds the payload to build, driver and GPU identity. The caller validates
+// the underlying driver format before passing the bytes to Vulkan.
 enum {
     LAB_PIPELINE_CACHE_MAGIC = 0x4C504343u, // "LPCC"
     LAB_PIPELINE_CACHE_VERSION = 1,

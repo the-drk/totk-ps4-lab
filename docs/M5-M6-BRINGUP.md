@@ -246,10 +246,8 @@ stale build rejection and oldest-first eviction. In both hosted draw probes
 the replay pipeline enqueues and consumes one recipe, records a cold miss,
 creates the real Vulkan compute pipeline, publishes it and reports a warm
 lookup hit as `pipeline_warmup_queue=4 pipeline_cold_misses=1
-pipeline_warm_hits=1`. The existing draw, dirty-patch and clean-reuse
-readbacks stay identical across repeated frames. Persistent driver cache
-storage, Mesa cache-hit behavior on RADV and warmup of all renderer
-pipelines remain open.
+pipeline_warm_hits=1`. This counter describes recipe lookup. Driver cache
+bytes and the restored pipeline are checked separately below.
 
 ## M7 bounded producer/recorder handoff
 
@@ -282,11 +280,19 @@ header size or checksum, empty or oversized blobs, trailing bytes, stale build,
 driver or GPU identities, and a changed blob. Failed decodes clear the returned
 blob and size.
 
-The contract reports `PASS pipeline cache artifact contract: header=56 blob=200
-stale_build=1 stale_driver=1 stale_gpu=1 bad_magic=1 bad_blob=1 truncated=1`.
-This is a synthetic envelope only. It is not a RADV cache format and does not
-read or write driver cache files. The Odyssey cache workflow and real RADV
-artifact qualification on the console remain open.
+The hosted Vulkan draw probes also put actual `VkPipelineCache` bytes in
+the envelope. The test writes the bounded artifact to a temporary file,
+reads it back, and checks recipe identity, driver version, vendor/device
+IDs and the Vulkan cache UUID. Stale recipe identity and a changed blob
+are rejected before Vulkan receives the bytes. The clean replay frame uses
+a new pipeline built with the restored cache and compares every pixel
+with the earlier replay frame's oracle.
+
+The probe caps the driver blob at 4 KiB. A larger blob skips the roundtrip
+and reports its size. CI requires both hosted draw probes to complete the
+roundtrip. Lavapipe returned a 32-byte compatibility header and zero
+payload bytes in the local check. Driver cache hits, persistent cache use
+across launches and RADV behavior remain open.
 
 ## M7 live texture cache invalidation
 
