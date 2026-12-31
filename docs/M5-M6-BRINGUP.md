@@ -130,13 +130,15 @@ and cache invalidation remain separate integration steps.
 The same executable now keeps two replay slots with independent textures,
 staging buffers, readback buffers, descriptor sets, command buffers and
 fences. It records both frames before submitting either. It waits for slot
-0 and verifies its readback, then rewrites the retired slot's staging
-buffer, uploads new texel content, and records and submits a third frame on
-that slot while slot 1 stays in flight. Each frame's readback is checked
-against its own texel oracle. Reusing a slot before its fence would overwrite
-staging data or fail validation. This hosted contract covers bounded replay
-slots and descriptor lifetimes; real NVN commands, threaded recording and
-PS4 frame timing remain open.
+0 and verifies its readback, then reuses the same texture and descriptor.
+The third frame uploads only a 3 × 3 dirty rectangle from slot 0 while slot
+1 remains submitted. The pinned hosted path gets those texels from the
+NVN boxed write and deswizzle fixture. Staging bytes outside the packed
+rectangle are zeroed so an accidental full upload would fail the oracle.
+The fourth frame clears the prior readback and samples the resident image
+without recording any texture transfer. The oracle checks every pixel in
+all four frames, including the untouched area and the other slot. Live NVN
+dirty tracking, threaded recording and PS4 frame timing remain open.
 
 ```bash
 python3 tools/lab.py fetch pc-recomp

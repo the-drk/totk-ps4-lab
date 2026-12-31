@@ -178,6 +178,7 @@ jobs:
           export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
           ctest --test-dir build/vulkan -R '^hosted_vulkan_(draw_(probe|kit_contract)|present_probe)$' --no-tests=error --output-on-failure --output-junit draw-probe.xml
           test "$(grep -c '^PASS pinned NVN boxed update and block-linear conversion' build/vulkan/Testing/Temporary/LastTest.log)" = 2
+          test "$(grep -c '^PASS dirty texture rectangle and clean resident replay' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           if grep -Eq 'Validation Error|VUID-|SYNC-HAZARD' build/vulkan/Testing/Temporary/LastTest.log; then
             cat build/vulkan/Testing/Temporary/LastTest.log
             exit 1

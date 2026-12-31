@@ -1,4 +1,5 @@
 // Original fixture for the pinned NVN texture conversion and Vulkan upload.
+#include "vulkan_nvn_texture.h"
 #include "cfg.h"
 #include "tex.h"
 #include <stdio.h>
@@ -39,8 +40,8 @@ void lab_nvn_texture_stage(void *staging, uint8_t *expected, size_t bytes) {
         for (unsigned x = 0; x < ROW_BYTES; ++x)
             storage[LAYER_BYTES + blocked_offset(x, y)] = expected[y * ROW_BYTES + x];
 
-    // A boxed write spans a GOB-column boundary and a block-row boundary.
-    enum { X = 60, Y = 15, W = 12, H = 3 };
+    enum { X = LAB_TEXTURE_PATCH_X * 4, Y = LAB_TEXTURE_PATCH_Y,
+        W = LAB_TEXTURE_PATCH_WIDTH * 4, H = LAB_TEXTURE_PATCH_HEIGHT };
     uint8_t update[W * H];
     for (unsigned i = 0; i < sizeof(update); ++i) update[i] = (uint8_t)(37 + 9 * i);
     CHECK(nvn_texels_box(&desc, 0, 1, X, Y, 0, W, H, storage, update, W, 0) == 0);

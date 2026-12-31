@@ -27,6 +27,7 @@ enum { use_binary_semaphore = 1 };
 #include "draw_probe_frag.h"
 #include "draw_probe_comp.h"
 #include "draw_probe_tex.h"
+#include "vulkan_nvn_texture.h"
 enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
 enum { UNIFORM_REWRITES = 38, UNIFORM_SLOTS = 1 + UNIFORM_REWRITES, UNIFORM_BYTES = 16 };
 static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -557,10 +558,6 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
         (unsigned long long)alignment);
 }
 
-#ifdef LAB_PINNED_NVN_TEXTURE
-void lab_nvn_texture_stage(void *staging, uint8_t *expected, size_t bytes);
-#endif
-
 static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
     // 1. Bounded host-visible staging buffer populated with deterministic RGBA texels.
     VkBufferCreateInfo staging_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -737,7 +734,7 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice) {
 #endif
 }
 
-enum { REPLAY_SLOTS = 2, REPLAY_FRAMES = 3 };
+enum { REPLAY_SLOTS = 2, REPLAY_FRAMES = 4 };
 
 typedef struct {
     VkImage texture;
@@ -767,17 +764,11 @@ static void replay_pattern(unsigned char *out, unsigned seed) {
     }
 }
 
-static void record_replay_frame(const Probe *probe, const ReplaySlot *slot,
-    VkPipeline pipeline, VkPipelineLayout layout, VkImageLayout old_layout,
-    unsigned seed) {
-    replay_pattern(slot->staging_mapping, seed);
+static void record_replay_upload(const Probe *probe, const ReplaySlot *slot,
+    VkImageLayout old_layout, const VkBufferImageCopy *region) {
     VkMappedMemoryRange flush_range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
         .memory = slot->staging_memory, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &flush_range));
-    VK_CHECK(vkResetCommandBuffer(slot->command, 0));
-    VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
-    VK_CHECK(vkBeginCommandBuffer(slot->command, &begin));
     VkImageMemoryBarrier to_dst = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
             ? VK_ACCESS_SHADER_READ_BIT : 0,
@@ -789,10 +780,8 @@ static void record_replay_frame(const Probe *probe, const ReplaySlot *slot,
         old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
             ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
         VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &to_dst);
-    VkBufferImageCopy region = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-        .imageExtent = {SIDE, SIDE, 1}};
     vkCmdCopyBufferToImage(slot->command, slot->staging, slot->texture,
-        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, region);
     VkImageMemoryBarrier to_sample = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
         .oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
@@ -801,6 +790,16 @@ static void record_replay_frame(const Probe *probe, const ReplaySlot *slot,
         .image = slot->texture, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
     vkCmdPipelineBarrier(slot->command, VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, NULL, 0, NULL, 1, &to_sample);
+}
+
+static void record_replay_frame(const Probe *probe, const ReplaySlot *slot,
+    VkPipeline pipeline, VkPipelineLayout layout, VkImageLayout old_layout,
+    const VkBufferImageCopy *upload) {
+    VK_CHECK(vkResetCommandBuffer(slot->command, 0));
+    VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    VK_CHECK(vkBeginCommandBuffer(slot->command, &begin));
+    if (upload) record_replay_upload(probe, slot, old_layout, upload);
     vkCmdBindPipeline(slot->command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdBindDescriptorSets(slot->command, VK_PIPELINE_BIND_POINT_COMPUTE, layout,
         0, 1, &slot->set, 0, NULL);
@@ -810,6 +809,25 @@ static void record_replay_frame(const Probe *probe, const ReplaySlot *slot,
     vkCmdPipelineBarrier(slot->command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
     VK_CHECK(vkEndCommandBuffer(slot->command));
+}
+
+static void stage_replay_patch(ReplaySlot *slot) {
+    enum { PATCH_ROW_BYTES = LAB_TEXTURE_PATCH_WIDTH * 4 };
+#ifdef LAB_PINNED_NVN_TEXTURE
+    lab_nvn_texture_stage(slot->staging_mapping, slot->expected, PIXEL_BYTES);
+#endif
+    for (unsigned row = 0; row < LAB_TEXTURE_PATCH_HEIGHT; ++row) {
+        size_t offset = ((LAB_TEXTURE_PATCH_Y + row) * SIDE + LAB_TEXTURE_PATCH_X) * 4u;
+#ifndef LAB_PINNED_NVN_TEXTURE
+        memset(slot->expected + offset, 0xCB, PATCH_ROW_BYTES);
+        memcpy(slot->staging_mapping + offset, slot->expected + offset, PATCH_ROW_BYTES);
+#endif
+        memcpy(slot->staging_mapping + row * PATCH_ROW_BYTES,
+            slot->staging_mapping + offset, PATCH_ROW_BYTES);
+    }
+    // A whole-image copy from this staging buffer would corrupt the clean texels.
+    const size_t patch_bytes = PATCH_ROW_BYTES * LAB_TEXTURE_PATCH_HEIGHT;
+    memset(slot->staging_mapping + patch_bytes, 0, PIXEL_BYTES - patch_bytes);
 }
 
 static void verify_replay_frame(const Probe *probe, const ReplaySlot *slot, unsigned frame) {
@@ -929,10 +947,13 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
 
     // Record both slots before submitting either, so two replay frames are in flight.
     const unsigned seeds[REPLAY_SLOTS] = {0x11u, 0x27u};
+    const VkBufferImageCopy full_upload = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageExtent = {SIDE, SIDE, 1}};
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
-        record_replay_frame(probe, &slots[i], pipeline, layout,
-            VK_IMAGE_LAYOUT_UNDEFINED, seeds[i]);
         replay_pattern(slots[i].expected, seeds[i]);
+        memcpy(slots[i].staging_mapping, slots[i].expected, PIXEL_BYTES);
+        record_replay_frame(probe, &slots[i], pipeline, layout,
+            VK_IMAGE_LAYOUT_UNDEFINED, &full_upload);
     }
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
         VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
@@ -942,17 +963,32 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     // Retire slot 0, then reuse its texture, staging buffer and descriptor set.
     verify_replay_frame(probe, &slots[0], 0);
     VK_CHECK(vkResetFences(probe->device, 1, &slots[0].fence));
+    const VkBufferImageCopy patch_upload = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageOffset = {LAB_TEXTURE_PATCH_X, LAB_TEXTURE_PATCH_Y, 0},
+        .imageExtent = {LAB_TEXTURE_PATCH_WIDTH, LAB_TEXTURE_PATCH_HEIGHT, 1}};
+    stage_replay_patch(&slots[0]);
     record_replay_frame(probe, &slots[0], pipeline, layout,
-        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, 0x3Bu);
-    replay_pattern(slots[0].expected, 0x3Bu);
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &patch_upload);
     VkSubmitInfo reuse_submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1, .pCommandBuffers = &slots[0].command};
     VK_CHECK(vkQueueSubmit(probe->queue, 1, &reuse_submit, slots[0].fence));
-    // Slot 1 stayed in flight during slot 0's retirement and reuse.
+    // Slot 1 remained submitted during slot 0's retirement and reuse.
     verify_replay_frame(probe, &slots[1], 1);
     verify_replay_frame(probe, &slots[0], 2);
+
+    // Clear stale readback so the clean frame must actually sample the resident image.
+    memset(slots[0].readback_pixels, 0, PIXEL_BYTES);
+    VkMappedMemoryRange clean_readback = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = slots[0].readback_memory, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &clean_readback));
+    VK_CHECK(vkResetFences(probe->device, 1, &slots[0].fence));
+    record_replay_frame(probe, &slots[0], pipeline, layout,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, NULL);
+    VK_CHECK(vkQueueSubmit(probe->queue, 1, &reuse_submit, slots[0].fence));
+    verify_replay_frame(probe, &slots[0], 3);
     printf("replay_slots=%u replay_frames=%u replay_reuse_after_retire=yes\n",
         (unsigned)REPLAY_SLOTS, (unsigned)REPLAY_FRAMES);
+    puts("PASS dirty texture rectangle and clean resident replay");
 
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
         ReplaySlot *slot = &slots[i];
