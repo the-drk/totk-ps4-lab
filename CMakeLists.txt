@@ -87,6 +87,9 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             if(NOT vma_sha256 STREQUAL "8487b7995ad3b263eb73bc5b9a77d71aa69b6bef5d58a715c02d2663afd81f1a")
                 message(FATAL_ERROR "The NVN texture probe requires the pinned VMA 3.4.0 header")
             endif()
+            # Clang 18 diagnoses boolean bitwise expressions in the pinned SIMD header.
+            set_property(SOURCE "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c" APPEND PROPERTY
+                COMPILE_OPTIONS "$<$<COMPILE_LANG_AND_ID:C,Clang,AppleClang>:-Wno-bitwise-instead-of-logical>")
         endif()
         add_executable(vulkan_draw_kit_contract tests/vulkan_draw_probe.c tests/vulkan_kit_host_loader.c)
         target_compile_definitions(vulkan_draw_kit_contract PRIVATE LAB_KIT_VULKAN)
