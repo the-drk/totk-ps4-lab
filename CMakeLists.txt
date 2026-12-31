@@ -69,8 +69,14 @@ else()
     add_test(NAME hosted_resource_cache_contract COMMAND resource_cache_contract)
     set_tests_properties(hosted_resource_cache_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS resource cache reclaim: before=80 after=32 reclaimed=48 evictions=8")
+    add_executable(recorder_ring_contract tests/recorder_ring_contract.c
+        src/experimental/recorder_ring.c)
+    target_include_directories(recorder_ring_contract PRIVATE src/experimental)
+    add_test(NAME hosted_recorder_ring_contract COMMAND recorder_ring_contract)
+    set_tests_properties(hosted_recorder_ring_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS recorder ring contract: capacity=4 frames=4 backpressure=1 fence_reused=4")
     foreach(target media_session_contract boot_checkpoint_contract
-            pipeline_warmup_contract resource_cache_contract)
+            pipeline_warmup_contract resource_cache_contract recorder_ring_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
@@ -111,7 +117,8 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         DEPENDS "${tex_shader}" VERBATIM)
     list(APPEND draw_probe_shaders "${tex_header}")
     add_custom_target(draw_probe_shaders DEPENDS ${draw_probe_shaders})
-    add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c src/experimental/pipeline_warmup.c)
+    add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c
+        src/experimental/pipeline_warmup.c src/experimental/recorder_ring.c)
     set(draw_probe_targets vulkan_draw_probe)
     if(TOTK_LAB_PS4)
         set_property(SOURCE "${PS4_KIT}/gpu/ps4_vk_wsi.cpp" APPEND PROPERTY
@@ -140,7 +147,8 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
                 COMPILE_OPTIONS "$<$<COMPILE_LANG_AND_ID:C,Clang,AppleClang>:-Wno-bitwise-instead-of-logical>")
         endif()
         add_executable(vulkan_draw_kit_contract tests/vulkan_draw_probe.c
-            tests/vulkan_kit_host_loader.c src/experimental/pipeline_warmup.c)
+            tests/vulkan_kit_host_loader.c src/experimental/pipeline_warmup.c
+            src/experimental/recorder_ring.c)
         target_compile_definitions(vulkan_draw_kit_contract PRIVATE LAB_KIT_VULKAN)
         list(APPEND draw_probe_targets vulkan_draw_kit_contract)
         foreach(target IN LISTS draw_probe_targets)

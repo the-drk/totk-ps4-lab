@@ -199,6 +199,26 @@ readbacks stay identical across repeated frames. Persistent driver cache
 storage, Mesa cache-hit behavior on RADV and warmup of all renderer
 pipelines remain open.
 
+## M7 bounded producer/recorder handoff
+
+The hosted recorder ring model hands replay frames from a producer to a
+single recorder through a bounded ring. The recorder claims queued frames
+in sequence order and records one frame at a time. A full ring returns
+backpressure without dropping queued work. A producer may reuse a slot only
+after the recorder drained its queued and recording work and the slot's GPU
+fence signaled; wrong recording or submission order, an early fence or an
+early reuse is rejected.
+
+`recorder_ring_contract` fills a two-slot and a four-slot ring, verifies
+ordered recording and submission, checks that backpressure rejects overflow,
+and confirms that reuse waits for both the fence and the recorder drain. In
+both hosted draw probes the replay handoff uses a two-slot ring: the third
+handoff reports backpressure, the four frames are recorded and submitted in
+order, and each slot is reused only after its real Vulkan fence signals.
+The probes report `recorder_ring_capacity=2 recorder_ring_backpressure=1
+recorder_ring_fence_reused=4`. This is a hosted model and does not extend the
+PS4 serial recording path or qualify queue submission timing on the console.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built

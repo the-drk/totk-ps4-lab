@@ -32,6 +32,7 @@ enum { use_binary_semaphore = 1 };
 #include "draw_probe_tex.h"
 #include "vulkan_nvn_texture.h"
 #include "pipeline_warmup.h"
+#include "recorder_ring.h"
 enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
 enum { UNIFORM_REWRITES = 38, UNIFORM_SLOTS = 1 + UNIFORM_REWRITES, UNIFORM_BYTES = 16 };
 static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -991,6 +992,17 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
         VK_CHECK(vkCreateFence(probe->device, &fence_info, NULL, &slot->fence));
     }
 
+#ifdef LAB_HOST_REPLAY_THREADS
+    LabRecorderRing recorder_ring;
+    lab_recorder_ring_init(&recorder_ring, REPLAY_SLOTS);
+    uint32_t ring_sequence = 0;
+    for (unsigned i = 0; i < REPLAY_SLOTS; ++i)
+        REQUIRE(lab_recorder_ring_handoff(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
+            && ring_sequence == i);
+    // A full bounded ring rejects the next handoff without dropping queued work.
+    REQUIRE(lab_recorder_ring_handoff(&recorder_ring, &ring_sequence) == LAB_RECORDER_FULL
+        && recorder_ring.backpressure == 1);
+#endif
     const unsigned seeds[REPLAY_SLOTS] = {0x11u, 0x27u};
     const VkBufferImageCopy full_upload = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageExtent = {SIDE, SIDE, 1}};
@@ -1019,9 +1031,22 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
             .commandBufferCount = 1, .pCommandBuffers = &slots[i].command};
         VK_CHECK(vkQueueSubmit(probe->queue, 1, &submit, slots[i].fence));
     }
+#ifdef LAB_HOST_REPLAY_THREADS
+    for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
+        REQUIRE(lab_recorder_ring_next(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
+            && ring_sequence == i);
+        REQUIRE(lab_recorder_ring_submit(&recorder_ring, i) == LAB_RECORDER_OK);
+    }
+#endif
     // Retire slot 0, then reuse its texture, staging buffer and descriptor set.
     verify_replay_frame(probe, &slots[0], 0);
     VK_CHECK(vkResetFences(probe->device, 1, &slots[0].fence));
+#ifdef LAB_HOST_REPLAY_THREADS
+    REQUIRE(lab_recorder_ring_complete_fence(&recorder_ring, 0) == LAB_RECORDER_OK);
+    REQUIRE(lab_recorder_ring_reuse(&recorder_ring, 0) == LAB_RECORDER_OK);
+    REQUIRE(lab_recorder_ring_handoff(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
+        && ring_sequence == 2);
+#endif
     const VkBufferImageCopy patch_upload = {.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageOffset = {LAB_TEXTURE_PATCH_X, LAB_TEXTURE_PATCH_Y, 0},
         .imageExtent = {LAB_TEXTURE_PATCH_WIDTH, LAB_TEXTURE_PATCH_HEIGHT, 1}};
@@ -1031,9 +1056,22 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     VkSubmitInfo reuse_submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
         .commandBufferCount = 1, .pCommandBuffers = &slots[0].command};
     VK_CHECK(vkQueueSubmit(probe->queue, 1, &reuse_submit, slots[0].fence));
+#ifdef LAB_HOST_REPLAY_THREADS
+    REQUIRE(lab_recorder_ring_next(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
+        && ring_sequence == 2);
+    REQUIRE(lab_recorder_ring_submit(&recorder_ring, 2) == LAB_RECORDER_OK);
+#endif
     // Slot 1 remained submitted during slot 0's retirement and reuse.
     verify_replay_frame(probe, &slots[1], 1);
     verify_replay_frame(probe, &slots[0], 2);
+#ifdef LAB_HOST_REPLAY_THREADS
+    REQUIRE(lab_recorder_ring_complete_fence(&recorder_ring, 1) == LAB_RECORDER_OK);
+    REQUIRE(lab_recorder_ring_reuse(&recorder_ring, 1) == LAB_RECORDER_OK);
+    REQUIRE(lab_recorder_ring_complete_fence(&recorder_ring, 2) == LAB_RECORDER_OK);
+    REQUIRE(lab_recorder_ring_reuse(&recorder_ring, 2) == LAB_RECORDER_OK);
+    REQUIRE(lab_recorder_ring_handoff(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
+        && ring_sequence == 3);
+#endif
 
     // Clear stale readback so the clean frame must actually sample the resident image.
     memset(slots[0].readback_pixels, 0, PIXEL_BYTES);
@@ -1044,7 +1082,27 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     record_replay_frame(probe, &slots[0], pipeline, layout,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, NULL);
     VK_CHECK(vkQueueSubmit(probe->queue, 1, &reuse_submit, slots[0].fence));
+#ifdef LAB_HOST_REPLAY_THREADS
+    REQUIRE(lab_recorder_ring_next(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
+        && ring_sequence == 3);
+    REQUIRE(lab_recorder_ring_submit(&recorder_ring, 3) == LAB_RECORDER_OK);
+#endif
     verify_replay_frame(probe, &slots[0], 3);
+#ifdef LAB_HOST_REPLAY_THREADS
+    REQUIRE(lab_recorder_ring_complete_fence(&recorder_ring, 3) == LAB_RECORDER_OK);
+    REQUIRE(lab_recorder_ring_reuse(&recorder_ring, 3) == LAB_RECORDER_OK);
+    REQUIRE(recorder_ring.order_count == 4 && recorder_ring.order[0] == 0
+        && recorder_ring.order[1] == 1 && recorder_ring.order[2] == 2
+        && recorder_ring.order[3] == 3);
+    REQUIRE(recorder_ring.backpressure == 1 && recorder_ring.reused == 4
+        && recorder_ring.fences == 4 && recorder_ring.fence_refusals == 0
+        && recorder_ring.reuse_refusals == 0);
+    printf("recorder_ring_capacity=%u recorder_ring_backpressure=%llu "
+        "recorder_ring_fence_reused=%llu\n", (unsigned)REPLAY_SLOTS,
+        (unsigned long long)recorder_ring.backpressure,
+        (unsigned long long)recorder_ring.reused);
+    puts("PASS bounded producer and recorder handoff with full-ring backpressure");
+#endif
     printf("replay_slots=%u replay_frames=%u replay_reuse_after_retire=yes\n",
         (unsigned)REPLAY_SLOTS, (unsigned)REPLAY_FRAMES);
     puts("PASS dirty texture rectangle and clean resident replay");
