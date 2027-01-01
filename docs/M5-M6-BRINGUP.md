@@ -606,6 +606,29 @@ block rejected, and a new block preferred when budget returns. It reports
 rejected=18`. This is a synthetic allocator model, not a Vulkan memory path,
 PS4 staging memory or a driver budget measurement.
 
+## M7 upload batch lifecycle failures
+
+`upload_lifecycle_contract` checks a hosted model for upload batch begin,
+recording, submission, retirement and reclamation, based on the PC runtime
+`upload_failure_check.py` pattern (MIT) with original synthetic batches. An
+injected failure at command buffer reset, fence reset or command begin leaves
+no open batch, consumes no slot and records nothing. A failure at flush
+allocation, command end or submit discards the open batch without entering the
+in-flight ring; only the submit failure counts the attempted submission.
+
+A pending poll or a poll or wait fault keeps the batch and its staging alive.
+A completed poll frees staging once, advances the completed sequence and
+returns the batch to the spare pool. A failed timeline query clears its output
+value, destroys nothing and keeps dead entries; a later successful query
+destroys entries at or below the timeline. A full batch pool rejects a new
+begin with `LAB_UPLOAD_FULL`.
+
+The contract reports `PASS upload lifecycle contract: begins=8 marks=8
+submits=6 faults=9 retired=1 freed=1 destroyed=1 rejected=16`. This is a
+synthetic lifecycle model. It does not create Vulkan or command-buffer objects,
+run the PC runtime upload path, exercise real driver faults or qualify PS4
+staging or submission behavior.
+
 The M8 `menu_localization_contract` is described in
 [M8-M9-BRINGUP.md](M8-M9-BRINGUP.md#menu-localization-by-english-ui-text).
 

@@ -236,6 +236,12 @@ else()
     add_test(NAME hosted_menu_localization_contract COMMAND menu_localization_contract)
     set_tests_properties(hosted_menu_localization_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS menu localization contract: entries=12 lookups=10 refreshes=9 fallbacks=1 rejected=20")
+    add_executable(upload_lifecycle_contract tests/upload_lifecycle_contract.c
+        src/experimental/upload_lifecycle.c)
+    target_include_directories(upload_lifecycle_contract PRIVATE src/experimental)
+    add_test(NAME hosted_upload_lifecycle_contract COMMAND upload_lifecycle_contract)
+    set_tests_properties(hosted_upload_lifecycle_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS upload lifecycle contract: begins=8 marks=8 submits=6 faults=9 retired=1 freed=1 destroyed=1 rejected=16")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -247,7 +253,8 @@ else()
             resident_writeback_contract descriptor_plan_contract
             spirv_cache_contract save_atomic_contract save_recovery_contract
             profile_lock_contract save_snapshot_contract romfs_index_contract
-            staging_pressure_contract menu_localization_contract)
+            staging_pressure_contract menu_localization_contract
+            upload_lifecycle_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
