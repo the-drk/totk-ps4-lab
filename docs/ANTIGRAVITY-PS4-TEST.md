@@ -13,7 +13,7 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M3 | Hosted 16 KiB reservation, permission, dirty-cache and I/O lease contracts, plus a hosted lazy thread-stack backing model for the 64 MiB console limit. Production module layout and consumer integration remain open. | Sparse backing, safe address ranges, fault routing, signal stack, handler-time protection and cleanup. |
 | M4 | Hosted cooperative kernel, IPC, blocking I/O, priority inheritance and fiber/handle tests. Production scheduler and main-stack/host-service integration remain open. | Native thread/core behavior, context and TLS preservation, interruption/recovery and stress. |
 | M5 | Hosted save, backup, restart, bounded Zstandard, ELF64 RELR, build-bound synthetic resource index replay with cache reclaim, a synthetic module symbol resolver, and a synthetic version and module-set identity check. Real generated layout/resource headers, real runtime symbol resolution, standalone synthetic full-runtime link and the separate private runtime link remain open. | Asset-free runtime self-test after that build exists, plus verified save/backup recovery on console storage. |
-| M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `eaf9294`. | Console launch, correct displayed colors, presentation timing, 30-minute session and memory observations. |
+| M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `eaf9294`. | Staged draw and 30-minute VideoOut results are [recorded below](#ps4-pro-30-minute-videoout-result). Timing repeatability and direct host import remain open. |
 | M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, guest-driven compressed target writes and runtime resource budgets still require integration. |
 
 ### Verified graphics cross-build
@@ -353,3 +353,26 @@ The platform soak reported 2,085 MHz and logged 89 progress checkpoints
 before `PASS platform soak elapsed_s=900 iterations=8911`. The staged
 draw and basic platform soak checks have PS4 evidence. Direct host import
 and the separate 30-minute VideoOut check remain open.
+
+### PS4 Pro 30-minute VideoOut result
+
+The console log passed the duration, flip, color readback and completion
+checks. It recorded 1,800.007 seconds at 1920 × 1080, with 104,938 frames
+and flips, six color checks and zero mismatches. Acquire timeouts and
+suboptimal acquire or present results were all zero. The reported heap
+started at 0 MiB, reached 1 MiB by the first sample and stayed at 1 MiB
+through the final sample. The heap number covers the probe's reported
+allocator telemetry.
+
+The median, p95 and p99 frame intervals were 16.68, 16.70 and 16.72 ms.
+The full-run average was 58.30 FPS. Of 175 reporting windows, 173 showed
+59.9 FPS, the first showed 60.1 FPS and one showed 7.8 FPS. All three frame
+gaps above 25 ms were classified as wait-bound. The worst gap was
+49,220.61 ms with 49,220.41 ms attributed to wait counters. Between
+1,271.3 and 1,327.8 seconds the log shows a 56.5-second reporting interval
+and elevated acquire time. Regular timing resumed afterward. The log
+does not identify the trigger for the pause.
+
+M6 now has a completed on-console VideoOut run and readback evidence.
+Timing repeatability remains open until the long pause is explained or
+characterized in a repeat run. Direct host-memory import also remains open.
