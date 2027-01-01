@@ -1354,7 +1354,7 @@ static uintptr_t replay_address(const ReplaySlot *slot) {
 static ReplayUpload prepare_replay_upload(LabTextureCache *cache, ReplaySlot *slot) {
     LabTextureRect rects[LAB_TEXTURE_MAX_RECTS];
     ReplayUpload upload = {0};
-    REQUIRE(lab_texture_cache_upload(cache, replay_address(slot), rects,
+    REQUIRE(lab_texture_cache_plan_upload(cache, replay_address(slot), rects,
         LAB_TEXTURE_MAX_RECTS, &upload.count) == LAB_TEXTURE_OK);
     if (upload.count) memset(slot->staging_mapping, 0, PIXEL_BYTES);
     for (uint32_t i = 0; i < upload.count; ++i) {
@@ -1379,7 +1379,6 @@ static ReplayUpload prepare_replay_upload(LabTextureCache *cache, ReplaySlot *sl
         upload.bytes += bytes;
     }
     memcpy(slot->expected, slot->guest_linear, PIXEL_BYTES);
-    REQUIRE(lab_texture_cache_begin_use(cache, replay_address(slot)) == LAB_TEXTURE_OK);
     return upload;
 }
 
@@ -1453,6 +1452,17 @@ static void record_replay_frame(const Probe *probe, const ReplaySlot *slot,
     vkCmdPipelineBarrier(slot->command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
         VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host, 0, NULL, 0, NULL);
     VK_CHECK(vkEndCommandBuffer(slot->command));
+}
+
+static VkResult submit_replay(const Probe *probe, LabTextureCache *cache,
+    const ReplaySlot *slot, bool inject_allocation_failure) {
+    const VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &slot->command};
+    VkResult result = inject_allocation_failure ? VK_ERROR_OUT_OF_DEVICE_MEMORY
+        : vkQueueSubmit(probe->queue, 1, &submit, slot->fence);
+    if (result == VK_SUCCESS)
+        REQUIRE(lab_texture_cache_submit_upload(cache, replay_address(slot)) == LAB_TEXTURE_OK);
+    return result;
 }
 
 #ifdef LAB_HOST_REPLAY_THREADS
@@ -1805,9 +1815,7 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
 #endif
     // Command-pool ownership returns to this thread before ordered submission.
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
-        VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-            .commandBufferCount = 1, .pCommandBuffers = &slots[i].command};
-        VK_CHECK(vkQueueSubmit(probe->queue, 1, &submit, slots[i].fence));
+        VK_CHECK(submit_replay(probe, &textures, &slots[i], false));
     }
 #ifdef LAB_HOST_REPLAY_THREADS
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
@@ -1838,14 +1846,27 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     REQUIRE(lab_recorder_ring_handoff(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
         && ring_sequence == 2);
 #endif
+    const ReplayUpload abandoned = prepare_replay_upload(&textures, &slots[0]);
+    record_replay_frame(probe, &slots[0], pipeline, layout,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &abandoned);
+    const uint64_t uploads_before_retry = textures.uploads;
+    REQUIRE(submit_replay(probe, &textures, &slots[0], true) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    REQUIRE(textures.uploads == uploads_before_retry);
+    REQUIRE(lab_texture_cache_end_use(&textures, replay_address(&slots[0])) == LAB_TEXTURE_PENDING);
+    REQUIRE(lab_texture_cache_plan_upload(&textures, replay_address(&slots[1]), blocked_upload,
+        LAB_TEXTURE_MAX_RECTS, &blocked_count) == LAB_TEXTURE_BUSY && blocked_count == 0);
+
+    // Change one dirty rectangle after rejection. The retry must stage the
+    // new bytes and retain the other rectangle from the abandoned recording.
+    write_replay_patch(&textures, &slots[0], &first_patch, 0x93);
     const ReplayUpload patch_upload = prepare_replay_upload(&textures, &slots[0]);
     REQUIRE(patch_upload.count == 2 && patch_upload.bytes ==
         (first_patch.w * first_patch.h + second_patch.w * second_patch.h) * 4u);
     record_replay_frame(probe, &slots[0], pipeline, layout,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &patch_upload);
-    VkSubmitInfo reuse_submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
-        .commandBufferCount = 1, .pCommandBuffers = &slots[0].command};
-    VK_CHECK(vkQueueSubmit(probe->queue, 1, &reuse_submit, slots[0].fence));
+    REQUIRE(abandoned.count == patch_upload.count && abandoned.bytes == patch_upload.bytes);
+    VK_CHECK(submit_replay(probe, &textures, &slots[0], false));
+    REQUIRE(textures.uploads == uploads_before_retry + 1);
 #ifdef LAB_HOST_REPLAY_THREADS
     REQUIRE(lab_recorder_ring_next(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
         && ring_sequence == 2);
@@ -1854,6 +1875,7 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     // Slot 1 remained submitted during slot 0's retirement and reuse.
     verify_replay_frame(probe, &textures, &slots[1], 1);
     verify_replay_frame(probe, &textures, &slots[0], 2);
+    puts("PASS Vulkan replay upload retry: rejected=1 rectangles=2 bytes=52 retired=1");
 #ifdef LAB_HOST_REPLAY_THREADS
     REQUIRE(lab_recorder_ring_complete_fence(&recorder_ring, 1) == LAB_RECORDER_OK);
     REQUIRE(lab_recorder_ring_reuse(&recorder_ring, 1) == LAB_RECORDER_OK);
@@ -1873,7 +1895,7 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     REQUIRE(clean_upload.count == 0 && clean_upload.bytes == 0);
     record_replay_frame(probe, &slots[0], clean_pipeline, layout,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &clean_upload);
-    VK_CHECK(vkQueueSubmit(probe->queue, 1, &reuse_submit, slots[0].fence));
+    VK_CHECK(submit_replay(probe, &textures, &slots[0], false));
 #ifdef LAB_HOST_REPLAY_THREADS
     REQUIRE(lab_recorder_ring_next(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
         && ring_sequence == 3);

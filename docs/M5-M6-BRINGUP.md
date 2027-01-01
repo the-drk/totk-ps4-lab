@@ -858,3 +858,27 @@ fixture. The hosted replay verifier requires that marker in all four
 persistent-cache scenarios for each loader. This tests admission and replay
 correctness under pressure. A resource-event producer and console compilation
 latency measurements remain open.
+
+## M7 texture upload retry
+
+The Vulkan replay now reads dirty rectangles when preparing an upload and
+commits them only after a successful queue submission. Committing also marks
+the texture in flight. The fence retires that ownership. The caller
+serializes cache changes for the selected texture between planning and
+submission.
+
+The replay records a two-rectangle update and injects an out-of-device-memory
+result at the submission boundary before calling the driver. It verifies
+that the rejected upload consumes neither dirty state nor a submission slot
+and that a second submitted texture remains protected. A guest write changes
+one rectangle before retry. The probe resets and rerecords the command buffer,
+uploads both rectangles, checks every sampled pixel after the fence and then
+checks a clean replay without another upload.
+
+```text
+PASS Vulkan replay upload retry: rejected=1 rectangles=2 bytes=52 retired=1
+```
+
+Both hosted loader paths require this marker in all four cache scenarios.
+Actual driver allocation failure, device loss and console memory pressure
+need separate evidence.
