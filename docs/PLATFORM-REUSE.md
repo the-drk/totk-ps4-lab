@@ -180,6 +180,52 @@ workload-specific observations. The upstream notes record different tracks
 between measurements and pre-recorded pipelines in the later build.
 [Controller lifecycle and performance notes](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/README.md#does-it-work)
 
+### Follow-up after layered BC transfers
+
+The default branch still points to `7e2638a`. The [MIT license](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/LICENSE)
+covers the project's own code. Check third-party notices separately.
+This review imported no source into the lab.
+
+**M7 GPU block writes.** The [backend](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L2490-L2593)
+handles a shader that already produces packed blocks. For one mip and layer
+it creates a temporary color attachment with one texel per 4 × 4 block.
+It copies existing blocks through a buffer into the attachment before
+drawing and transfers them back at pass end. Loading first preserves
+untouched blocks. This technique requires a producer of valid block data.
+It cannot automatically compress ordinary RGBA output.
+
+The [lab transfer fixture](M5-M6-BRINGUP.md#m7-layered-bc-replay-and-alias-visibility)
+already covers padded BC1 and BC3 transfers. A useful next test would render
+one synthetic block into the middle layer of the 9 × 5 array using a 3 × 2
+attachment. Try R32G32_UINT for BC1 and R32G32B32A32_UINT for BC3. Compare
+the changed block, the five untouched blocks and both neighboring layers,
+then sample the resulting colors. Repeat at a nonzero mip. Fence temporary
+storage and [invalidate pending destinations on destruction](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L8008-L8012).
+A Vulkan format query on llvmpipe LLVM 19.1.7 accepted both optimal integer
+attachments with transfer source and destination usage, plus both sampled BC
+formats with both transfer usages. This was a capability check only. Neither
+the proposed render pass nor PS4 support was verified.
+
+**M4 allocator conflict.** The [emergency reserve](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L8120-L8136)
+can release 24 MiB via [dev_free](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L722-L726),
+which calls `vkFreeMemory`. Do not adapt that callback directly to the newer
+kit's [patch 0037](#m4-and-m6-driver-compatibility). It prohibits Vulkan calls
+inside the callback because RADV locks may be held. Test reclaiming unused
+direct memory outside Vulkan and defer GPU cleanup to a safe point. The
+reserve size needs independent measurement.
+
+**M7 warmup.** [pipe_ahead.h](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/pipe_ahead.h) distinguishes
+previously drawn or created programs, file-load hints and predictions.
+Test priority under a full four-entry lab queue using synthetic file events.
+A prediction must never displace a required draw. Track rejected hints,
+late builds and stalls separately across identical cold and warm workloads.
+
+**M8 localization.** Compiled the upstream [standalone test](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/tests/menu_lang_test.c)
+with its [two synthetic profile defines](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/tests/test_menu_lang.py) on Linux
+under Clang ASan and UBSan. Rows, format strings, lengths and language
+selection passed. Controller and settings calls are stubbed. Applet input
+recovery remains untested.
+
 ### Platform layer (same commit)
 
 | Milestone | Finding | Effect on the lab |
@@ -224,9 +270,8 @@ Recommended next reuse, in order: evaluate a controlled kit update after the
 current console baseline for the async present hooks and GPU load measurement.
 The source pin stays at `a08476d`, so the upstream save and profile changes
 still need a separate upgrade audit, and the console save durability gate
-remains open. Remaining device-free test patterns include the Mario Kart
-menu-localization check and the PC runtime upload-failure and pipeline-cache
-checks.
+remains open. PC runtime upload-failure and pipeline-cache checks remain
+useful device-free test patterns.
 
 ### Optional external motion check
 
