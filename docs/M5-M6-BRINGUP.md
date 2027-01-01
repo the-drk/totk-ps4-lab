@@ -782,6 +782,7 @@ The new graphics pipelines are created separately without a persistent cache.
 
 The hosted gate requires all four GPU markers and both pinned NVN markers.
 A device lacking the required image usage reports a skip. Treat that as
-missing coverage. The PS4 paths still need cross-build and execution evidence
-for this revision. Guest command decoding, arbitrary target lifetimes,
+missing coverage. Antigravity reported both PS4 cross-builds and segment
+checks passed at `c898723`. Console execution remains pending.
+[Antigravity build evidence](ANTIGRAVITY-PS4-TEST.md#gpu-block-render-probe-at-c898723). Guest command decoding, arbitrary target lifetimes,
 memory pressure and RADV timings remain separate work.

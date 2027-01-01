@@ -13,7 +13,7 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M3 | Hosted 16 KiB reservation, permission, dirty-cache and I/O lease contracts, plus a hosted lazy thread-stack backing model for the 64 MiB console limit. Production module layout and consumer integration remain open. | Sparse backing, safe address ranges, fault routing, signal stack, handler-time protection and cleanup. |
 | M4 | Hosted cooperative kernel, IPC, blocking I/O, priority inheritance and fiber/handle tests. Production scheduler and main-stack/host-service integration remain open. | Native thread/core behavior, context and TLS preservation, interruption/recovery and stress. |
 | M5 | Hosted save, backup, restart, bounded Zstandard, ELF64 RELR, build-bound synthetic resource index replay with cache reclaim, a synthetic module symbol resolver, and a synthetic version and module-set identity check. Real generated layout/resource headers, real runtime symbol resolution, standalone synthetic full-runtime link and the separate private runtime link remain open. | Asset-free runtime self-test after that build exists, plus verified save/backup recovery on console storage. |
-| M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `2180840`. | Console launch, correct displayed colors, presentation timing, 30-minute session and memory observations. |
+| M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `c898723`. | Console launch, correct displayed colors, presentation timing, 30-minute session and memory observations. |
 | M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, guest-driven compressed target writes and runtime resource budgets still require integration. |
 
 ### Verified graphics cross-build
@@ -47,14 +47,35 @@ explicit unsupported-extension message. Report skipped transfers separately.
 The pinned NVN conversion runs only in the hosted configuration. PS4 execution,
 displayed colors and the 30-minute VideoOut run remain pending.
 
-### GPU block render probe after 2180840
+### GPU block render probe at c898723
 
-The older EBOOTs predate the [GPU block render passes](M5-M6-BRINGUP.md#m7-gpu-block-render-passes).
-For a new draw build, collect four `PASS GPU block pass` lines. Expect
-`bytes=8` and `bytes=16` at each of `mip=0` and `mip=1`, with layer 1,
-63 checked blocks and 180 or 45 sampled pixels respectively. Capture
-unsupported image usage skips or the first error verbatim. The PS4 build
-does not include the two hosted NVN roundtrip markers.
+Antigravity reported that both EBOOTs built from
+`c8987233629f79904f34d7966271e18df1bc48f0` with Clang 21.1.8 and the locked
+kit `e06a0151b4cf139b4184152061d57d43a1476cd9`. All 31 steps passed,
+including SPIR-V generation for `draw_probe_block.frag` and both OELF
+segment checks. The existing `openorbis-pkg-config` warning remained.
+Both executables reported 193 named dynamic undefined entries and 8,631
+general undefined symbol lines.
+
+Antigravity verified the artifact sizes and SHA-256 digests below against
+its local build report. The 706-byte provenance file had SHA-256
+`25a820fb052f255f7bc6c7af12864adab6a9891842d7c9bb9ba9f04b071b298e`.
+
+| Probe | Artifact | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Draw | Executable | 25073288 | `db6199795aea00eaa7ae535d28848a928f9054f09a783d4c93cceebc0e89a456` |
+| Draw | EBOOT | 23806064 | `54b82310e382670e3e6f7bec51489a5b5bf0e0ac51c28eca31d27501d128d420` |
+| Draw | OELF | 25458696 | `4de17a584d28886b600d81e5c5428345bcbaef9de9b0f1ccf155471f77b1bf10` |
+| Present | Executable | 25018832 | `3bedb89e92bb5a1e5900ac9d5983c2ab5c0589623f2a269e3b156006bd9778b4` |
+| Present | EBOOT | 23756800 | `7e1656a03d894edacf3136b5efcce709f79f0d36e072a2ed586795f1a56e2aed` |
+| Present | OELF | 25404240 | `35a361e01c93f35a177b0e84026560eb24dd471b08766e98ed6d1ecbd49a5e64` |
+
+For PS4 execution, collect four `PASS GPU block pass` lines from the draw
+probe. Expect `bytes=8` and `bytes=16` at each of `mip=0` and `mip=1`,
+with layer 1, 63 checked blocks and 180 or 45 sampled pixels respectively.
+Capture unsupported image usage skips or the first error verbatim. The two
+NVN roundtrip markers are specific to the pinned hosted configurations.
+The VideoOut probe still needs its separate 30-minute console run.
 
 ## Build in Antigravity
 
