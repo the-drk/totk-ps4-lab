@@ -15,12 +15,21 @@ SUITES = ["time", "allocation", "threads", "synchronization", "events", "bounded
 NATIVE_SUITES = ["native_vm16", "native_image16", "migrating_fibers"]
 
 
-def expected_records(native=False, negative=False):
+EXTENDED_NATIVE = NATIVE_SUITES + ["thread_identity", "native_vm16_epoch", "native_vm16_dispatch",
+                                   "native_texture16", "media_playback", "native_recovery"]
+
+
+def expected_records(native=False, negative=False, *, offset=None):
     suites = NATIVE_SUITES if native else SUITES
     if native:
-        yield {"event": "begin", "app": "native-candidates", "experimental": True, "game_runtime": False}
+        begin = {"event": "begin", "app": "native-candidates", "experimental": True, "game_runtime": False}
     else:
-        yield {"schema": 4, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}
+        begin = {"schema": 4, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}
+    if offset is not None:
+        begin.update(schema=5, start_bytes=offset)
+        if native:
+            suites = EXTENDED_NATIVE
+    yield begin
     for name in suites:
         yield {"event": "suite_begin", "name": name}
         yield {"event": "suite_end", "name": name, "result": 0}
@@ -32,8 +41,8 @@ def expected_records(native=False, negative=False):
     yield summary
 
 
-def validate(records, negative=False, *, native=False):
-    for i, expected in enumerate(expected_records(native, negative)):
+def validate(records, negative=False, *, native=False, offset=None):
+    for i, expected in enumerate(expected_records(native, negative, offset=offset)):
         event = expected["event"]
         name = expected.get("name", "")
         if i >= len(records):
@@ -82,6 +91,7 @@ def check_journal(path, native=False, min_runs=2, before=None):
             raise ValueError("expected an unchanged first copy followed by new records")
         first_new_line = previous.count(b"\n") + 1
     runs = []
+    offset = 0
     for line_no, line in enumerate(data.splitlines(keepends=True), 1):
         try:
             if len(line) > 512 or not line.endswith(b"\n"):
@@ -93,18 +103,20 @@ def check_journal(path, native=False, min_runs=2, before=None):
         if before is not None and line_no == first_new_line and not begins_run:
             raise ValueError("appended records must start with a new run")
         if not runs or begins_run:
-            runs.append((line_no, []))
-        runs[-1][1].append(record)
+            current = begins_run and record.get("schema") == 5
+            runs.append((line_no, offset if current else None, []))
+        runs[-1][2].append(record)
+        offset += len(line)
     failures = 0
-    for index, (start, records) in enumerate(runs, 1):
+    for index, (start, offset, records) in enumerate(runs, 1):
         label = f"run {index} (line {start})"
         try:
-            validate(records, native=native)
+            validate(records, native=native, offset=offset)
         except ValueError as exc:
             print(f"FAIL {label} {exc}")
             failures += 1
         else:
-            print(f"PASS {label}")
+            print(f"PASS {label} suites={records[-1]['suites']} start_bytes={offset}")
     if failures:
         raise ValueError(f"{failures} of {len(runs)} runs failed validation")
     if len(runs) < min_runs:
@@ -136,14 +148,15 @@ def main():
         for negative in (False, True):
             command = [executable, "--report", str(report)]
             if negative:
+                boundary = report.stat().st_size
                 command.append("--negative-control")
             result = subprocess.run(command, capture_output=True, text=True, timeout=140)
             if result.returncode != int(negative):
                 raise ValueError(f"Runner status {result.returncode}: {result.stdout}\n{result.stderr}")
         records = [json.loads(line) for line in report.read_text().splitlines()]
         count = 2 + 2 * len(SUITES)
-        validate(records[:count])
-        validate(records[count:], negative=True)
+        validate(records[:count], offset=0)
+        validate(records[count:], negative=True, offset=boundary)
         # The journal must not follow a symlink or claim success without a report.
         link = root / "link.jsonl"
         link.symlink_to(report)

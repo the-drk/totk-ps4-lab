@@ -29,7 +29,7 @@ def digest(path):
     return result.hexdigest()
 
 
-def inventory(roots, tools, archives=()):
+def inventory(roots, tools, archives=(), graphics=None):
     entries = {}
 
     def add(label, path):
@@ -76,6 +76,39 @@ def inventory(roots, tools, archives=()):
             for path in sorted(directory.rglob("*")):
                 if path.is_file():
                     add_input(f"{name}/{path.relative_to(root).as_posix()}", path)
+    if graphics:
+        add("graphics/selection", graphics)
+        lines = graphics.read_text().splitlines()
+        if len(lines) < 4:
+            raise ValueError("Incomplete graphics selection")
+        validator, include = map(Path, lines[:2])
+        if not validator.is_absolute() or not include.is_absolute():
+            raise ValueError("Expected absolute graphics tool and include paths")
+        add("graphics/glslangValidator", validator)
+        for name in ("ps4_vk_wsi.cpp", "ps4_vk_wsi.h"):
+            add("kit/gpu/" + name, roots["kit"] / "gpu" / name)
+        if not (include / "vulkan/vulkan.h").is_file():
+            raise ValueError("Missing Vulkan headers")
+        for directory in ("vulkan", "vk_video"):
+            for header in sorted((include / directory).rglob("*.h")):
+                add("graphics/" + header.relative_to(include).as_posix(), header)
+        selected = set(archives)
+        for probe in ("vulkan_draw_probe", "vulkan_present_probe"):
+            if lines[2:3] != [f"[{probe}]"]:
+                raise ValueError(f"Missing graphics target {probe}")
+            del lines[2]
+            libraries = []
+            while len(lines) > 2 and not lines[2].startswith("["):
+                path = Path(lines.pop(2))
+                if not path.is_absolute() or path.suffix != ".a":
+                    raise ValueError("Invalid graphics archive path")
+                libraries.append(path)
+            if not {"libvulkan_radeon.a", "libz.a"} <= {p.name for p in libraries}:
+                raise ValueError(f"Missing RADV or zlib archive for {probe}")
+            selected.update(libraries)
+        if len(lines) != 2:
+            raise ValueError("Unexpected graphics target")
+        archives = sorted(selected)
     for path in archives:
         if path.suffix != ".a":
             raise ValueError("Explicit archive inputs must end in .a")
@@ -93,15 +126,15 @@ def git_identity(kit):
             "diff_sha256": hashlib.sha256(git("diff", "HEAD", "--binary")).hexdigest()}
 
 
-def capture(roots, tools, archives=()):
+def capture(roots, tools, archives=(), graphics=None):
     return {"schema": 1, "roots": {k: str(v) for k, v in roots.items()},
             "tools": tools, "kit": git_identity(roots["kit"]),
-            "files": inventory(roots, tools, archives),
+            "files": inventory(roots, tools, archives, graphics),
             "limitations": "Selected SDK/sysroot/kit and executable bytes only. Excludes host shared libraries, compiler resource headers, environment, ignored kit inputs outside selected trees and packaging runtime dependencies. Not a hermetic or reproducible-build attestation, package authorization or console validation."}
 
 
-def verify(expected, roots, tools, archives=()):
-    actual = capture(roots, tools, archives)
+def verify(expected, roots, tools, archives=(), graphics=None):
+    actual = capture(roots, tools, archives, graphics)
     if expected.get("schema") != 1:
         raise ValueError("Unsupported manifest schema")
     if expected["files"] != actual["files"] or expected["kit"] != actual["kit"]:
@@ -120,6 +153,7 @@ def main():
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--archive", type=Path, action="append", default=[],
                         help="Explicit local toolchain archive to include, repeat for each input")
+    parser.add_argument("--graphics", type=Path, help="CMake graphics-inputs.txt for both PS4 Vulkan probes")
     args = parser.parse_args()
     roots = {name: getattr(args, name).resolve() for name in TREES}
     archives = sorted(set(path.absolute() for path in args.archive))
@@ -127,13 +161,13 @@ def main():
     if not all(tools.values()):
         parser.error("Required host tool missing")
     if args.mode == "capture":
-        report = capture(roots, tools, archives)
+        report = capture(roots, tools, archives, args.graphics)
         # A reviewed baseline must never be silently overwritten.
         args.manifest.parent.mkdir(parents=True, exist_ok=True)
         with args.manifest.open("x", encoding="utf-8") as stream:
             stream.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
     else:
-        report = verify(json.loads(args.manifest.read_text()), roots, tools, archives)
+        report = verify(json.loads(args.manifest.read_text()), roots, tools, archives, args.graphics)
     print(f"PASS {args.mode}: {len(report['files'])} selected input files; manifest SHA-256 {digest(args.manifest)}")
 
 

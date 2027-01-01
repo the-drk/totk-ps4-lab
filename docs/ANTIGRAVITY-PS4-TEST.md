@@ -4,17 +4,46 @@ Open the repository in Antigravity. Run the build commands in its Linux or WSL
 terminal from the repository root. The artifacts below are asset-free diagnostic
 and graphics probes. Game boot has its own runtime integration gates.
 
-## M1–M7 status
+## M1–M8 status
 
 | Milestone | Outside the console | PS4 Pro evidence still needed |
 | --- | --- | --- |
-| M1 | Basic and native diagnostics, watchdog and journal recovery checks. A separate 15-minute platform soak target repeats the mapping and thread smoke test. | Visible progress, clean exit, journal append after relaunch and a sustained 15-minute synthetic run. |
-| M2 | Hosted API census, rename fault tests, probe build reports and thin-archive member hashing. Remaining production service selection and capture of the effective dependency set are open. | Actual application pools, module and process services, native rename semantics and storage durability. |
+| M1 | Basic and native diagnostics, watchdog and journal recovery checks. A separate 15-minute platform soak target repeats the mapping and thread smoke test. | The 900-second soak passed. Verify both appends, visible progress and clean exit. |
+| M2 | Hosted API census, rename fault tests, probe build reports and thin-archive member hashing. Remaining production service selection and capture of the effective dependency set are open. | Rename and sync passed. Capture pools, module and process behavior, recovery and storage durability. |
 | M3 | Hosted 16 KiB reservation, permission, dirty-cache and I/O lease contracts, plus a hosted lazy thread-stack backing model for the 64 MiB console limit. Production module layout and consumer integration remain open. | Sparse backing, safe address ranges, fault routing, signal stack, handler-time protection and cleanup. |
 | M4 | Hosted cooperative kernel, IPC, blocking I/O, priority inheritance and fiber/handle tests. Production scheduler and main-stack/host-service integration remain open. | Native thread/core behavior, context and TLS preservation, interruption/recovery and stress. |
 | M5 | Hosted save, backup, restart, bounded Zstandard, ELF64 RELR, build-bound synthetic resource index replay with cache reclaim, a synthetic module symbol resolver, and a synthetic version and module-set identity check. Real generated layout/resource headers, real runtime symbol resolution, standalone synthetic full-runtime link and the separate private runtime link remain open. | Asset-free runtime self-test after that build exists, plus verified save/backup recovery on console storage. |
 | M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `eaf9294`. | Staged draw and 30-minute VideoOut results are [recorded below](#ps4-pro-30-minute-videoout-result). Timing repeatability and direct host import remain open. |
-| M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, guest-driven compressed target writes and runtime resource budgets still require integration. |
+| M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | All 18 staged workloads passed on PS4. Full NVN command replay, live guest invalidation, guest-driven compressed target writes and runtime resource budgets still require integration. |
+| M8 | Simulated stereo playback, motion, input, rumble, video deadlines and hosted codec checks. | Live Pad, AudioOut, REV15, VP9 playback, latency and synchronized shutdown. |
+
+### Schema 5 diagnostics
+
+The next short session uses only RPLB00001 and RPLB00003. The old logs
+already cover single launches. Each new begin record carries the byte count
+at open. The checker verifies that offset against the raw file, accepts
+earlier successful records and checks the complete suite order. Keep the
+journal in place between launches. Copy it in binary mode to a distinct local
+filename after each exit. Use the two `--before` commands below.
+Identical files cannot prove append.
+
+The native package runs nine suites. VM, image and fiber checks run first.
+Thread identity checks retirement across 64 exits. Four writers exercise 200
+quiescent resets. Four dispatch readers cross 200 updates with active calls.
+The texture check copies a verified 64-byte resource across two watched
+16 KiB pages, rejects a mismatched alias, then verifies retry, row coverage
+and busy ownership. This is a CPU cache test for linear RGBA8 views.
+The playback suite uses accelerated media time and synthetic input.
+The recovery suite creates a fresh `recovery-<pid>` scratch directory below
+`/data/totk-ps4-lab`. It checks atomic replacement, a staged update, a
+truncated primary, a checksum failure and rejection of two corrupt records.
+It removes its own files on success and refuses an existing directory.
+This checks reopen behavior in one process. Power loss remains untested.
+
+Stop after a failure and retain the journal and crash output. Record the
+console model, firmware, launch method, available application pools if known,
+visible progress and return to the shell. The rename, platform soak and
+staged draw checks already have console evidence.
 
 ### Verified graphics cross-build
 
@@ -44,8 +73,7 @@ imports nor console loader acceptance. The local binaries were not uploaded.
 On PS4, record the draw probe's `PASS layered Vulkan alias` lines for
 8-byte and 16-byte blocks. Capture the corresponding import lines or the
 explicit unsupported-extension message. Report skipped transfers separately.
-The pinned NVN conversion runs only in the hosted configuration. PS4 execution,
-displayed colors and the 30-minute VideoOut run remain pending.
+The pinned NVN conversion runs only in the hosted configuration. See the later hardware results below.
 
 ### GPU block render probe at c898723
 
@@ -161,24 +189,25 @@ Record the Mesa revision and local patch state separately. The selected
 manifest covers the SDK, sysroot, kit and tool files listed by the checker.
 The EBOOT reports record hashes and unresolved symbols for the named probes.
 
-For a reproducible selection of graphics dependencies, inspect the Vulkan
-link commands with `ninja -C "$out/vulkan" -t commands vulkan_draw_probe_eboot`
-and the corresponding present target. Capture a **separate** graphics
-toolchain manifest using the same `capture` command above, a fresh manifest
-path, and one `--archive /absolute/path/to/library.a` per effective external
-archive. The checker inventories the backing object files of selected thin
-archives. Run `verify` with the same flags before and after the measured build.
-Keep that manifest with the Vulkan build report.
+For graphics inventory, set `TOTK_LAB_GRAPHICS_MANIFEST="$out/graphics.json"`
+in the environment of the Vulkan build command. CMake records the shader
+compiler, Mesa include root and both targets’ ordered absolute archive lists
+in `graphics-inputs.txt`. The script captures a missing manifest before
+compilation or verifies an existing one, then verifies again afterward.
+It includes kit WSI files, Vulkan and video headers, RADV, zlib and selected
+thin archive objects. Keep these files private. Review the first baseline
+separately. Indirect linker inputs, the host environment and unselected
+media libraries still require separate review.
 
-If your existing launch method needs PKG files, these optional commands build
-the basic and rename packages locally. Check that the respective title IDs
-`RPLB00001` and `RPLB00002` are free on the test console before installing.
-Use your existing EBOOT launch method for the separate native or Vulkan
-probes. Each is in its own `<target>_eboot/eboot.bin` directory.
+Use unique staging directories and check the title IDs against installed
+lab packages. Both diagnostic packages default to version `00.02`. Set
+`TOTK_LAB_VERSION` to a higher NN.NN value if needed.
 
 ```bash
 TOTK_LAB_BUILD="$out/readiness" TOTK_LAB_PACKAGE="$out/basic-pkg" \
-    bash scripts/package-diagnostic.sh
+    bash scripts/package-diagnostic.sh basic
+TOTK_LAB_BUILD="$out/readiness" TOTK_LAB_PACKAGE="$out/native-pkg" \
+    bash scripts/package-diagnostic.sh native
 TOTK_LAB_BUILD="$out/rename" TOTK_LAB_PACKAGE="$out/rename-pkg" \
     bash scripts/package-rename-probe.sh
 ```

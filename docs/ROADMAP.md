@@ -1,6 +1,6 @@
 # PS4 Pro milestone tracker
 
-[Detailed plan and acceptance criteria](PS4-PRO-BRINGUP-PLAN.md) · [M1–M7 audit and PS4 test guide](ANTIGRAVITY-PS4-TEST.md) · Target 1.4.3
+[Detailed plan and acceptance criteria](PS4-PRO-BRINGUP-PLAN.md) · [M1–M8 audit and PS4 test guide](ANTIGRAVITY-PS4-TEST.md) · Target 1.4.3
 
 The PS4 Pro package session verified basic and native single-run reports and
 rename journal append. PS4 staged Vulkan replay passed all 18 timed workloads,
@@ -10,21 +10,28 @@ timing repeatability open. [Console evidence](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30
 
 - [x] M0 Publish plan and record the hosted baseline at `d3797bc`.
 - [ ] M1 Basic and native diagnostics on PS4 Pro.
+  - [x] PS4 basic 11-suite and original native three-suite checks, plus the 900-second platform soak.
 - [ ] M2 Required services, dependency provenance and console save safety.
+  - [x] PS4 rename, replacement and directory sync. Hosted graphics input inventory and drift tests.
 - [ ] M3 Production memory integration and hardware validation (M1, M2).
+  - [x] Hosted watched writes into overlapping linear textures with rejected batch retry.
 - [ ] M4 Production kernel and scheduling (M2, M3).
+  - [x] [Hosted thread retirement, epoch resets and dispatch in the expanded native runner](ANTIGRAVITY-PS4-TEST.md#schema-5-diagnostics).
 - [ ] M5 Loader, storage and complete runtime link (M3, M4).
+  - [x] Hosted atomic replacement and backup recovery using platform files.
 - [ ] M6 Graphics capability and draw benchmark (M1, M2).
   - [x] [PS4 VideoOut 30-minute run, flips and color readback](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30-minute-videoout-result).
   - [x] [Hosted trace of the eight longest presentation intervals](ANTIGRAVITY-PS4-TEST.md#videoout-phase-trace).
   - [ ] VideoOut timing repeatability and direct host-memory import.
 - [ ] M7 NVN and graphics replay (M3, M6).
+  - [x] PS4 staged draw and readback across 18 workloads. Direct import failed.
   - [x] [Hosted layered BC1/BC3 replay, alias visibility and imported-memory comparison](M5-M6-BRINGUP.md#m7-layered-bc-replay-and-alias-visibility).
   - [x] [Hosted GPU block rendering for BC1 and BC3, including partial mip edges](M5-M6-BRINGUP.md#m7-gpu-block-render-passes).
   - [x] [Prioritized warmup admission under full-queue pressure](M5-M6-BRINGUP.md#m7-pipeline-warmup-under-queue-pressure).
   - [x] [Vulkan texture upload retry after injected submission rejection](M5-M6-BRINGUP.md#m7-texture-upload-retry).
   - [ ] Production replay, guest resource lifetime and PS4 RADV qualification.
 - [ ] M8 Controller, audio, video and services (M2, M4).
+  - [x] [Hosted stereo buffer ownership and simulated 30-minute input and media session](M8-M9-BRINGUP.md#buffer-ownership-and-extended-playback).
 - [ ] M9 Private boot through B13 (M5, M7, M8).
 - [ ] M10 Correct gameplay for 60 minutes (M9).
 - [ ] M11 Instrumentation and baseline traces (M10).

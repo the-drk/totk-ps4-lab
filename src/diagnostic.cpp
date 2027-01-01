@@ -96,7 +96,10 @@ int main(int argc, char **argv) {
     }
 #endif
     if (path && !lab_journal_open(&journal, path)) journal_failed = true;
-    emit("{\"schema\":4,\"event\":\"begin\",\"app\":\"totk-ps4-lab\",\"game_runtime\":false}");
+    char begin[160];
+    std::snprintf(begin, sizeof(begin), "{\"schema\":5,\"event\":\"begin\",\"app\":\"totk-ps4-lab\","
+        "\"game_runtime\":false,\"start_bytes\":%zu}", journal.bytes);
+    emit(begin);
     if (screen_failed) emit("{\"event\":\"error\",\"reason\":\"display_open\"}");
     pthread_t guard;
     if (pthread_create(&guard, nullptr, watchdog, nullptr)) {

@@ -13,9 +13,15 @@
 #include "ps4_kit.h"
 #include "diagnostic_screen.h"
 #endif
-extern "C" int lab_native_vm_test(void);
-extern "C" int lab_native_fiber_test(void);
-extern "C" int lab_native_image_test(void);
+extern "C" int lab_native_vm16_test(void);
+extern "C" int lab_native_image16_test(void);
+extern "C" int lab_fiber_test(void);
+extern "C" int lab_thread_identity_test(void);
+extern "C" int lab_native_vm16_epoch_test(void);
+extern "C" int lab_native_vm16_dispatch_test(void);
+extern "C" int lab_native_texture16_test(void);
+extern "C" int lab_media_playback_test(void);
+extern "C" int lab_native_recovery_test(void);
 namespace {
 std::atomic<bool> done{false};
 void *watchdog(void *) {
@@ -65,15 +71,25 @@ int main(int argc, char **argv) {
         if (journal.fd >= 0 && (!lab_journal_append(&journal, line) || !lab_journal_flush(&journal)))
             persistence_error = true;
     };
-    record("{\"event\":\"begin\",\"app\":\"native-candidates\",\"experimental\":true,\"game_runtime\":false}");
+    char line[192];
+    std::snprintf(line, sizeof(line), "{\"schema\":5,\"event\":\"begin\",\"app\":\"native-candidates\","
+        "\"experimental\":true,\"game_runtime\":false,\"start_bytes\":%zu}", journal.bytes);
+    record(line);
     const struct { const char *name; int (*run)(); } suites[] = {
-        {"native_vm16", lab_native_vm_test}, {"native_image16", lab_native_image_test},
-        {"migrating_fibers", lab_native_fiber_test}
+        {"native_vm16", lab_native_vm16_test},
+        {"native_image16", lab_native_image16_test},
+        {"migrating_fibers", lab_fiber_test},
+        {"thread_identity", lab_thread_identity_test},
+        {"native_vm16_epoch", lab_native_vm16_epoch_test},
+        {"native_vm16_dispatch", lab_native_vm16_dispatch_test},
+        {"native_texture16", lab_native_texture16_test},
+        {"media_playback", lab_media_playback_test},
+        {"native_recovery", lab_native_recovery_test},
     };
     constexpr unsigned total = sizeof(suites) / sizeof(suites[0]);
     unsigned completed = 0, failures = display_ok ? 0 : 1;
-    char line[192];
     for (const auto &suite : suites) {
+        if (failures || persistence_error) break;
         std::snprintf(line, sizeof(line), "{\"event\":\"suite_begin\",\"name\":\"%s\"}", suite.name);
         record(line);
 #ifdef TOTK_LAB_PS4
@@ -82,6 +98,7 @@ int main(int argc, char **argv) {
             ++failures;
         }
 #endif
+        if (failures || persistence_error) break;
         const int result = suite.run();
         ++completed;
         failures += result != 0;

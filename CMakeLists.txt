@@ -21,6 +21,11 @@ endif()
 add_executable(totk_lab_probe src/probe.cpp src/probe_log.c)
 target_compile_features(totk_lab_probe PRIVATE cxx_std_17)
 target_compile_options(totk_lab_probe PRIVATE -Wall -Wextra -Werror)
+set(media_playback_sources src/experimental/media_pcm.c src/experimental/media_session.c
+    src/experimental/pad_motion.c src/experimental/pad_report.c)
+set(native_texture_sources src/experimental/native_texture16.c src/experimental/native_dirty16.c
+    src/experimental/native_invalidate16.c src/experimental/native_vm16.c src/experimental/vm_epoch.c
+    src/experimental/resource_cache.c src/experimental/texture_cache.c)
 if(TOTK_LAB_PS4)
     add_executable(totk_lab_soak_probe src/probe.cpp src/probe_log.c)
     target_compile_features(totk_lab_soak_probe PRIVATE cxx_std_17)
@@ -54,6 +59,15 @@ else()
     add_test(NAME diagnostic_journal_contract COMMAND diagnostic_journal_contract)
     set_tests_properties(diagnostic_journal_contract PROPERTIES TIMEOUT 30)
 
+    find_package(Threads REQUIRED)
+    add_executable(media_playback_contract tests/media_playback_contract.c ${media_playback_sources})
+    add_executable(native_texture16_contract tests/native_texture16_contract.c ${native_texture_sources})
+    target_link_libraries(native_texture16_contract PRIVATE Threads::Threads)
+    foreach(target media_playback_contract native_texture16_contract)
+        target_include_directories(${target} PRIVATE src/experimental)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+        add_test(NAME hosted_${target} COMMAND ${target})
+    endforeach()
     add_executable(media_session_contract tests/media_session_contract.c src/experimental/media_session.c)
     add_executable(boot_checkpoint_contract tests/boot_checkpoint_contract.c
         src/experimental/boot_checkpoint.c src/diagnostic_journal.c)
@@ -388,6 +402,18 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         target_compile_definitions(vulkan_present_probe PRIVATE LAB_KIT_VULKAN)
         ps4_kit_app(vulkan_present_probe)
         ps4_kit_link_mesa(vulkan_present_probe)
+        # Keep link order and target-specific differences in the private inventory.
+        set(graphics_inputs "${LAB_GLSLANG_VALIDATOR}\n${PS4_MESA_SRC}/include\n")
+        foreach(probe vulkan_draw_probe vulkan_present_probe)
+            get_target_property(probe_libs ${probe} LINK_LIBRARIES)
+            string(APPEND graphics_inputs "[${probe}]\n")
+            foreach(lib IN LISTS probe_libs)
+                if(IS_ABSOLUTE "${lib}" AND lib MATCHES "[.]a$")
+                    string(APPEND graphics_inputs "${lib}\n")
+                endif()
+            endforeach()
+        endforeach()
+        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/graphics-inputs.txt" "${graphics_inputs}")
         target_link_options(vulkan_present_probe PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
@@ -591,24 +617,18 @@ if(TOTK_PC_SOURCE)
     target_compile_options(native_image16_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     # Separate opt-in hardware runner; never part of the basic package.
     add_executable(totk_lab_native_diagnostic src/native_diagnostic.cpp src/diagnostic_journal.c
-        src/experimental/native_vm16.c src/experimental/native_image16.c
+        ${native_texture_sources} ${media_playback_sources} src/experimental/native_image16.c
+        src/platform/process_posix.c src/platform/file_atomic_posix.c
         src/experimental/native_layout16.c src/experimental/fiber_posix.c
         src/experimental/fiber_switch_x86_64.S src/experimental/intr_posix.c
         src/platform/time_posix.c src/platform/thread_identity_posix.c tests/fiber_abi_x86_64.S)
     target_include_directories(totk_lab_native_diagnostic PRIVATE src src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_features(totk_lab_native_diagnostic PRIVATE cxx_std_17)
     target_compile_options(totk_lab_native_diagnostic PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
-    foreach(pair native_vm image fiber)
-        if(pair STREQUAL "native_vm")
-            set(candidate_source tests/native_vm16_contract.c)
-            set(candidate_entry lab_native_vm_test)
-        elseif(pair STREQUAL "image")
-            set(candidate_source tests/native_image16_contract.c)
-            set(candidate_entry lab_native_image_test)
-        else()
-            set(candidate_source tests/fiber_contract.c)
-            set(candidate_entry lab_native_fiber_test)
-        endif()
+    foreach(pair native_vm16 native_image16 fiber thread_identity native_vm16_epoch
+            native_vm16_dispatch native_texture16 media_playback native_recovery)
+        set(candidate_source tests/${pair}_contract.c)
+        set(candidate_entry lab_${pair}_test)
         add_library(native_diagnostic_${pair} OBJECT ${candidate_source})
         target_compile_definitions(native_diagnostic_${pair} PRIVATE main=${candidate_entry})
         target_include_directories(native_diagnostic_${pair} PRIVATE src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
