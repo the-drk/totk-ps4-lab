@@ -447,15 +447,17 @@ static void copy_texture_box(const Probe *probe, VkImage image, VkImageLayout ol
     VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
 }
 
+enum { RGBA_WRITEBACK_ROW_TEXELS = 20, RGBA_WRITEBACK_PITCH = RGBA_WRITEBACK_ROW_TEXELS * 4 };
+
 static void run_render_target_writeback(const Probe *probe) {
-    enum { WIDTH = 17, HEIGHT = 17, ROW_TEXELS = 20, ROW_BYTES = ROW_TEXELS * 4 };
+    enum { WIDTH = 17, HEIGHT = 17 };
     // The preceding graphics frame's fence retired the draw and full readback.
-    const VkBufferImageCopy region = {.bufferRowLength = ROW_TEXELS,
+    const VkBufferImageCopy region = {.bufferRowLength = RGBA_WRITEBACK_ROW_TEXELS,
         .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
         .imageExtent = {WIDTH, HEIGHT, 1}};
     copy_texture_box(probe, probe->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        &region, ROW_BYTES * HEIGHT);
-    lab_nvn_verify_render_target_writeback(probe->pixels, ROW_BYTES, WIDTH, HEIGHT);
+        &region, RGBA_WRITEBACK_PITCH * HEIGHT);
+    lab_nvn_verify_render_target_writeback(probe->pixels, RGBA_WRITEBACK_PITCH, WIDTH, HEIGHT);
     puts("PASS Vulkan render target to NVN writeback: rgba8=17x17 pitch=80");
 }
 #endif
@@ -627,7 +629,66 @@ enum { BC1_BLOCK = 4, BC1_BYTES = 8, BC1_IMAGE_BYTES = (SIDE / BC1_BLOCK) * (SID
     BC1_ROW_BYTES = SIDE / BC1_BLOCK * BC1_BYTES,
     BC1_PATCH_X = 28, BC1_PATCH_Y = 36 };
 
-static void stage_bc1(uint8_t *staging, uint8_t expected[PIXEL_BYTES]) {
+typedef struct {
+    uint8_t encoded[BC1_BYTES];
+    uint8_t pixels[BC1_BLOCK * BC1_BLOCK * 4];
+} Bc1RenderPatch;
+
+#ifdef LAB_PINNED_NVN_TEXTURE
+// The fixture only needs an exact opaque, two-endpoint BC1 block. Reject
+// colors that would need quantization or palette interpolation.
+static bool encode_exact_bc1(Bc1RenderPatch *patch) {
+    uint16_t colors[BC1_BLOCK * BC1_BLOCK];
+    uint16_t low = UINT16_MAX, high = 0;
+    for (unsigned i = 0; i < BC1_BLOCK * BC1_BLOCK; ++i) {
+        const uint8_t *rgba = &patch->pixels[i * 4];
+        const unsigned r = rgba[0] >> 3, g = rgba[1] >> 2, b = rgba[2] >> 3;
+        if (rgba[0] != ((r << 3) | (r >> 2)) || rgba[1] != ((g << 2) | (g >> 4))
+            || rgba[2] != ((b << 3) | (b >> 2)) || rgba[3] != 255) return false;
+        colors[i] = (uint16_t)((r << 11) | (g << 5) | b);
+        if (colors[i] < low) low = colors[i];
+        if (colors[i] > high) high = colors[i];
+    }
+    uint32_t selectors = 0;
+    for (unsigned i = 0; i < BC1_BLOCK * BC1_BLOCK; ++i) {
+        if (colors[i] == high) continue;
+        if (colors[i] != low) return false;
+        selectors |= UINT32_C(1) << (2 * i);
+    }
+    patch->encoded[0] = (uint8_t)high;
+    patch->encoded[1] = (uint8_t)(high >> 8);
+    patch->encoded[2] = (uint8_t)low;
+    patch->encoded[3] = (uint8_t)(low >> 8);
+    for (unsigned i = 0; i < 4; ++i)
+        patch->encoded[4 + i] = (uint8_t)(selectors >> (8 * i));
+    return true;
+}
+
+static void resolve_rendered_bc1_patch(const Probe *probe, Bc1RenderPatch *patch) {
+    // The fenced RGBA writeback left a 17x17 region with an 80-byte row pitch.
+    enum { PADDED_BC1_PITCH = 16 };
+    for (unsigned row = 0; row < BC1_BLOCK; ++row)
+        memcpy(patch->pixels + row * BC1_BLOCK * 4,
+            probe->pixels + row * RGBA_WRITEBACK_PITCH, BC1_BLOCK * 4);
+    REQUIRE(encode_exact_bc1(patch));
+    // The draw placed yellow in the first pixel and left the rest black.
+    const uint8_t reference_block[BC1_BYTES] = {0xe0, 0xff, 0, 0, 0x54, 0x55, 0x55, 0x55};
+    REQUIRE(!memcmp(patch->encoded, reference_block, BC1_BYTES));
+
+    uint8_t reference[BC1_IMAGE_BYTES] = {0};
+    const LabTextureRect box = {BC1_PATCH_X, BC1_PATCH_Y, BC1_BLOCK, BC1_BLOCK};
+    const size_t offset = box.y / BC1_BLOCK * BC1_ROW_BYTES + box.x / BC1_BLOCK * BC1_BYTES;
+    memcpy(reference + offset, reference_block, BC1_BYTES);
+    uint8_t padded[PADDED_BC1_PITCH];
+    memset(padded, 0xE3, sizeof(padded));
+    memcpy(padded, patch->encoded, BC1_BYTES);
+    lab_nvn_roundtrip_bc1_writeback(padded, sizeof(padded), box, reference);
+    memcpy(patch->encoded, padded, BC1_BYTES);
+}
+#endif
+
+static void stage_bc1(uint8_t *staging, uint8_t expected[PIXEL_BYTES],
+    const Bc1RenderPatch *rendered_patch) {
     static const uint16_t endpoints[] = {0xF800, 0x07E0, 0x001F, 0x0000};
     static const uint8_t colors[][4] = {{255, 0, 0, 255}, {0, 255, 0, 255},
         {0, 0, 255, 255}, {0, 0, 0, 255}};
@@ -649,13 +710,17 @@ static void stage_bc1(uint8_t *staging, uint8_t expected[PIXEL_BYTES]) {
         }
     }
 
-    // The second transfer rewrites one entire block with RGB565 yellow at index zero.
-    const uint8_t patch[BC1_BYTES] = {0xe0, 0xff};
+    const uint8_t yellow_block[BC1_BYTES] = {0xe0, 0xff};
     static const uint8_t yellow[4] = {255, 255, 0, 255};
-    memcpy(staging + BC1_IMAGE_BYTES, patch, sizeof(patch));
-    for (unsigned row = 0; row < BC1_BLOCK; ++row)
-        for (unsigned col = 0; col < BC1_BLOCK; ++col)
-            memcpy(expected + ((BC1_PATCH_Y + row) * SIDE + BC1_PATCH_X + col) * 4u, yellow, 4);
+    memcpy(staging + BC1_IMAGE_BYTES, rendered_patch ? rendered_patch->encoded : yellow_block,
+        BC1_BYTES);
+    for (unsigned row = 0; row < BC1_BLOCK; ++row) {
+        for (unsigned col = 0; col < BC1_BLOCK; ++col) {
+            const unsigned pixel = row * BC1_BLOCK + col;
+            memcpy(expected + ((BC1_PATCH_Y + row) * SIDE + BC1_PATCH_X + col) * 4u,
+                rendered_patch ? rendered_patch->pixels + pixel * 4u : yellow, 4);
+        }
+    }
 }
 
 static void stage_rgba(void *mapped, uint8_t expected[PIXEL_BYTES]) {
@@ -675,7 +740,8 @@ static void stage_rgba(void *mapped, uint8_t expected[PIXEL_BYTES]) {
 #endif
 }
 
-static void run_texture_upload(const Probe *probe, DeviceChoice choice, int compressed, int copy_bc1_back) {
+static void run_texture_upload(const Probe *probe, DeviceChoice choice, int compressed,
+    int copy_bc1_back, const Bc1RenderPatch *rendered_patch) {
     const VkFormat texture_format = compressed ? bc1_format : format;
     const size_t staging_bytes = compressed ? BC1_ROW_BYTES : PIXEL_BYTES;
     VkBufferCreateInfo staging_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -691,7 +757,7 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
     VK_CHECK(vkMapMemory(probe->device, staging_mem, 0, VK_WHOLE_SIZE, 0, &mapped));
     uint8_t expected[PIXEL_BYTES];
     uint8_t bc1_source[BC1_IMAGE_BYTES + BC1_BYTES];
-    if (compressed) stage_bc1(bc1_source, expected);
+    if (compressed) stage_bc1(bc1_source, expected, rendered_patch);
     else stage_rgba(mapped, expected);
     VkMappedMemoryRange flush_range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
         .memory = staging_mem, .size = VK_WHOLE_SIZE};
@@ -866,7 +932,7 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
             bc1_source + BC1_IMAGE_BYTES, BC1_BYTES);
         copy_texture_box(probe, texture, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             &region, row_bytes * (box.h / BC1_BLOCK));
-        lab_nvn_verify_bc1_writeback(probe->pixels, row_bytes, box, bc1_source);
+        lab_nvn_roundtrip_bc1_writeback(probe->pixels, row_bytes, box, bc1_source);
         puts("PASS Vulkan BC1 to NVN writeback: blocks=3x3 pitch=32");
     }
 #endif
@@ -878,6 +944,8 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
     vkDestroyImageView(probe->device, tex_view, NULL);
     vkDestroyImage(probe->device, texture, NULL);
     vkFreeMemory(probe->device, tex_mem, NULL);
+    if (rendered_patch)
+        puts("PASS rendered RGBA to BC1 through NVN storage and Vulkan sampling");
     if (compressed) {
         printf("PASS BC1 bounded staging and sampler readback: buffer=%zu image=%u copies=%u\n",
             staging_bytes, (unsigned)BC1_IMAGE_BYTES, copies);
@@ -1643,17 +1711,22 @@ int main(void) {
         .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK_CHECK(vkCreateQueryPool(probe.device, &query_info, NULL, &probe.timestamps));
     run_compute(&probe);
-    run_texture_upload(&probe, choice, 0, 0);
-    int copy_bc1_back = 0;
-#ifdef LAB_PINNED_NVN_TEXTURE
-    copy_bc1_back = (bc1_properties.optimalTilingFeatures & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) != 0;
+    run_texture_upload(&probe, choice, 0, 0, NULL);
+#ifndef LAB_PINNED_NVN_TEXTURE
+    if (bc1) run_texture_upload(&probe, choice, 1, 0, NULL);
 #endif
-    if (bc1) run_texture_upload(&probe, choice, 1, copy_bc1_back);
     run_descriptor_replay(&probe, choice);
     run_host_memory_import(&probe, choice, get_host_pointer_properties);
     run_frame(&probe, choice, 0, 0, 0);
 #ifdef LAB_PINNED_NVN_TEXTURE
     run_render_target_writeback(&probe);
+    if (bc1) {
+        Bc1RenderPatch patch;
+        resolve_rendered_bc1_patch(&probe, &patch);
+        const int copy_bc1_back =
+            (bc1_properties.optimalTilingFeatures & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) != 0;
+        run_texture_upload(&probe, choice, 1, copy_bc1_back, &patch);
+    }
 #endif
     const unsigned draws[] = {100, 500, 1000, 2500};
     for (size_t i = 0; i < sizeof(draws) / sizeof(*draws); ++i) {

@@ -225,7 +225,7 @@ void lab_nvn_verify_render_target_writeback(const uint8_t *pixels, size_t pitch,
     free(linear);
 }
 
-void lab_nvn_verify_bc1_writeback(uint8_t *pixels, size_t pitch, LabTextureRect box,
+void lab_nvn_roundtrip_bc1_writeback(uint8_t *pixels, size_t pitch, LabTextureRect box,
     const uint8_t *encoded_reference) {
     enum { BLOCK = 4, BLOCK_BYTES = 8, BC_ROWS = SIDE / BLOCK,
         BC_ROW_BYTES = BC_ROWS * BLOCK_BYTES, BC_LAYER_BYTES = BC_ROWS * BC_ROW_BYTES,
@@ -262,4 +262,5 @@ void lab_nvn_verify_bc1_writeback(uint8_t *pixels, size_t pitch, LabTextureRect 
             CHECK(returned[y * pitch + x] == expected);
         }
     }
+    memcpy(pixels, returned, pitch * height);
 }

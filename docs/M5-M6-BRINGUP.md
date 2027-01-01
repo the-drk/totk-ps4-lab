@@ -635,5 +635,12 @@ remaining encoded blocks in the box, row padding, untouched destination
 blocks and the sibling layer. The copy follows fence retirement and
 checks Vulkan synchronization with the same validation lane as RGBA8.
 
-This validates compressed image transfer and storage. Encoding a drawn
-RGBA render target into BC1 and production NVN writeback remain open.
+This validates compressed image transfer and storage. Both hosted paths
+also encode a 4 × 4 RGBA block taken from the fenced render-target readback.
+The fixture encoder accepts at most two opaque, exactly representable RGB565
+colors per block. It checks the encoded bytes against a separately specified
+yellow-and-black BC1 block, then round-trips them through NVN block-linear
+storage. The returned bytes replace one block of the Vulkan BC1 texture.
+The sampler compares the new block against the original rendered pixels and
+checks every neighboring pixel. A general encoder, GPU-side resolve and
+production NVN writeback remain open.
