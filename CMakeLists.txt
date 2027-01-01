@@ -69,6 +69,13 @@ else()
         add_test(NAME hosted_${target} COMMAND ${target})
     endforeach()
     add_executable(media_session_contract tests/media_session_contract.c src/experimental/media_session.c)
+    add_executable(boot_session_contract tests/boot_session_contract.c
+        src/experimental/boot_checkpoint.c src/diagnostic_journal.c src/experimental/media_session.c
+        src/experimental/module_manifest.c src/experimental/native_image16.c
+        src/experimental/native_layout16.c src/experimental/native_vm16.c src/experimental/resource_cache.c)
+    target_include_directories(boot_session_contract PRIVATE src/experimental)
+    target_compile_options(boot_session_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+    target_link_libraries(boot_session_contract PRIVATE Threads::Threads)
     add_executable(boot_checkpoint_contract tests/boot_checkpoint_contract.c
         src/experimental/boot_checkpoint.c src/diagnostic_journal.c)
     add_executable(pipeline_warmup_contract tests/pipeline_warmup_contract.c
@@ -280,6 +287,10 @@ else()
     endforeach()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME hosted_media_session_contract COMMAND media_session_contract)
+    add_test(NAME hosted_boot_session_contract COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_boot_session.py" "$<TARGET_FILE:boot_session_contract>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_boot_checkpoints.py")
+    set_tests_properties(hosted_boot_session_contract PROPERTIES TIMEOUT 120)
     add_test(NAME hosted_boot_checkpoint_contract COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_boot_checkpoint_contract.py"
         "$<TARGET_FILE:boot_checkpoint_contract>"

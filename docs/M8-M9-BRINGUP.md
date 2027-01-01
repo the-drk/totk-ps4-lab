@@ -123,6 +123,8 @@ video device queueing, or presentation timing.
 
 ## M9 checkpoint journal
 
+See the [integrated hosted session and M10 comparison guide](M9-M10-REHEARSAL.md) for three fresh launches, per-stage timing and synthetic persistence checks.
+
 The asset-free writer creates one new file per launch and flushes entry and
 completion records for each checkpoint from B00 through B13. Each record
 carries monotonic elapsed nanoseconds and a caller-supplied byte count.
