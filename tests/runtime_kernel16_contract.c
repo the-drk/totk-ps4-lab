@@ -1,5 +1,6 @@
 // Synthetic guest entry points, unmodified pinned scheduler, registry and dispatch.
 #include "kernel.h"
+#include "runtime_kernel16_loader.h"
 #include "fiber_fault.h"
 #include "platform.h"
 #include "prof.h"
@@ -345,6 +346,13 @@ static void identity_controls(void) {
 }
 
 int main(int argc, char **argv) {
+#ifdef LAB_SYNTHETIC_LOADER
+    const char *failure = lab_kernel16_load(getenv("LAB_KERNEL_MODULE"));
+    if (failure) {
+        fprintf(stderr, "REJECT module %s\n", failure);
+        return 64;
+    }
+#endif
     identity_controls();
     lab_inherit_mode = argc == 3 && !strcmp(argv[1], "inherit");
     CHECK(lab_inherit_mode || argc == 2 || (argc == 4 && (!strcmp(argv[2], "seed") || !strcmp(argv[2], "restore"))));
@@ -373,6 +381,9 @@ int main(int argc, char **argv) {
     CHECK(lab_arena16_destroy(kernel_arena) && lab_vm16_free(kernel_stack));
     CHECK(rt_dispatch_reroute(ENTRY, fiber_entry));
     lab_kernel16_storage_cleanup();
+#ifdef LAB_SYNTHETIC_LOADER
+    lab_kernel16_unload();
+#endif
     if (lab_inherit_mode) {
         // argv[2] is the expected result: 1 for the pinned baseline, 0 with the backport.
         unsigned seen = atomic_load(&middle_seen);

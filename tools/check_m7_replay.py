@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+"""Verify complete hosted M7 replay logs from the pinned Vulkan fixture."""
+import argparse
+from collections import Counter
+from pathlib import Path
+import re
+
+REQUIRED = (
+    "PASS pinned NVN texel entry points and cache-driven Vulkan upload",
+    "PASS Vulkan pipeline cache file roundtrip and readback",
+    "PASS double-buffered descriptors and replay-slot reuse after fence",
+    "PASS depth and additive blend readback",
+    "PASS rendered RGBA to BC1 through NVN storage and Vulkan sampling",
+    "PASS Vulkan render target to NVN writeback: rgba8=17x17 pitch=80",
+    "PASS BC1 bounded staging and sampler readback: buffer=128 image=2048 copies=17",
+    "PASS GPU block pass bytes=8 mip=0 layer=1 blocks=63 sampled=180",
+    "PASS GPU block pass bytes=16 mip=0 layer=1 blocks=63 sampled=180",
+    "PASS GPU block pass bytes=8 mip=1 layer=1 blocks=63 sampled=45",
+    "PASS GPU block pass bytes=16 mip=1 layer=1 blocks=63 sampled=45",
+    "PASS GPU block NVN roundtrip bytes=8 mip=1 layers=3",
+    "PASS GPU block NVN roundtrip bytes=16 mip=1 layers=3",
+    "PASS offscreen Vulkan draw and readback",
+    "pipeline_warmup_queue=4 pipeline_cold_misses=1 pipeline_warm_hits=1",
+    "recorder_ring_capacity=2 recorder_ring_backpressure=1 recorder_ring_fence_reused=4",
+)
+DRAWS = [(count, sample, rewrites) for count in (100, 500, 1000, 2500)
+         for sample in range(3) for rewrites in ((0, 38) if count >= 1000 else (0,))]
+
+
+def verify(log):
+    error = re.search(r"Validation Error|VUID-|SYNC-HAZARD|runtime error:|AddressSanitizer", log)
+    if error:
+        raise ValueError(f"diagnostic found: {error.group()}")
+    lines = Counter(log.splitlines())
+    for required in REQUIRED:
+        if lines[required] != 1:
+            raise ValueError(f"expected exactly one {required}")
+    imported = re.findall(r"^host_import_min_alignment=[1-9]\d* host_memory_import=PASS$", log, re.M)
+    unavailable = "SKIP host-memory import: VK_EXT_external_memory_host unavailable"
+    if len(imported) + lines[unavailable] != 1:
+        raise ValueError("missing or conflicting host import status")
+    for line in lines:
+        if line.startswith("SKIP") and line != unavailable:
+            raise ValueError(line)
+    for mode, expected in (("alias", 1), ("import", len(imported))):
+        for block in (8, 16):
+            marker = f"PASS layered Vulkan {mode} block_bytes={block} layers=3 checked=2304"
+            if lines[marker] != expected:
+                raise ValueError(f"expected {expected} instances of {marker}")
+    draws = []
+    for line in log.splitlines():
+        if line.startswith("draws="):
+            match = re.match(r"draws=(\d+) sample=(\d+) uniform_rewrites=(\d+) ", line)
+            if not match:
+                raise ValueError(f"invalid draw record {line}")
+            draws.append(tuple(map(int, match.groups())))
+    if draws != DRAWS:
+        raise ValueError("missing, duplicate or out-of-order draw workload")
+    return bool(imported)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("logs", type=Path, nargs="+")
+    for path in parser.parse_args().logs:
+        try:
+            direct = verify(path.read_text())
+        except ValueError as exc:
+            parser.error(f"{path}: {exc}")
+        print(f"PASS {path.name} workloads={len(DRAWS)} host_import={direct}")

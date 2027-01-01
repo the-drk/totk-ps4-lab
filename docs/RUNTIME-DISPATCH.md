@@ -133,7 +133,8 @@ ctest --test-dir build/dispatch -R '^upstream_runtime_reroute16_' --repeat until
 Build with the same Clang configuration shown above.
 
 ```bash
-cmake --build build/dispatch --target runtime_kernel16_contract runtime_kernel16_inherit_candidate
+cmake --build build/dispatch --target runtime_kernel16_contract runtime_kernel16_inherit_candidate \
+    runtime_kernel16_integrated_candidate runtime_kernel16_integrated_serialized_candidate
 ctest --test-dir build/dispatch -R '^upstream_runtime_kernel16_' --repeat until-fail:10 --output-on-failure
 ```
 
@@ -213,6 +214,37 @@ adopted patches, the inheritance fix and the combined save candidate.
 Each runs the three modes, the two-process restart and the inheritance case.
 The pinned targets stay as the baseline. These are Linux executables with
 the fixtures listed above, not a console runtime link.
+
+Both candidates now run an M5 synthetic startup test in the kernel process.
+Before arena setup, the harness reads a RELR table and a data module through
+the bounded RomFS index, requires a read-ahead hit, verifies both entries
+against the fixture manifest, then relocates and seals a 16 KiB data image.
+A required data import selects one byte through the relocated pointer.
+The guest uses that byte as the shift in its save pattern. The image stays
+mapped through thread teardown. Guest functions are still statically linked.
+
+With `-DTOTK_LAB_HOST_ZSTD=ON`, the harness packages the two resources
+in a single Zstandard frame, decodes it into a bounded read-only image
+and copies out the bytes before indexing. This configuration also rejects
+a truncated frame and an incorrect decoded length before profile setup.
+The default build uses plain bytes and needs no Zstandard library.
+
+From a hosted dispatch build with the pinned runtime configured, run
+
+```sh
+cmake --build build/dispatch --target runtime_kernel16_integrated_candidate runtime_kernel16_integrated_serialized_candidate
+ctest --test-dir build/dispatch -R '^upstream_runtime_kernel16_integrated.*_loader$' --output-on-failure
+```
+
+For each executable, the driver seeds two separate profiles in mode 0.
+The default module selects shift 8 and the alternate relocates to shift 7.
+Fresh processes in modes 2 and 1 reopen each save. Python independently
+checks all 16,437 bytes after every launch, transaction cleanup, IPC progress
+and the 39-thread completion marker. Eight negative launches must return 64
+with the expected rejection and leave an empty directory. They cover version,
+build ID, stale generation, checksum, RELR target, pointer into zero-fill,
+missing export and symbol kind. The manifest checks synthetic consistency
+only. Hardware startup and executable module linking remain open.
 
 The serialized candidate also runs the descriptor-size path verified by
 the console rename probe. Its fault-profile restart test feeds incorrect

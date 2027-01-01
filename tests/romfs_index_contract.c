@@ -127,8 +127,25 @@ int main(void) {
     CHECK(bytes == 0);
     puts("PASS romfs index serves synthetic resources and checks bounds");
 
+    // A small caller buffer can still prefetch the larger next entry.
+    CHECK(lab_romfs_index_read_cached(&index, backing, sizeof(backing), GENERATION,
+        sources[0].path, out, 16, &bytes) == LAB_ROMFS_OK);
+    CHECK(bytes == 16 && !memcmp(out, backing, bytes));
+    CHECK(index.cache.prefetched_bytes == 24 && index.cache.backing_reads == 2);
+    CHECK(lab_romfs_index_read_cached(&index, backing, sizeof(backing), GENERATION,
+        sources[1].path, out, sizeof(out), &bytes) == LAB_ROMFS_OK);
+    CHECK(bytes == 24 && !memcmp(out, backing + 32, bytes) && out[24] == 0);
+    CHECK(index.cache.hits == 1 && lab_resource_cache_retained(&index.cache) == 40);
+    memset(out, 0xAA, sizeof(out));
+    CHECK(lab_romfs_index_read_cached(&index, backing, sizeof(backing), NEXT_GENERATION,
+        sources[1].path, out, sizeof(out), &bytes) == LAB_ROMFS_STALE);
+    CHECK(!bytes && out[0] == 0xAA && index.cache.hits == 1);
+
     // A changed backing byte fails the indexed checksum.
     backing[33] ^= 0x20;
+    CHECK(lab_romfs_index_read_cached(&index, backing, sizeof(backing), GENERATION,
+        sources[1].path, out, sizeof(out), &bytes) == LAB_ROMFS_CORRUPT);
+    CHECK(!bytes && out[0] == 0xAA && index.cache.hits == 1);
     CHECK(lab_romfs_index_read(&index, backing, sizeof(backing), GENERATION,
         sources[1].path, out, sizeof(out), &bytes) == LAB_ROMFS_CORRUPT);
     CHECK(bytes == 0);
@@ -146,6 +163,12 @@ int main(void) {
     fill_backing(91);
     CHECK(lab_romfs_index_build(&index, backing, sizeof(backing),
         NEXT_GENERATION, sources, 3) == LAB_ROMFS_OK);
+    CHECK(!index.cache.hits && !lab_resource_cache_retained(&index.cache));
+    CHECK(lab_resource_cache_reclaim(&index.cache, 16) == 0);
+    CHECK(lab_romfs_index_read_cached(&index, backing, sizeof(backing), NEXT_GENERATION,
+        sources[0].path, out, sizeof(out), &bytes) == LAB_ROMFS_OK);
+    CHECK(bytes == 16 && !memcmp(out, backing, bytes) && index.cache.misses == 1);
+    CHECK(lab_resource_cache_retained(&index.cache) == 16 && !index.cache.prefetched_bytes);
     CHECK(index.builds == 2 && expect_read(&index, NEXT_GENERATION,
         sources[0].path, 0, 16));
     CHECK(lab_romfs_index_read(&index, backing, sizeof(backing), GENERATION,
@@ -157,6 +180,9 @@ int main(void) {
     // Explicit invalidation requires a rebuild before any read.
     CHECK(lab_romfs_index_invalidate(&index) == LAB_ROMFS_OK);
     CHECK(!index.built && index.count == 0);
+    CHECK(!lab_resource_cache_retained(&index.cache));
+    CHECK(lab_romfs_index_read_cached(&index, backing, sizeof(backing), NEXT_GENERATION,
+        sources[0].path, out, sizeof(out), &bytes) == LAB_ROMFS_INVALID);
     CHECK(lab_romfs_index_read(&index, backing, sizeof(backing),
         NEXT_GENERATION, sources[0].path, out, sizeof(out), &bytes)
         == LAB_ROMFS_INVALID);

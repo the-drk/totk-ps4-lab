@@ -264,3 +264,30 @@ void lab_nvn_roundtrip_bc1_writeback(uint8_t *pixels, size_t pitch, LabTextureRe
     }
     memcpy(pixels, returned, pitch * height);
 }
+
+// Roundtrip every layer through the pinned block-linear converter. Use a
+// separate output so a missing read cannot pass by retaining the input.
+void lab_nvn_layered_blocks(uint8_t *pixels, unsigned block_bytes) {
+    nvn_texdesc desc = replay_desc;
+    desc.width = 9;
+    desc.height = 5;
+    desc.depth = 3;
+    desc.format = block_bytes == 8 ? NVN_FORMAT_RGBA_DXT1 : NVN_FORMAT_RGBA_DXT5;
+    nvn_texlayout layout;
+    nvn_tex_layout(&desc, &layout);
+    CHECK(layout.layers == 3 && layout.bpb == block_bytes);
+    CHECK(layout.layer_size && layout.size == 3 * layout.layer_size && layout.size <= 16384);
+    uint8_t *storage = malloc(layout.size);
+    CHECK(storage);
+    memset(storage, 0x37, layout.size);
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK(!nvn_texels_box(&desc, 0, i, 0, 0, 0, 3 * block_bytes, 2,
+            storage, pixels + i * 256, 64, false));
+    uint8_t result[768];
+    memset(result, 0xa5, sizeof(result));
+    for (unsigned i = 0; i < 3; ++i)
+        CHECK(!nvn_texels_box(&desc, 0, i, 0, 0, 0, 3 * block_bytes, 2,
+            storage, result + i * 256, 64, true));
+    CHECK(!memcmp(result, pixels, sizeof(result)));
+    free(storage);
+}

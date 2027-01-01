@@ -1,6 +1,7 @@
 #ifndef LAB_ROMFS_INDEX_H
 #define LAB_ROMFS_INDEX_H
 
+#include "resource_cache.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -34,6 +35,7 @@ typedef struct {
     uint32_t count;
     LabRomfsEntry entries[LAB_ROMFS_MAX_FILES];
     unsigned builds;
+    LabResourceCache cache;
 } LabRomfsIndex;
 
 typedef enum {
@@ -59,6 +61,13 @@ LabRomfsResult lab_romfs_index_build(LabRomfsIndex *index,
 // leaves outputs cleared. Backing bytes that no longer match the indexed
 // checksum return CORRUPT.
 LabRomfsResult lab_romfs_index_read(const LabRomfsIndex *index,
+    const uint8_t *backing, size_t backing_size, uint64_t active_generation,
+    const char *path, uint8_t *out, size_t out_capacity, size_t *out_bytes);
+
+// Cached reads use the index generation as the cache identity. Rebuild and
+// invalidation discard all cached data. Set the budget with
+// lab_resource_cache_reclaim(&index->cache, bytes) after each build.
+LabRomfsResult lab_romfs_index_read_cached(LabRomfsIndex *index,
     const uint8_t *backing, size_t backing_size, uint64_t active_generation,
     const char *path, uint8_t *out, size_t out_capacity, size_t *out_bytes);
 

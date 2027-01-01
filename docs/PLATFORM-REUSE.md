@@ -184,6 +184,52 @@ workload-specific observations. The upstream notes record different tracks
 between measurements and pre-recorded pipelines in the later build.
 [Controller lifecycle and performance notes](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/README.md#does-it-work)
 
+### Follow-up after layered BC transfers
+
+The default branch still points to `7e2638a`. The [MIT license](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/LICENSE)
+covers the project's own code. Check third-party notices separately.
+This review imported no source into the lab.
+
+**M7 GPU block writes.** The [backend](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L2490-L2593)
+handles a shader that already produces packed blocks. For one mip and layer
+it creates a temporary color attachment with one texel per 4 × 4 block.
+It copies existing blocks through a buffer into the attachment before
+drawing and transfers them back at pass end. Loading first preserves
+untouched blocks. This technique requires a producer of valid block data.
+It cannot automatically compress ordinary RGBA output.
+
+The [lab transfer fixture](M5-M6-BRINGUP.md#m7-layered-bc-replay-and-alias-visibility)
+already covers padded BC1 and BC3 transfers. A useful next test would render
+one synthetic block into the middle layer of the 9 × 5 array using a 3 × 2
+attachment. Try R32G32_UINT for BC1 and R32G32B32A32_UINT for BC3. Compare
+the changed block, the five untouched blocks and both neighboring layers,
+then sample the resulting colors. Repeat at a nonzero mip. Fence temporary
+storage and [invalidate pending destinations on destruction](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L8008-L8012).
+A Vulkan format query on llvmpipe LLVM 19.1.7 accepted both optimal integer
+attachments with transfer source and destination usage, plus both sampled BC
+formats with both transfer usages. This was a capability check only. The [subsequent hosted render test](M5-M6-BRINGUP.md#m7-gpu-block-render-passes)
+exercises the clipped edge at both mip levels. PS4 support remains unverified.
+
+**M4 allocator conflict.** The [emergency reserve](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L8120-L8136)
+can release 24 MiB via [dev_free](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L722-L726),
+which calls `vkFreeMemory`. Do not adapt that callback directly to the newer
+kit's [patch 0037](#m4-and-m6-driver-compatibility). It prohibits Vulkan calls
+inside the callback because RADV locks may be held. Test reclaiming unused
+direct memory outside Vulkan and defer GPU cleanup to a safe point. The
+reserve size needs independent measurement.
+
+**M7 warmup.** [pipe_ahead.h](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/pipe_ahead.h) distinguishes
+previously drawn or created programs, file-load hints and predictions.
+Test priority under a full four-entry lab queue using synthetic file events.
+A prediction must never displace a required draw. Track rejected hints,
+late builds and stalls separately across identical cold and warm workloads.
+
+**M8 localization.** Compiled the upstream [standalone test](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/tests/menu_lang_test.c)
+with its [two synthetic profile defines](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/tests/test_menu_lang.py) on Linux
+under Clang ASan and UBSan. Rows, format strings, lengths and language
+selection passed. Controller and settings calls are stubbed. Applet input
+recovery remains untested.
+
 ### Platform layer (same commit)
 
 | Milestone | Finding | Effect on the lab |
@@ -230,8 +276,8 @@ Recommended next reuse, in order: evaluate a controlled kit update after the
 current console baseline for the async present hooks and GPU load measurement.
 The source pin stays at `a08476d`, so the upstream save and profile changes
 still need a separate upgrade audit, and the console save durability gate
-remains open. Remaining device-free test patterns include the PC runtime
-upload-failure and pipeline-cache checks.
+remains open. PC runtime upload-failure and pipeline-cache checks remain
+useful device-free test patterns.
 
 ### Optional external motion check
 
@@ -272,3 +318,67 @@ Not shown: that any shipped signature matches a TOTK routine (the probe learns i
 routines or PLT sites work with this runtime, that the hooks compile with PS4 flags, or any speed gain. Real use also
 needs relocated module images (the probe's module has no relocations) and the project's own private game files.
 Any code taken from that project needs its MIT notice.
+
+## Odyssey credits follow-up
+
+[Credits reviewed at 015d9a4](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/CREDITS.md).
+This review covers the linked GitHub projects. Only the standalone pitch
+helper was executed. No external code was added or dependency pin changed.
+
+### M7 copy layout and coherence
+
+The strongest small candidate is the MIT [d2r-mobile pitch helper](https://github.com/jhaizhou-ops/d2r-mobile/blob/13fe1eddf8377c59b90ee943922cf340d875abcb/dm/gfx/nvn/nvn_copy_pitch.h).
+Its [C test](https://github.com/jhaizhou-ops/d2r-mobile/blob/13fe1eddf8377c59b90ee943922cf340d875abcb/dm/gfx/tests/t_copy_pitch.c)
+passed standalone on Linux with UBSan. A separate Python integer calculation
+agreed on success or rejection and every accepted row, image and extent
+across 4,800 cases. The Cartesian product used 4 × 4 blocks, widths
+1/4/5/9/257, heights 1/4/7/33, depths 0/1/3/7, bytes per block 8/16,
+row strides -1/0/32/64/128/INT64_MAX and image strides -1/0/64/256/INT64_MAX.
+Zero stride selects tight packing and zero depth counts as one layer.
+
+Use this as an independent comparison for layered compressed transfers.
+For 9 × 5 × 3 at 16 bytes per block the tight row/image/extent are
+48/96/288 bytes. With 64/256 strides the allocation extent is 768 bytes,
+but the last payload ends at byte offset 624 exclusive. Test both limits
+and preserve padding. Do not assume every API requires the trailing padding.
+The existing linear target test addresses a different question about builder
+stride. Preserve MIT notices if adopting the helper.
+
+- [nxnative alias test](https://github.com/seedds/nxnative/blob/b70d5eefabf5e4bafcf5c41bd50e70c238f5343a/dm/gfx/tests/t_copy_alias.m)
+  and [compressed copy test](https://github.com/seedds/nxnative/blob/b70d5eefabf5e4bafcf5c41bd50e70c238f5343a/dm/gfx/tests/t_compressed_copy.m)
+  are MIT Metal tests. Reproduce the ordering checks on Vulkan with synthetic
+  bytes, especially a write through one view followed by a read through an
+  alias. Keep the Apple backend out of the build.
+- [LASRecomp differential tests](https://github.com/peiikai/LASRecomp/blob/f637469b2d36ad392f7299983702b102fd54ba86/tools/test_astc.c)
+  compare synthetic ASTC blocks with Arm astcenc. Use the MIT test design
+  with a separately pinned host reference and the existing decoder. The
+  lab's PC pin already includes serial and threaded ASTC implementations.
+- [deko3d](https://github.com/devkitPro/deko3d/blob/373bfd43d8b2d805fa2eb7d406dbb823032df958/source/dk_image.cpp)
+  (zlib) supplies a second reference for mip dimensions in block units.
+  MacNativeGames carries multiple game-specific copies of d2r graphics.
+  Prefer the smaller upstream tests. [PC upstream](https://github.com/valentderah/totk-pc-recomp/compare/a08476d1d70f9b88148bf60b630d14201d849fcb...4d502eaa00c2af38cf192f66558fffe9da01c9df)
+  was 790 commits ahead of the lab pin. Review individual changes separately.
+
+### M4 and M6 driver compatibility
+
+Both kit repositories resolved to a591304, [18 commits beyond the pin](https://github.com/the-drk/ps4-kit/compare/e06a0151b4cf139b4184152061d57d43a1476cd9...a59130492a134443ba7ce747e56968127fe11142).
+[Kit patch 0037](https://github.com/iHaiDeeZ/ps4-kit/blob/a59130492a134443ba7ce747e56968127fe11142/gpu/mesa-patches/0037-PS4-ac_ps4_reclaim_memory-the-app-is-asked-for-memor.patch)
+and [Odyssey's driver patch](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/ps4/driver.patch)
+both edit the same bad9a36 base of ac_ps4_drm.c around buffer allocation.
+The kit requests a byte count via ac_ps4_reclaim_memory(size). Odyssey uses
+ac_ps4_app_give() as a boolean. Avoid stacking these changes blindly.
+Test a single callback contract under simulated allocation failure first.
+The kit callback can run while RADV holds locks. Never call Vulkan there.
+Only count direct memory actually returned to the shared pool. Evicting
+entries from the hosted byte cache alone cannot satisfy that requirement.
+
+### Other dependencies
+
+[FSR 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR/blob/a21ffb8f6c13233ba336352bdff293894c706575/ffx-fsr/ffx_fsr1.h)
+(MIT) is a candidate for a synthetic 540p/720p scene upscale before the
+full-resolution UI pass. Measure its GPU cost separately. Defer FidelityFX
+SDK optical flow and ps5-fgng until native frame timing is known. The latter
+has a GPLv3 project license, so verify any MIT exception per file.
+OpenOrbis, PacBrew and LibOrbisPkg remain build and validation dependencies.
+KhronosGroup is an organization link. PromptFont is an optional OFL glyph
+source. None establishes hardware performance or closes a runtime gate.

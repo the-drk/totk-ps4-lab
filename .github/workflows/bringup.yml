@@ -290,6 +290,7 @@ jobs:
             grep -q '^PASS Vulkan pipeline cache file roundtrip and readback' "$cache_dir/write-failure.log"
             test -d "$TOTK_LAB_PIPELINE_CACHE"
             test -z "$(find "$cache_dir" -maxdepth 1 -name 'blocked-pipeline.bin.*.tmp' -print)"
+            python3 tools/check_m7_replay.py "$cache_dir/"*.log
             if grep -E 'Validation Error|VUID-|SYNC-HAZARD' "$cache_dir/"*.log; then exit 1; fi
           done
           unset TOTK_LAB_PIPELINE_CACHE

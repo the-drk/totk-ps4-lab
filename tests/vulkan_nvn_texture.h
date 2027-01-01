@@ -31,4 +31,7 @@ void lab_nvn_verify_render_target_writeback(const uint8_t *pixels, size_t pitch,
 void lab_nvn_roundtrip_bc1_writeback(uint8_t *pixels, size_t pitch, LabTextureRect box,
     const uint8_t *encoded_reference);
 
+// Three 9x5 layers with 64-byte rows and 256-byte layer stride.
+void lab_nvn_layered_blocks(uint8_t *pixels, unsigned block_bytes);
+
 #endif

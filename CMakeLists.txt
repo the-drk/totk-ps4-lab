@@ -143,6 +143,9 @@ else()
     add_test(NAME hosted_pad_report_contract COMMAND pad_report_contract)
     set_tests_properties(hosted_pad_report_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS pad report contract: decoded=11 rejected=4")
+    add_executable(block_transfer_contract tests/block_transfer_contract.c src/experimental/block_transfer.c)
+    target_include_directories(block_transfer_contract PRIVATE src/experimental)
+    add_test(NAME hosted_block_transfer_contract COMMAND block_transfer_contract)
     add_executable(compressed_target_contract tests/compressed_target_contract.c
         src/experimental/compressed_target.c)
     target_include_directories(compressed_target_contract PRIVATE src/experimental)
@@ -216,7 +219,7 @@ else()
     set_tests_properties(hosted_save_snapshot_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS save snapshot contract: commits=2 backups=1 unchanged=3 rejected=10")
     add_executable(romfs_index_contract tests/romfs_index_contract.c
-        src/experimental/romfs_index.c)
+        src/experimental/romfs_index.c src/experimental/resource_cache.c)
     target_include_directories(romfs_index_contract PRIVATE src/experimental)
     add_test(NAME hosted_romfs_index_contract COMMAND romfs_index_contract)
     set_tests_properties(hosted_romfs_index_contract PROPERTIES TIMEOUT 15
@@ -238,7 +241,7 @@ else()
             present_counters_contract lazy_stack_contract pad_motion_contract
             pipeline_cache_file_contract module_symbols_contract
             texture_cache_contract profile_service_contract av_sync_contract
-            module_manifest_contract pad_report_contract compressed_target_contract
+            module_manifest_contract pad_report_contract compressed_target_contract block_transfer_contract
             pipeline_cache_store_contract nvn_texture_lifetime_contract
             gob_deswizzle_contract linear_target_contract
             resident_writeback_contract descriptor_plan_contract
@@ -284,6 +287,13 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             --vn lab_probe_tex -o "${tex_header}" "${tex_shader}"
         DEPENDS "${tex_shader}" VERBATIM)
     list(APPEND draw_probe_shaders "${tex_header}")
+    set(block_shader "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/draw_probe_block.frag")
+    set(block_header "${CMAKE_CURRENT_BINARY_DIR}/draw_probe_block.h")
+    add_custom_command(OUTPUT "${block_header}"
+        COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1 --spirv-val
+            --vn lab_probe_block -o "${block_header}" "${block_shader}"
+        DEPENDS "${block_shader}" VERBATIM)
+    list(APPEND draw_probe_shaders "${block_header}")
     add_custom_target(draw_probe_shaders DEPENDS ${draw_probe_shaders})
     add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c
         src/experimental/pipeline_warmup.c src/experimental/recorder_ring.c)
@@ -347,7 +357,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         endforeach()
     endif()
     foreach(target IN LISTS draw_probe_targets)
-        target_sources(${target} PRIVATE src/experimental/texture_cache.c)
+        target_sources(${target} PRIVATE src/experimental/texture_cache.c src/experimental/block_transfer.c)
         add_dependencies(${target} draw_probe_shaders)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src/experimental)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
@@ -1272,7 +1282,23 @@ if(TOTK_PC_SOURCE)
                 target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
                 target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
                     -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
-                target_compile_definitions(${target} PRIVATE LAB_PINNED_KERNEL=1)
+                target_sources(${target} PRIVATE tests/runtime_kernel16_loader.c
+                    src/experimental/module_manifest.c src/experimental/module_symbols.c
+                    src/experimental/romfs_index.c src/experimental/resource_cache.c
+                    src/experimental/native_image16.c src/experimental/native_layout16.c)
+                target_compile_definitions(${target} PRIVATE LAB_PINNED_KERNEL=1 LAB_SYNTHETIC_LOADER)
+                set(loader_options "")
+                if(TOTK_LAB_HOST_ZSTD)
+                    target_sources(${target} PRIVATE src/experimental/native_zstd16.c)
+                    target_include_directories(${target} PRIVATE src "${LAB_ZSTD_INCLUDE_DIR}")
+                    target_link_libraries(${target} PRIVATE "${LAB_ZSTD_LIBRARY}")
+                    target_compile_definitions(${target} PRIVATE LAB_KERNEL_ZSTD)
+                    set(loader_options --zstd)
+                endif()
+                add_test(NAME upstream_runtime_kernel16_${variant}_loader COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_kernel16_loader.py"
+                    --executable $<TARGET_FILE:${target}> ${loader_options})
+                set_tests_properties(upstream_runtime_kernel16_${variant}_loader PROPERTIES TIMEOUT 90)
                 target_link_options(${target} PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
                 target_link_libraries(${target} PRIVATE pinned_dispatch16 Threads::Threads ${CMAKE_DL_LIBS})
                 foreach(mode 0 1 2)

@@ -3,15 +3,11 @@
 #include <string.h>
 
 uint64_t lab_romfs_checksum(const uint8_t *data, size_t size) {
-    uint64_t hash = UINT64_C(1469598103934665603);
-    for (size_t i = 0; i < size; ++i) {
-        hash ^= data[i];
-        hash *= UINT64_C(1099511628211);
-    }
-    return hash;
+    return lab_resource_checksum(data, size);
 }
 
 static void clear_index(LabRomfsIndex *index) {
+    lab_resource_cache_init(&index->cache, 0, LAB_RESOURCE_READ_AHEAD, 0);
     index->built = false;
     index->generation = 0;
     index->count = 0;
@@ -20,7 +16,7 @@ static void clear_index(LabRomfsIndex *index) {
 
 static bool overlaps(uint32_t a_offset, uint32_t a_size,
     uint32_t b_offset, uint32_t b_size) {
-    return a_offset < b_offset + b_size && b_offset < a_offset + a_size;
+    return a_offset < (uint64_t)b_offset + b_size && b_offset < (uint64_t)a_offset + a_size;
 }
 
 static bool valid_path(const char *path) {
@@ -58,6 +54,8 @@ LabRomfsResult lab_romfs_index_build(LabRomfsIndex *index,
     }
     index->generation = generation;
     index->count = source_count;
+    lab_resource_cache_init(&index->cache, generation, LAB_RESOURCE_READ_AHEAD,
+        LAB_RESOURCE_MAX_CAPACITY);
     index->built = true;
     ++index->builds;
     return LAB_ROMFS_OK;
@@ -70,7 +68,7 @@ static const LabRomfsEntry *find_entry(const LabRomfsIndex *index,
     return NULL;
 }
 
-LabRomfsResult lab_romfs_index_read(const LabRomfsIndex *index,
+static LabRomfsResult read_entry(const LabRomfsIndex *index, LabResourceCache *cache,
     const uint8_t *backing, size_t backing_size, uint64_t active_generation,
     const char *path, uint8_t *out, size_t out_capacity, size_t *out_bytes) {
     if (out_bytes) *out_bytes = 0;
@@ -84,12 +82,40 @@ LabRomfsResult lab_romfs_index_read(const LabRomfsIndex *index,
     if (entry->offset > backing_size || entry->size > backing_size - entry->offset)
         return LAB_ROMFS_CORRUPT;
     if (entry->size > out_capacity) return LAB_ROMFS_INVALID;
-    if (lab_romfs_checksum(backing + entry->offset, entry->size) != entry->checksum)
-        return LAB_ROMFS_CORRUPT;
-    memset(out, 0, out_capacity);
-    memcpy(out, backing + entry->offset, entry->size);
+    if (cache) {
+        LabResourceEntry entries[LAB_ROMFS_MAX_FILES];
+        for (uint32_t i = 0; i < index->count; ++i) {
+            const LabRomfsEntry *item = &index->entries[i];
+            entries[i] = (LabResourceEntry){i, item->offset, item->size, item->checksum};
+        }
+        const LabResourceManifest manifest = {index->generation, entries, index->count};
+        const uint32_t id = (uint32_t)(entry - index->entries);
+        LabResourceResult result = lab_resource_read(cache, active_generation, &manifest,
+            backing, backing_size, id, out, out_capacity);
+        if (result == LAB_RESOURCE_STALE) return LAB_ROMFS_STALE;
+        if (result != LAB_RESOURCE_OK) return LAB_ROMFS_CORRUPT;
+    } else {
+        if (lab_romfs_checksum(backing + entry->offset, entry->size) != entry->checksum)
+            return LAB_ROMFS_CORRUPT;
+        memcpy(out, backing + entry->offset, entry->size);
+    }
+    memset(out + entry->size, 0, out_capacity - entry->size);
     *out_bytes = entry->size;
     return LAB_ROMFS_OK;
+}
+
+LabRomfsResult lab_romfs_index_read(const LabRomfsIndex *index,
+    const uint8_t *backing, size_t backing_size, uint64_t active_generation,
+    const char *path, uint8_t *out, size_t out_capacity, size_t *out_bytes) {
+    return read_entry(index, NULL, backing, backing_size, active_generation,
+        path, out, out_capacity, out_bytes);
+}
+
+LabRomfsResult lab_romfs_index_read_cached(LabRomfsIndex *index,
+    const uint8_t *backing, size_t backing_size, uint64_t active_generation,
+    const char *path, uint8_t *out, size_t out_capacity, size_t *out_bytes) {
+    return read_entry(index, index ? &index->cache : NULL, backing, backing_size,
+        active_generation, path, out, out_capacity, out_bytes);
 }
 
 LabRomfsResult lab_romfs_index_invalidate(LabRomfsIndex *index) {
