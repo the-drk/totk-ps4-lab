@@ -27,4 +27,7 @@ void lab_nvn_replay_texture_copy(uint8_t *storage, void *linear, size_t pitch,
 void lab_nvn_verify_render_target_writeback(const uint8_t *pixels, size_t pitch,
     uint32_t width, uint32_t height);
 
+void lab_nvn_verify_bc1_writeback(uint8_t *pixels, size_t pitch, LabTextureRect box,
+    const uint8_t *encoded_reference);
+
 #endif

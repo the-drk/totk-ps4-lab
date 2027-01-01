@@ -24,8 +24,9 @@ Clang 21.1.8 and the locked kit. PS4 execution and VideoOut timing remain
 pending. The report's `undefined_symbols` field inventories the linked
 executable's general symbol output. Use the separate
 `executable_dynamic_undefined_symbols` field to inspect its dynamic table.
-A null value means the table was unavailable. Final OELF and console loader
-acceptance require separate checks.
+Antigravity reported 193 named undefined dynamic entries in each linked
+executable. The counts alone do not identify which entries the targets share.
+Final OELF and console loader acceptance require separate checks.
 
 ## Build in Antigravity
 

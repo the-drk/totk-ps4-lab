@@ -409,11 +409,10 @@ static void record_copy(const Probe *probe) {
 }
 
 #ifdef LAB_PINNED_NVN_TEXTURE
-static void run_render_target_writeback(const Probe *probe) {
-    enum { WIDTH = 17, HEIGHT = 17, ROW_TEXELS = 20, ROW_BYTES = ROW_TEXELS * 4 };
-    // The preceding graphics frame's fence has retired the draw and full
-    // readback. Copy only the requested color attachment rectangle this time.
-    memset(probe->pixels, 0xE3, ROW_BYTES * HEIGHT);
+static void copy_texture_box(const Probe *probe, VkImage image, VkImageLayout old_layout,
+    const VkBufferImageCopy *region, size_t mapped_bytes) {
+    REQUIRE(mapped_bytes <= PIXEL_BYTES);
+    memset(probe->pixels, 0xE3, mapped_bytes);
     VkMappedMemoryRange range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
         .memory = probe->readback_memory, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &range));
@@ -422,11 +421,20 @@ static void run_render_target_writeback(const Probe *probe) {
     VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     VK_CHECK(vkBeginCommandBuffer(probe->draw, &begin));
-    VkBufferImageCopy region = {.bufferRowLength = ROW_TEXELS,
-        .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
-        .imageExtent = {WIDTH, HEIGHT, 1}};
-    vkCmdCopyImageToBuffer(probe->draw, probe->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        probe->readback, 1, &region);
+    if (old_layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+        VkImageMemoryBarrier to_copy = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+            .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_READ_BIT,
+            .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT,
+            .oldLayout = old_layout, .newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+            .image = image, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        vkCmdPipelineBarrier(probe->draw,
+            VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &to_copy);
+    }
+    vkCmdCopyImageToBuffer(probe->draw, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        probe->readback, 1, region);
     VkMemoryBarrier host_barrier = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
         .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
     vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_TRANSFER_BIT,
@@ -437,7 +445,16 @@ static void run_render_target_writeback(const Probe *probe) {
     VK_CHECK(vkQueueSubmit(probe->queue, 1, &submit, probe->fence));
     VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
     VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
+}
 
+static void run_render_target_writeback(const Probe *probe) {
+    enum { WIDTH = 17, HEIGHT = 17, ROW_TEXELS = 20, ROW_BYTES = ROW_TEXELS * 4 };
+    // The preceding graphics frame's fence retired the draw and full readback.
+    const VkBufferImageCopy region = {.bufferRowLength = ROW_TEXELS,
+        .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageExtent = {WIDTH, HEIGHT, 1}};
+    copy_texture_box(probe, probe->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        &region, ROW_BYTES * HEIGHT);
     lab_nvn_verify_render_target_writeback(probe->pixels, ROW_BYTES, WIDTH, HEIGHT);
     puts("PASS Vulkan render target to NVN writeback: rgba8=17x17 pitch=80");
 }
@@ -658,7 +675,7 @@ static void stage_rgba(void *mapped, uint8_t expected[PIXEL_BYTES]) {
 #endif
 }
 
-static void run_texture_upload(const Probe *probe, DeviceChoice choice, int compressed) {
+static void run_texture_upload(const Probe *probe, DeviceChoice choice, int compressed, int copy_bc1_back) {
     const VkFormat texture_format = compressed ? bc1_format : format;
     const size_t staging_bytes = compressed ? BC1_ROW_BYTES : PIXEL_BYTES;
     VkBufferCreateInfo staging_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
@@ -685,7 +702,8 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
         .imageType = VK_IMAGE_TYPE_2D, .format = texture_format, .extent = {SIDE, SIDE, 1},
         .mipLevels = 1, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
-        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT};
+        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+            (copy_bc1_back ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0)};
     VkImage texture = VK_NULL_HANDLE;
     VK_CHECK(vkCreateImage(probe->device, &img_info, NULL, &texture));
     vkGetImageMemoryRequirements(probe->device, texture, &req);
@@ -834,6 +852,24 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
         exit(1);
     }
 
+#ifdef LAB_PINNED_NVN_TEXTURE
+    if (copy_bc1_back) {
+        const LabTextureRect box = {28, 28, 12, 12};
+        const VkBufferImageCopy region = {.bufferRowLength = 16,
+            .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+            .imageOffset = {(int32_t)box.x, (int32_t)box.y, 0},
+            .imageExtent = {box.w, box.h, 1}};
+        const size_t row_bytes = region.bufferRowLength / BC1_BLOCK * BC1_BYTES;
+        // Build the encoded-byte oracle independently of the Vulkan readback.
+        memcpy(bc1_source + BC1_PATCH_Y / BC1_BLOCK * BC1_ROW_BYTES
+                + BC1_PATCH_X / BC1_BLOCK * BC1_BYTES,
+            bc1_source + BC1_IMAGE_BYTES, BC1_BYTES);
+        copy_texture_box(probe, texture, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            &region, row_bytes * (box.h / BC1_BLOCK));
+        lab_nvn_verify_bc1_writeback(probe->pixels, row_bytes, box, bc1_source);
+        puts("PASS Vulkan BC1 to NVN writeback: blocks=3x3 pitch=32");
+    }
+#endif
     vkDestroyPipeline(probe->device, pipeline, NULL);
     vkDestroyPipelineLayout(probe->device, layout, NULL);
     vkDestroyDescriptorPool(probe->device, pool, NULL);
@@ -1607,8 +1643,12 @@ int main(void) {
         .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2};
     VK_CHECK(vkCreateQueryPool(probe.device, &query_info, NULL, &probe.timestamps));
     run_compute(&probe);
-    run_texture_upload(&probe, choice, 0);
-    if (bc1) run_texture_upload(&probe, choice, 1);
+    run_texture_upload(&probe, choice, 0, 0);
+    int copy_bc1_back = 0;
+#ifdef LAB_PINNED_NVN_TEXTURE
+    copy_bc1_back = (bc1_properties.optimalTilingFeatures & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT) != 0;
+#endif
+    if (bc1) run_texture_upload(&probe, choice, 1, copy_bc1_back);
     run_descriptor_replay(&probe, choice);
     run_host_memory_import(&probe, choice, get_host_pointer_properties);
     run_frame(&probe, choice, 0, 0, 0);

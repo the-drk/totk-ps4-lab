@@ -19,12 +19,16 @@ const char *cfg_get(const char *name) {
     return NULL;
 }
 
-// Independent address oracle for this fixed 2D fixture: four GOB columns,
-// two GOBs per block, and one block every sixteen rows.
-static size_t blocked_offset(unsigned byte, unsigned row) {
-    return ((row / 16) * 4 + byte / 64) * 1024 + (row / 8 % 2) * 512 +
+// Independent address oracle for these fixtures: two vertical GOBs per
+// block, with a new block every sixteen storage rows.
+static size_t tiled_offset(unsigned byte, unsigned row, unsigned gob_columns) {
+    return ((row / 16) * gob_columns + byte / 64) * 1024 + (row / 8 % 2) * 512 +
         ((byte & 32) << 3) + ((row & 6) << 5) + ((byte & 16) << 1) +
         ((row & 1) << 4) + (byte & 15);
+}
+
+static size_t blocked_offset(unsigned byte, unsigned row) {
+    return tiled_offset(byte, row, ROW_BYTES / 64);
 }
 
 static const nvn_texdesc replay_desc = {
@@ -86,16 +90,24 @@ static void copy_box(const tex_t *texture, const view_t *view, const NVNcopyRegi
     void *linear, uint64_t row, uint64_t image, bool read) {
     CHECK(core_away && view && view->set_layers && view->min_layer == 1);
     CHECK(region->zoffset == 0 && region->depth == 1);
-    CHECK(image == row * (uint32_t)region->height);
-    CHECK(nvn_texels_box(&texture->d, 0, view->min_layer, (uint32_t)region->xoffset * 4,
-        (uint32_t)region->yoffset, 0, (uint32_t)region->width * 4, (uint32_t)region->height,
+    int block_width, block_height;
+    const unsigned block_bytes = nvn_fmt_bpb(texture->d.format, &block_width, &block_height);
+    CHECK(block_bytes && block_width > 0 && block_height > 0);
+    CHECK(region->xoffset >= 0 && region->yoffset >= 0 && region->width > 0 && region->height > 0);
+    CHECK(region->xoffset % block_width == 0 && region->yoffset % block_height == 0);
+    CHECK(region->width % block_width == 0 && region->height % block_height == 0);
+    const uint32_t width_bytes = (uint32_t)(region->width / block_width) * block_bytes;
+    const uint32_t block_rows = (uint32_t)(region->height / block_height);
+    CHECK(row >= width_bytes && image == row * block_rows);
+    CHECK(nvn_texels_box(&texture->d, 0, view->min_layer,
+        (uint32_t)(region->xoffset / block_width) * block_bytes,
+        (uint32_t)(region->yoffset / block_height), 0, width_bytes, block_rows,
         texture->mem, linear, row, read) == 0);
     ++backend_calls;
 }
 
 static void read_texels(const tex_t *texture, const view_t *view, const NVNcopyRegion *region,
     uint8_t *dst, uint64_t row, uint64_t image) {
-    CHECK(row >= (uint32_t)region->width * 4u);
     copy_box(texture, view, region, dst, row, image, true);
 }
 
@@ -121,23 +133,33 @@ const GfxBackend *gfx_backend(void) {
     return &backend;
 }
 
-void lab_nvn_replay_texture_copy(uint8_t *storage, void *linear, size_t pitch,
-    LabTextureRect rect, bool read, LabNvnDirtyCallback dirty, void *context) {
-    CHECK(storage && linear && rect.x < SIDE && rect.y < SIDE && rect.w && rect.h);
-    CHECK(rect.w <= SIDE - rect.x && rect.h <= SIDE - rect.y);
-    CHECK(pitch >= rect.w * 4u && pitch <= ROW_BYTES);
+static void frontend_copy_box(const nvn_texdesc *desc, uint8_t *storage, void *linear,
+    size_t pitch, LabTextureRect rect, bool read, LabNvnDirtyCallback dirty, void *context) {
+    int block_width, block_height;
+    const unsigned block_bytes = nvn_fmt_bpb(desc->format, &block_width, &block_height);
+    CHECK(block_bytes && block_width > 0 && block_height > 0);
+    CHECK(storage && linear && rect.x < desc->width && rect.y < desc->height && rect.w && rect.h);
+    CHECK(rect.w <= desc->width - rect.x && rect.h <= desc->height - rect.y);
+    CHECK(rect.w % block_width == 0 && rect.h % block_height == 0);
+    const size_t tight_pitch = rect.w / block_width * block_bytes;
+    CHECK(pitch >= tight_pitch && pitch <= ROW_BYTES);
     CHECK(!read || !dirty);
-    const ReplayFrontendTexture replay = {.texture = {.d = replay_desc, .mem = storage},
+    const ReplayFrontendTexture replay = {.texture = {.d = *desc, .mem = storage},
         .dirty = dirty, .context = context};
     const view_t view = {.set_layers = 1, .min_layer = 1, .nlayers = 1};
     const NVNcopyRegion region = {(int)rect.x, (int)rect.y, 0, (int)rect.w, (int)rect.h, 1};
     Cpu cpu = {.x = {(uintptr_t)&replay.texture, (uintptr_t)&view, (uintptr_t)&region,
-        (uintptr_t)linear, pitch, pitch * rect.h}};
+        (uintptr_t)linear, pitch, pitch * (rect.h / block_height)}};
     frontend_calls = backend_calls = 0;
     if (!read) nvnp_nvnTextureWriteTexelsStrided(&cpu);
-    else if (pitch == rect.w * 4u) nvnp_nvnTextureReadTexels(&cpu);
+    else if (pitch == tight_pitch) nvnp_nvnTextureReadTexels(&cpu);
     else nvnp_nvnTextureReadTexelsStrided(&cpu);
     CHECK(frontend_calls == 1 && backend_calls == 1 && !core_away);
+}
+
+void lab_nvn_replay_texture_copy(uint8_t *storage, void *linear, size_t pitch,
+    LabTextureRect rect, bool read, LabNvnDirtyCallback dirty, void *context) {
+    frontend_copy_box(&replay_desc, storage, linear, pitch, rect, read, dirty, context);
 }
 
 void lab_nvn_texture_stage(void *staging, uint8_t *expected, size_t bytes) {
@@ -201,4 +223,43 @@ void lab_nvn_verify_render_target_writeback(const uint8_t *pixels, size_t pitch,
     free(storage);
     free(returned);
     free(linear);
+}
+
+void lab_nvn_verify_bc1_writeback(uint8_t *pixels, size_t pitch, LabTextureRect box,
+    const uint8_t *encoded_reference) {
+    enum { BLOCK = 4, BLOCK_BYTES = 8, BC_ROWS = SIDE / BLOCK,
+        BC_ROW_BYTES = BC_ROWS * BLOCK_BYTES, BC_LAYER_BYTES = BC_ROWS * BC_ROW_BYTES,
+        GUEST_SENTINEL = 0x39, OTHER_LAYER_SENTINEL = 0xA5, ROW_SENTINEL = 0xE3 };
+    nvn_texdesc desc = replay_desc;
+    desc.format = NVN_FORMAT_RGBA_DXT1;
+    nvn_texlayout layout;
+    nvn_tex_layout(&desc, &layout);
+    CHECK(layout.size == 2 * BC_LAYER_BYTES && layout.layer_size == BC_LAYER_BYTES);
+    CHECK(layout.tileH == 1 && layout.layers == 2 && layout.bpb == BLOCK_BYTES);
+    const size_t byte_x = box.x / BLOCK * BLOCK_BYTES, row_y = box.y / BLOCK;
+    const size_t width_bytes = box.w / BLOCK * BLOCK_BYTES, height = box.h / BLOCK;
+    CHECK(pitch > width_bytes && pitch <= BC_ROW_BYTES && height <= BC_ROWS);
+    uint8_t storage[2 * BC_LAYER_BYTES], returned[BC_LAYER_BYTES];
+    memset(storage, OTHER_LAYER_SENTINEL, BC_LAYER_BYTES);
+    memset(storage + BC_LAYER_BYTES, GUEST_SENTINEL, BC_LAYER_BYTES);
+    frontend_copy_box(&desc, storage, pixels, pitch, box, false, NULL, NULL);
+    memset(returned, ROW_SENTINEL, pitch * height);
+    frontend_copy_box(&desc, storage, returned, pitch, box, true, NULL, NULL);
+    for (size_t y = 0; y < BC_ROWS; ++y) {
+        for (size_t x = 0; x < BC_ROW_BYTES; ++x) {
+            const bool dirty = y >= row_y && y < row_y + height &&
+                x >= byte_x && x < byte_x + width_bytes;
+            const uint8_t expected = dirty ? encoded_reference[y * BC_ROW_BYTES + x] : GUEST_SENTINEL;
+            CHECK(storage[BC_LAYER_BYTES + tiled_offset(x, y, BC_ROW_BYTES / 64)] == expected);
+            CHECK(storage[y * BC_ROW_BYTES + x] == OTHER_LAYER_SENTINEL);
+        }
+    }
+    for (size_t y = 0; y < height; ++y) {
+        for (size_t x = 0; x < pitch; ++x) {
+            const uint8_t expected = x < width_bytes
+                ? encoded_reference[(row_y + y) * BC_ROW_BYTES + byte_x + x] : ROW_SENTINEL;
+            CHECK(pixels[y * pitch + x] == expected);
+            CHECK(returned[y * pitch + x] == expected);
+        }
+    }
 }

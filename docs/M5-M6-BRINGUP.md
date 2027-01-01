@@ -622,3 +622,18 @@ layer and all of layer 0. The rectangle crosses both a GOB column boundary
 and a block row boundary. CI requires the result on both hosted paths. This
 covers one RGBA8 writeback path with synthetic storage. Compressed formats,
 live guest addresses and PS4 driver behavior remain open.
+
+### M7 boxed BC1 image writeback
+
+When BC1 transfer-source support is available, both hosted paths copy a
+12 × 12 texel box from the sampled BC1 image after patching one block.
+The box crosses a GOB column and a GOB row. The copy transfers nine
+compressed blocks with a 32-byte row stride. The pinned NVN strided
+texture calls then write and read that box in layer 1 of a block-linear
+BC1 texture. An independent byte oracle checks the replaced block, the
+remaining encoded blocks in the box, row padding, untouched destination
+blocks and the sibling layer. The copy follows fence retirement and
+checks Vulkan synchronization with the same validation lane as RGBA8.
+
+This validates compressed image transfer and storage. Encoding a drawn
+RGBA render target into BC1 and production NVN writeback remain open.
