@@ -13,7 +13,7 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M3 | Hosted 16 KiB reservation, permission, dirty-cache and I/O lease contracts, plus a hosted lazy thread-stack backing model for the 64 MiB console limit. Production module layout and consumer integration remain open. | Sparse backing, safe address ranges, fault routing, signal stack, handler-time protection and cleanup. |
 | M4 | Hosted cooperative kernel, IPC, blocking I/O, priority inheritance and fiber/handle tests. Production scheduler and main-stack/host-service integration remain open. | Native thread/core behavior, context and TLS preservation, interruption/recovery and stress. |
 | M5 | Hosted save, backup, restart, bounded Zstandard, ELF64 RELR, build-bound synthetic resource index replay with cache reclaim, a synthetic module symbol resolver, and a synthetic version and module-set identity check. Real generated layout/resource headers, real runtime symbol resolution, standalone synthetic full-runtime link and the separate private runtime link remain open. | Asset-free runtime self-test after that build exists, plus verified save/backup recovery on console storage. |
-| M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `c898723`. | Console launch, correct displayed colors, presentation timing, 30-minute session and memory observations. |
+| M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `eaf9294`. | Console launch, correct displayed colors, presentation timing, 30-minute session and memory observations. |
 | M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, guest-driven compressed target writes and runtime resource budgets still require integration. |
 
 ### Verified graphics cross-build
@@ -76,6 +76,38 @@ with layer 1, 63 checked blocks and 180 or 45 sampled pixels respectively.
 Capture unsupported image usage skips or the first error verbatim. The two
 NVN roundtrip markers are specific to the pinned hosted configurations.
 The VideoOut probe still needs its separate 30-minute console run.
+
+### Pipeline warmup probe at eaf9294
+
+Antigravity reported that both EBOOTs built from
+`eaf9294591ae6e910263c9914cd57b894248eae4`. All 31 steps succeeded, and
+both OELFs passed segment validation. The existing CMake warning about
+`openorbis-pkg-config` remained. Each linked executable reported 193
+named dynamic undefined entries and 8,631 general undefined symbol lines.
+
+Antigravity verified all six artifacts against its local asset-free
+schema 1 report. The 706-byte provenance file had SHA-256
+`af59dfc366a4f8f64fb42ec8d0dc6b4f95ed11181917157c2c8fc31ee46c7989`.
+
+| Probe | Artifact | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Draw | Executable | 25073344 | `7c4633e599d30e76d1b6b16f2dba1fb5c51d76923546f45e15e2f05723dca428` |
+| Draw | EBOOT | 23806064 | `88078fc735d9485faa299eff4f7a49e0016c7fc49f2cebf546541ec0856d7f9d` |
+| Draw | OELF | 25458752 | `d888049fb35760c7617762f8275cf8cc4ff294127604f1f5bbac292556c147da` |
+| Present | Executable | 25018832 | `3bedb89e92bb5a1e5900ac9d5983c2ab5c0589623f2a269e3b156006bd9778b4` |
+| Present | EBOOT | 23756800 | `72380b76522b866767991abf4444c1773ae3b9834d01f0913110e530a1e0875c` |
+| Present | OELF | 25404240 | `c8b429510bf25e684964a4bd573337d85ffa75fb372cccf65bd77111d4182b7b` |
+
+When running this draw EBOOT on PS4, collect the warmup line and the
+subsequent replay readback and fence-retirement results. Keep the four GPU
+block pass results from the previous section in the same log.
+
+```text
+PASS pipeline warmup priority: rejected=1 displaced=2 required_builds=1 deferred=3
+```
+
+Console loader acceptance, draw correctness and the 30-minute VideoOut run
+remain pending.
 
 ## Build in Antigravity
 
