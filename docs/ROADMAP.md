@@ -16,6 +16,7 @@ timing repeatability open. [Console evidence](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30
 - [ ] M5 Loader, storage and complete runtime link (M3, M4).
 - [ ] M6 Graphics capability and draw benchmark (M1, M2).
   - [x] [PS4 VideoOut 30-minute run, flips and color readback](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30-minute-videoout-result).
+  - [x] [Hosted trace of the eight longest presentation intervals](ANTIGRAVITY-PS4-TEST.md#videoout-phase-trace).
   - [ ] VideoOut timing repeatability and direct host-memory import.
 - [ ] M7 NVN and graphics replay (M3, M6).
   - [x] [Hosted layered BC1/BC3 replay, alias visibility and imported-memory comparison](M5-M6-BRINGUP.md#m7-layered-bc-replay-and-alias-visibility).

@@ -7,6 +7,39 @@ from pathlib import Path
 import re
 
 
+PHASES = ("fence", "retire", "acquire", "record", "submit", "present", "other")
+
+
+def check_trace(rows, frames, seconds, maximum, long_gaps):
+    if len(rows) != min(8, frames - 1):
+        raise ValueError("incomplete presentation phase trace")
+    seen = set()
+    intervals = []
+    result = {"traced": len(rows)}
+    for row in rows:
+        frame, end, interval = (int(row[key]) for key in ("frame", "end_ns", "interval_ns"))
+        if not 2 <= frame <= frames or frame in seen:
+            raise ValueError("invalid presentation trace frame")
+        seen.add(frame)
+        if not 0 < interval <= end <= (seconds + 0.000501) * 1e9:
+            raise ValueError("invalid presentation trace time")
+        if intervals and interval > intervals[-1]:
+            raise ValueError("presentation trace out of order")
+        phases = {name: int(row[name + "_ns"]) for name in PHASES}
+        if min(phases.values()) < 0 or sum(phases.values()) != interval:
+            raise ValueError("inconsistent presentation phase durations")
+        if not intervals:
+            largest = max(phases, key=phases.get)
+            result.update(worst_frame=frame, worst_end_s=round(end / 1e9, 3),
+                          largest_phase=largest, largest_phase_ms=round(phases[largest] / 1e6, 3))
+        intervals.append(interval)
+    if abs(max(intervals, default=0) / 1e6 - maximum) > 0.005001:
+        raise ValueError("trace disagrees with maximum interval")
+    if sum(ns > 25_000_000 for ns in intervals) != min(long_gaps, len(rows)):
+        raise ValueError("trace disagrees with long gap count")
+    return result
+
+
 def inspect(log, *, mode, minimum_seconds):
     lines = log.splitlines()
 
@@ -37,6 +70,20 @@ def inspect(log, *, mode, minimum_seconds):
         frames = int(summary["frames"])
         if frames <= 0 or frames != int(correlation["frames"]):
             raise ValueError("invalid presented-frame counters")
+        gaps = int(correlation["gaps"])
+        long_gaps = int(correlation["long_gaps"])
+        if gaps != frames - 1 or not 0 <= long_gaps <= gaps:
+            raise ValueError("invalid presentation gap counters")
+        trace = [fields(line) for line in lines if line.startswith("present_gap ")]
+        details = {}
+        maximum = number(summary, "max_ms")
+        if "phase_trace" in config or trace:
+            if config.get("phase_trace") != "1":
+                raise ValueError("unsupported presentation phase trace")
+            if (int(summary["long_gaps_25ms"]) != long_gaps or
+                    number(correlation, "worst_interval_ms") != maximum):
+                raise ValueError("inconsistent presentation timing summary")
+            details = check_trace(trace, frames, seconds, maximum, long_gaps)
         if int(summary["color_checks"]) <= 0 or int(summary["color_mismatches"]) != 0:
             raise ValueError("color readback missing or mismatched")
         if mode == "kit-videoout" and int(summary["flips"]) <= 0:
@@ -56,7 +103,8 @@ def inspect(log, *, mode, minimum_seconds):
             raise ValueError("missing final presentation pass marker")
         return {
             "seconds": seconds, "frames": frames, "fps": number(summary, "fps"),
-            "p99_ms": number(summary, "p99_ms"), "max_ms": number(summary, "max_ms"),
+            "p99_ms": number(summary, "p99_ms"), "max_ms": maximum,
+            "long_gaps": long_gaps, **details,
             "color_checks": int(summary["color_checks"]), "samples": len(samples),
             "heap_start_mib": heap[0], "heap_end_mib": heap[1], "heap_peak_mib": max(heap),
         }

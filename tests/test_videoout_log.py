@@ -24,3 +24,28 @@ class VideoOutLogTests(unittest.TestCase):
                          ("PASS swapchain presentation and timing", "")):
             with self.subTest(old=old), self.assertRaises(ValueError):
                 inspect(LOG.replace(old, new), mode="kit-videoout", minimum_seconds=1800)
+
+    def test_phase_trace(self):
+        log = LOG.replace("color_readback=yes", "color_readback=yes phase_trace=1")
+        log = log.replace("108000", "3").replace("107999", "2")
+        log = log.replace("long_gaps=0", "long_gaps=1 worst_interval_ms=49220.61")
+        log = log.replace("max_ms=18.0", "max_ms=49220.61 long_gaps_25ms=1")
+        rows = (
+            "present_gap frame=3 end_ns=1327800000000 interval_ns=49220610000 "
+            "fence_ns=100000 retire_ns=10000 acquire_ns=49220410000 record_ns=10000 "
+            "submit_ns=10000 present_ns=60000 other_ns=10000\n"
+            "present_gap frame=2 end_ns=200000000 interval_ns=25000000 "
+            "fence_ns=0 retire_ns=0 acquire_ns=0 record_ns=0 "
+            "submit_ns=0 present_ns=25000000 other_ns=0\n"
+        )
+        log = log.replace("present_correlation", rows + "present_correlation")
+        result = inspect(log, mode="kit-videoout", minimum_seconds=1800)
+        self.assertEqual(result["largest_phase"], "acquire")
+        self.assertEqual(result["largest_phase_ms"], 49220.41)
+        self.assertEqual(result["worst_frame"], 3)
+        for old, new in ((rows, ""), ("frame=2", "frame=3"), ("other_ns=0", "other_ns=1"),
+                         ("end_ns=200000000", "end_ns=1"), ("phase_trace=1", "phase_trace=2"),
+                         ("49220.61", "49220.63"), ("long_gaps_25ms=1", "long_gaps_25ms=0"),
+                         ("gaps=2", "gaps=3"), (rows, "\n".join(reversed(rows.splitlines())) + "\n")):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                inspect(log.replace(old, new), mode="kit-videoout", minimum_seconds=1800)

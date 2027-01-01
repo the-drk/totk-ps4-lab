@@ -33,7 +33,7 @@ enum {
     SCREEN_HEIGHT = 1080,
     MAX_INTERVALS = 262144,
     REPORT_INTERVAL_NS = 10000000000,
-    LONG_FRAME_NS = 25000000,
+    TRACE_SIZE = 8,
     VALIDATION_FRAMES = 6,
     COLOR_BYTES = 4,
 };
@@ -547,7 +547,7 @@ int main(int argc, char **argv) {
         create_readback(&presenter, memory_properties, slot);
     }
     lab_probe_printf("present_config mode=%s device=%s width=%u height=%u format=%d images=%u "
-        "frames_in_flight=%d duration_s=%.1f timestamps=%s color_readback=yes\n",
+        "frames_in_flight=%d duration_s=%.1f timestamps=%s color_readback=yes phase_trace=1\n",
 #ifdef LAB_KIT_VULKAN
         "kit-videoout",
 #else
@@ -560,6 +560,12 @@ int main(int argc, char **argv) {
     int overflow = 0;
     const size_t heap_start = heap_used_mib(&overflow);
     static uint64_t intervals[MAX_INTERVALS];
+    // Keep the longest gaps even after the percentile buffer fills. Defer
+    // all trace I/O until the queue drains to avoid perturbing the next frame.
+    struct Gap {
+        uint64_t frame, end_ns, interval_ns, fence_ns, retire_ns, acquire_ns,
+            record_ns, submit_ns, present_ns;
+    } trace[TRACE_SIZE]{};
     uint64_t frame_count = 0, interval_count = 0, long_gaps = 0, acquire_suboptimal = 0;
     uint64_t present_suboptimal = 0;
     PhaseStats wait_fence{}, acquire{}, record{}, submit{}, present{}, gpu{}, interval_all{};
@@ -582,6 +588,7 @@ int main(int argc, char **argv) {
         uint64_t frame_gpu_ns = 0;
         uint64_t t0 = now_ns();
         VK_CHECK(vkWaitForFences(presenter.device, 1, &slot->fence, VK_TRUE, UINT64_MAX));
+        const uint64_t fence_done = now_ns();
         if (slot->in_flight) {
             uint64_t gpu_ns = 0;
             read_gpu_time(&presenter, slot_index, &gpu_ns);
@@ -604,6 +611,8 @@ int main(int argc, char **argv) {
         VK_CHECK(vkResetFences(presenter.device, 1, &slot->fence));
         uint64_t t1 = now_ns();
         uint64_t wait_fence_ns = t1 - t0;
+        const uint64_t fence_ns = fence_done - t0;
+        const uint64_t retire_ns = t1 - fence_done;
         add(&wait_fence, wait_fence_ns);
         add(&window_wait_fence, wait_fence_ns);
         uint32_t image = 0;
@@ -709,7 +718,16 @@ int main(int argc, char **argv) {
             gap = t1 - last_present_return;
             add(&interval_all, gap);
             add(&window_interval, gap);
-            if (gap > LONG_FRAME_NS) ++long_gaps;
+            if (gap > LAB_PRESENT_LONG_FRAME_NS) ++long_gaps;
+            if (gap > trace[TRACE_SIZE - 1].interval_ns) {
+                unsigned pos = TRACE_SIZE - 1;
+                while (pos && gap > trace[pos - 1].interval_ns) {
+                    trace[pos] = trace[pos - 1];
+                    --pos;
+                }
+                trace[pos] = {frame_count, t1 - start, gap, fence_ns, retire_ns,
+                    acquire_ns, record_ns, submit_ns, present_ns};
+            }
             if (interval_count < MAX_INTERVALS) intervals[interval_count++] = gap;
         }
         last_present_return = t1;
@@ -779,7 +797,21 @@ int main(int argc, char **argv) {
         p50 = (double)intervals[interval_count * 50 / 100] / 1e6;
         p95 = (double)intervals[interval_count * 95 / 100] / 1e6;
         p99 = (double)intervals[interval_count * 99 / 100] / 1e6;
-        maximum = (double)intervals[interval_count - 1] / 1e6;
+        maximum = (double)interval_all.max_ns / 1e6;
+    }
+    for (const Gap &g : trace) {
+        if (!g.interval_ns) break;
+        const uint64_t measured = g.fence_ns + g.retire_ns + g.acquire_ns +
+            g.record_ns + g.submit_ns + g.present_ns;
+        REQUIRE(measured <= g.interval_ns);
+        lab_probe_printf("present_gap frame=%llu end_ns=%llu interval_ns=%llu "
+            "fence_ns=%llu retire_ns=%llu acquire_ns=%llu record_ns=%llu "
+            "submit_ns=%llu present_ns=%llu other_ns=%llu\n",
+            (unsigned long long)g.frame, (unsigned long long)g.end_ns,
+            (unsigned long long)g.interval_ns, (unsigned long long)g.fence_ns,
+            (unsigned long long)g.retire_ns, (unsigned long long)g.acquire_ns,
+            (unsigned long long)g.record_ns, (unsigned long long)g.submit_ns,
+            (unsigned long long)g.present_ns, (unsigned long long)(g.interval_ns - measured));
     }
     double fps = elapsed ? (double)frame_count * 1e9 / (double)elapsed : 0.0;
     lab_probe_printf("present_correlation frames=%llu gaps=%llu long_gaps=%llu "

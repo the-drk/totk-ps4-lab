@@ -352,7 +352,7 @@ python3 tools/check_m7_replay.py --ps4 --allow-import-rejection private/vulkan-d
 The platform soak reported 2,085 MHz and logged 89 progress checkpoints
 before `PASS platform soak elapsed_s=900 iterations=8911`. The staged
 draw and basic platform soak checks have PS4 evidence. Direct host import
-and the separate 30-minute VideoOut check remain open.
+remains open. The subsequent VideoOut result follows below.
 
 ### PS4 Pro 30-minute VideoOut result
 
@@ -376,3 +376,29 @@ does not identify the trigger for the pause.
 M6 now has a completed on-console VideoOut run and readback evidence.
 Timing repeatability remains open until the long pause is explained or
 characterized in a repeat run. Direct host-memory import also remains open.
+
+### VideoOut phase trace
+
+The next RPLB00006 build advertises `phase_trace=1`. Keep the complete
+`vulkan-present.log` after exit. Run
+`python3 tools/check_videoout.py private/vulkan-present.log` on the copy.
+Earlier logs still work, but lack the individual phase measurements.
+
+The probe retains the eight longest intervals between consecutive returns
+from presentation, ordered longest first. It writes `present_gap` records
+after draining the queue. Each includes the one-based frame number and end
+time since startup. The checker verifies the phase totals, maximum interval
+and long-gap counts. The maximum covers the entire run. Percentiles use the
+first 262,144 intervals at most.
+
+For a pause, compare fence wait, slot retirement (timestamp queries, readback
+and fence reset), image acquisition, command recording, submission and
+presentation. The remainder in `other_ns` includes time between calls and
+periodic reporting. These are elapsed CPU clock readings. A process suspension
+can inflate any phase. Record any console menu or focus changes and their
+approximate time during the next run.
+
+In a hosted three-second validation run, suspending the probe for 300 ms
+produced a 313.59 ms gap with 312.97 ms inside presentation. The hosted
+CTest checks the mirrored log on each normal run without injecting a pause.
+The earlier PS4 gap still needs independent evidence.

@@ -392,7 +392,9 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         target_link_libraries(vulkan_present_probe PRIVATE Vulkan::Vulkan)
-        add_test(NAME hosted_vulkan_present_probe COMMAND vulkan_present_probe 2)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_test(NAME hosted_vulkan_present_probe COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_videoout_trace.py" $<TARGET_FILE:vulkan_present_probe>)
         set_tests_properties(hosted_vulkan_present_probe PROPERTIES TIMEOUT 45)
     endif()
 endif()
