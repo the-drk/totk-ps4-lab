@@ -233,3 +233,21 @@ clang -std=c11 -march=btver2 -mno-avx2 -mno-fma -fsanitize=address,undefined \
   tests/external_motion_check.c src/experimental/pad_motion.c \
   "$MOTION_DIR/motion.c" -lm -o build/external-motion && build/external-motion
 ```
+
+## Odyssey `hle_scan.py` compatibility check
+
+`tools/hle_compat_probe.py --smo CHECKOUT` runs the `hle_scan.py` of Super-Mario-Odyssey-PS4 (checked at `015d9a4`) on
+the output of the pinned pc-recomp generator for a made-up two-function module. It needs clang, `llvm-objcopy`,
+Python with numpy and lz4, and `refs/pc-recomp`. It is a manual check, not part of CI, and vendors no upstream code.
+
+Result on x86-64 Linux:
+
+- The scanner reads the generator's `layout.json`, `manifest.json` and `<mod>_table.c` unchanged.
+- The hooks need no generator change: `gen.py --fn-enter-all` puts `FN_ENTER` in every function, and a force-included
+  header of a few lines redirects it to the scanner's per-function macros.
+- A learned byte-copy function ran both lifted and through a native replacement with the expected result.
+
+Not shown: that any shipped signature matches a TOTK routine (the probe learns its own), that the upstream native
+routines or PLT sites work with this runtime, that the hooks compile with PS4 flags, or any speed gain. Real use also
+needs relocated module images (the probe's module has no relocations) and the project's own private game files.
+Any code taken from that project needs its MIT notice.
