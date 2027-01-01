@@ -143,6 +143,9 @@ else()
     add_test(NAME hosted_pad_report_contract COMMAND pad_report_contract)
     set_tests_properties(hosted_pad_report_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS pad report contract: decoded=11 rejected=4")
+    add_executable(block_transfer_contract tests/block_transfer_contract.c src/experimental/block_transfer.c)
+    target_include_directories(block_transfer_contract PRIVATE src/experimental)
+    add_test(NAME hosted_block_transfer_contract COMMAND block_transfer_contract)
     add_executable(compressed_target_contract tests/compressed_target_contract.c
         src/experimental/compressed_target.c)
     target_include_directories(compressed_target_contract PRIVATE src/experimental)
@@ -232,7 +235,7 @@ else()
             present_counters_contract lazy_stack_contract pad_motion_contract
             pipeline_cache_file_contract module_symbols_contract
             texture_cache_contract profile_service_contract av_sync_contract
-            module_manifest_contract pad_report_contract compressed_target_contract
+            module_manifest_contract pad_report_contract compressed_target_contract block_transfer_contract
             pipeline_cache_store_contract nvn_texture_lifetime_contract
             gob_deswizzle_contract linear_target_contract
             resident_writeback_contract descriptor_plan_contract
@@ -341,7 +344,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         endforeach()
     endif()
     foreach(target IN LISTS draw_probe_targets)
-        target_sources(${target} PRIVATE src/experimental/texture_cache.c)
+        target_sources(${target} PRIVATE src/experimental/texture_cache.c src/experimental/block_transfer.c)
         add_dependencies(${target} draw_probe_shaders)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src/experimental)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror

@@ -706,3 +706,41 @@ storage. The returned bytes replace one block of the Vulkan BC1 texture.
 The sampler compares the new block against the original rendered pixels and
 checks every neighboring pixel. A general encoder, GPU-side resolve and
 production NVN writeback remain open.
+
+## M7 layered BC replay and alias visibility
+
+The hosted layout contract checks 7,072 combinations of dimensions, layer
+counts and padding for 4 × 4 blocks. It rejects a one-byte allocation
+shortfall for every combination. A Vulkan array requires a positive layer
+count and pitches representable in whole blocks. The byte span stops at the
+last payload byte. Budget accounting includes trailing padding. These rules
+are stricter than the standalone helper reviewed in
+[Platform reuse](PLATFORM-REUSE.md#m7-copy-layout-and-coherence).
+
+Both draw probes copy three 9 × 5 BC1 and BC3 layers through optimal
+images. Rows have 64-byte pitch and layers are 256 bytes apart. Six GPU
+copies rotate packed rows into a padded window. A global transfer dependency
+makes the writes visible to another buffer bound at the same allocation
+offset. A second window receives image readback. After the submission fence
+and host invalidation, the test compares all 2,304 bytes including untouched
+padding. With host import supported, the image reads the same payload directly
+from imported memory and the middle staging window must stay untouched.
+The pinned builds also pass each readback through three block-linear NVN
+layers and check independently initialized output. The unpinned kit path
+checks only Vulkan transfers.
+
+The hosted Vulkan workflow runs `python3 tools/check_m7_replay.py LOG...`
+on both loaders' cold, warm, corrupt-cache and failed-publication logs.
+Each must contain the ordered 18-workload draw matrix, BC transfers,
+descriptor retirement, bounded warmup and readback evidence. Missing or
+duplicate workloads and validation errors fail the check. A missing external
+host memory extension must be reported explicitly. The workflow separately
+checks cache state transitions.
+
+Local verification used llvmpipe with Vulkan synchronization validation,
+ASan and UBSan. All eight logs passed with direct import available. This
+establishes byte equality on synthetic inputs. It does not measure console
+memory headroom, RADV pipeline hits or frame time. The two alias handles
+cover a single allocation, not arbitrary sparse guest mappings. Production
+command replay, guest lifetime integration and production shader identity
+still require separate evidence.

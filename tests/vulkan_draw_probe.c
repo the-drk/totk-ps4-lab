@@ -32,6 +32,7 @@ enum { use_binary_semaphore = 1 };
 #include "draw_probe_tex.h"
 #include "vulkan_nvn_texture.h"
 #include "texture_cache.h"
+#include "block_transfer.h"
 #include "pipeline_warmup.h"
 #ifdef LAB_HOST_PIPELINE_CACHE
 #include "pipeline_cache_file.h"
@@ -543,7 +544,10 @@ static int report_extensions(VkPhysicalDevice physical) {
     return has_host_mem;
 }
 
-static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
+static void run_layered_transfer(const Probe *probe, DeviceChoice choice, VkFormat fmt,
+    unsigned b, VkBuffer direct, VkDeviceMemory imported_memory);
+
+static void run_host_memory_import(const Probe *probe, DeviceChoice choice, VkBool32 bc,
     PFN_vkGetMemoryHostPointerPropertiesEXT get_host_pointer_properties) {
     if (!get_host_pointer_properties) {
         puts("SKIP host-memory import: VK_EXT_external_memory_host unavailable");
@@ -558,6 +562,17 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
     REQUIRE(alignment && !(alignment & (alignment - 1)));
     if (alignment < sizeof(void *)) alignment = sizeof(void *);
     size_t size = ((size_t)PIXEL_BYTES + (size_t)alignment - 1) / (size_t)alignment * (size_t)alignment;
+    VkExternalMemoryBufferCreateInfo external = {
+        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
+        .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT};
+    VkBufferCreateInfo imported_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+        .pNext = &external, .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
+    VkBuffer imported = VK_NULL_HANDLE;
+    VK_CHECK(vkCreateBuffer(probe->device, &imported_info, NULL, &imported));
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(probe->device, imported, &req);
+    REQUIRE(req.size <= SIZE_MAX - (alignment - 1));
+    size = (req.size + alignment - 1) / alignment * alignment;
     uint8_t *host = NULL;
     REQUIRE(posix_memalign((void **)&host, (size_t)alignment, size) == 0 && host);
     uint8_t expected[PIXEL_BYTES];
@@ -572,7 +587,7 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
     vkGetPhysicalDeviceMemoryProperties(choice.physical, &memory);
     uint32_t type = 0;
     while (type < memory.memoryTypeCount &&
-        !((host_pointer.memoryTypeBits & (UINT32_C(1) << type)) &&
+        !((host_pointer.memoryTypeBits & req.memoryTypeBits & (UINT32_C(1) << type)) &&
           (memory.memoryTypes[type].propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)))
         ++type;
     REQUIRE(type < memory.memoryTypeCount);
@@ -584,16 +599,6 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
         .pNext = &import, .allocationSize = size, .memoryTypeIndex = type};
     VkDeviceMemory imported_memory = VK_NULL_HANDLE;
     VK_CHECK(vkAllocateMemory(probe->device, &alloc, NULL, &imported_memory));
-    VkExternalMemoryBufferCreateInfo external = {
-        .sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO,
-        .handleTypes = VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT};
-    VkBufferCreateInfo imported_info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
-        .pNext = &external, .size = size, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT};
-    VkBuffer imported = VK_NULL_HANDLE;
-    VK_CHECK(vkCreateBuffer(probe->device, &imported_info, NULL, &imported));
-    VkMemoryRequirements req;
-    vkGetBufferMemoryRequirements(probe->device, imported, &req);
-    REQUIRE(req.size <= size && (req.memoryTypeBits & (UINT32_C(1) << type)));
     VK_CHECK(vkBindBufferMemory(probe->device, imported, imported_memory, 0));
     void *mapped = NULL;
     VK_CHECK(vkMapMemory(probe->device, imported_memory, 0, VK_WHOLE_SIZE, 0, &mapped));
@@ -618,6 +623,10 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice,
         .memory = probe->readback_memory, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &read_range));
     REQUIRE(memcmp(probe->pixels, expected, sizeof(expected)) == 0);
+    if (bc) {
+        run_layered_transfer(probe, choice, bc1_format, 8, imported, imported_memory);
+        run_layered_transfer(probe, choice, VK_FORMAT_BC3_UNORM_BLOCK, 16, imported, imported_memory);
+    }
     vkDestroyBuffer(probe->device, imported, NULL);
     vkFreeMemory(probe->device, imported_memory, NULL);
     free(host);
@@ -738,6 +747,131 @@ static void stage_rgba(void *mapped, uint8_t expected[PIXEL_BYTES]) {
 #else
     memcpy(mapped, expected, PIXEL_BYTES);
 #endif
+}
+
+// Three non-overlapping windows in one allocation. The GPU populates the
+// middle window via one handle and reads it via a distinct alias.
+static void run_layered_transfer(const Probe *probe, DeviceChoice choice, VkFormat fmt,
+    unsigned b, VkBuffer direct, VkDeviceMemory imported_memory) {
+    VkFormatProperties props;
+    vkGetPhysicalDeviceFormatProperties(choice.physical, fmt, &props);
+    const VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
+        VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    if ((props.optimalTilingFeatures & needed) != needed) {
+        printf("SKIP layered transfer format=%d missing transfer support\n", (int)fmt);
+        return;
+    }
+    enum { LAYERS = 3, WINDOW = 768, TOTAL = WINDOW * 3 };
+    LabBlockTransfer p;
+    REQUIRE(lab_block_transfer(&p, 9, 5, LAYERS, b, 64, 256, WINDOW));
+    REQUIRE(p.allocation == WINDOW);
+    VkDevice d = probe->device;
+    VkBufferCreateInfo info = {.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = TOTAL,
+        .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT};
+    VkBuffer writer, reader;
+    VK_CHECK(vkCreateBuffer(d, &info, NULL, &writer));
+    VK_CHECK(vkCreateBuffer(d, &info, NULL, &reader));
+    VkMemoryRequirements req;
+    vkGetBufferMemoryRequirements(d, writer, &req);
+    VkDeviceMemory memory = allocate(d, choice.physical, req, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
+    VK_CHECK(vkBindBufferMemory(d, writer, memory, 0));
+    VK_CHECK(vkBindBufferMemory(d, reader, memory, 0));
+    void *mapping;
+    VK_CHECK(vkMapMemory(d, memory, 0, VK_WHOLE_SIZE, 0, &mapping));
+    uint8_t *bytes = mapping, expected[TOTAL];
+    memset(bytes, 0xa5, TOTAL);
+    memset(expected, 0xa5, TOTAL);
+    VkBufferCopy rows[LAYERS * 2];
+    for (unsigned i = 0; i < LAYERS * 2; ++i) {
+        const size_t offset = (i / 2) * p.layer + (i % 2) * p.row;
+        const unsigned count = 3 * b;
+        // Rotate the source layers so a straight copy cannot satisfy the oracle.
+        const unsigned src = (i + 2) % (LAYERS * 2) * count;
+        rows[i] = (VkBufferCopy){src, WINDOW + offset, count};
+        for (unsigned j = 0; j < count; ++j) {
+            uint8_t value = (uint8_t)(src + j + 19 * (src / count));
+            expected[src + j] = bytes[src + j] = value;
+            expected[WINDOW + offset + j] = expected[2 * WINDOW + offset + j] = value;
+        }
+    }
+    VkMappedMemoryRange range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = memory, .size = VK_WHOLE_SIZE};
+    if (direct) {
+        // Supply the same padded payload directly from imported host memory.
+        // Leave the middle staging window untouched to detect fallback.
+        void *host_map;
+        VK_CHECK(vkMapMemory(d, imported_memory, 0, VK_WHOLE_SIZE, 0, &host_map));
+        memcpy(host_map, expected + WINDOW, WINDOW);
+        VkMappedMemoryRange flush = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+            .memory = imported_memory, .size = VK_WHOLE_SIZE};
+        VK_CHECK(vkFlushMappedMemoryRanges(d, 1, &flush));
+        vkUnmapMemory(d, imported_memory);
+        memset(expected + WINDOW, 0xa5, WINDOW);
+    }
+    VK_CHECK(vkFlushMappedMemoryRanges(d, 1, &range));
+    VkImageCreateInfo image_info = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D, .format = fmt, .extent = {9, 5, 1},
+        .mipLevels = 1, .arrayLayers = LAYERS, .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT};
+    VkImage image;
+    VK_CHECK(vkCreateImage(d, &image_info, NULL, &image));
+    vkGetImageMemoryRequirements(d, image, &req);
+    VkDeviceMemory local = allocate(d, choice.physical, req, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    VK_CHECK(vkBindImageMemory(d, image, local, 0));
+
+    VkCommandBuffer cmd = probe->draw;
+    VK_CHECK(vkResetFences(d, 1, &probe->fence));
+    VK_CHECK(vkResetCommandBuffer(cmd, 0));
+    VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    VK_CHECK(vkBeginCommandBuffer(cmd, &begin));
+    if (!direct) vkCmdCopyBuffer(cmd, writer, writer, LAYERS * 2, rows);
+    // A buffer-scoped dependency on writer would miss reads through reader.
+    VkMemoryBarrier alias = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT};
+    VkImageMemoryBarrier transition = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER,
+        .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .image = image,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, LAYERS}};
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 1, &alias, 0, NULL, 1, &transition);
+    VkBufferImageCopy region = {.bufferOffset = WINDOW, .bufferRowLength = p.row_texels,
+        .bufferImageHeight = p.layer_rows, .imageExtent = image_info.extent,
+        .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, LAYERS}};
+    if (direct) region.bufferOffset = 0;
+    vkCmdCopyBufferToImage(cmd, direct ? direct : reader, image, transition.newLayout, 1, &region);
+    transition.oldLayout = transition.newLayout;
+    transition.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    transition.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    transition.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        0, 0, NULL, 0, NULL, 1, &transition);
+    region.bufferOffset = 2 * WINDOW;
+    vkCmdCopyImageToBuffer(cmd, image, transition.newLayout, writer, 1, &region);
+    alias.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
+    vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT,
+        0, 1, &alias, 0, NULL, 0, NULL);
+    VK_CHECK(vkEndCommandBuffer(cmd));
+    VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &cmd};
+    VK_CHECK(vkQueueSubmit(probe->queue, 1, &submit, probe->fence));
+    VK_CHECK(vkWaitForFences(d, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
+    VK_CHECK(vkInvalidateMappedMemoryRanges(d, 1, &range));
+    REQUIRE(!memcmp(bytes, expected, TOTAL));
+#ifdef LAB_PINNED_NVN_TEXTURE
+    lab_nvn_layered_blocks(bytes + 2 * WINDOW, b);
+    REQUIRE(!memcmp(bytes, expected, TOTAL));
+#endif
+    vkUnmapMemory(d, memory);
+    vkDestroyImage(d, image, NULL);
+    vkFreeMemory(d, local, NULL);
+    vkDestroyBuffer(d, reader, NULL);
+    vkDestroyBuffer(d, writer, NULL);
+    vkFreeMemory(d, memory, NULL);
+    printf("PASS layered Vulkan %s block_bytes=%u layers=3 checked=%u\n",
+        direct ? "import" : "alias", b, TOTAL);
 }
 
 static void run_texture_upload(const Probe *probe, DeviceChoice choice, int compressed,
@@ -1715,8 +1849,12 @@ int main(void) {
 #ifndef LAB_PINNED_NVN_TEXTURE
     if (bc1) run_texture_upload(&probe, choice, 1, 0, NULL);
 #endif
+    if (bc1) {
+        run_layered_transfer(&probe, choice, bc1_format, 8, VK_NULL_HANDLE, VK_NULL_HANDLE);
+        run_layered_transfer(&probe, choice, VK_FORMAT_BC3_UNORM_BLOCK, 16, VK_NULL_HANDLE, VK_NULL_HANDLE);
+    } else puts("SKIP layered transfers without BC support");
     run_descriptor_replay(&probe, choice);
-    run_host_memory_import(&probe, choice, get_host_pointer_properties);
+    run_host_memory_import(&probe, choice, bc1, get_host_pointer_properties);
     run_frame(&probe, choice, 0, 0, 0);
 #ifdef LAB_PINNED_NVN_TEXTURE
     run_render_target_writeback(&probe);

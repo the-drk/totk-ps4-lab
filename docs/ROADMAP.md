@@ -10,6 +10,8 @@
 - [ ] M5 Loader, storage and complete runtime link (M3, M4).
 - [ ] M6 Graphics capability and draw benchmark (M1, M2).
 - [ ] M7 NVN and graphics replay (M3, M6).
+  - [x] [Hosted layered BC1/BC3 replay, alias visibility and imported-memory comparison](M5-M6-BRINGUP.md#m7-layered-bc-replay-and-alias-visibility).
+  - [ ] Production replay, guest resource lifetime and PS4 RADV qualification.
 - [ ] M8 Controller, audio, video and services (M2, M4).
 - [ ] M9 Private boot through B13 (M5, M7, M8).
 - [ ] M10 Correct gameplay for 60 minutes (M9).
