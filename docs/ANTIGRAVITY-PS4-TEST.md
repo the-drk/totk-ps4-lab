@@ -307,3 +307,27 @@ each exit. Compare byte sizes after downloading. The second copy should
 contain the first plus a completed run. If it has the same bytes again,
 record that result and confirm the retrieval tool fetched the live
 `/data/totk-ps4-lab` path.
+
+### PS4 draw run with file capture
+
+The PS4 Pro log identifies AMD Liverpool with RADV BONAIRE. It records
+passing storage-buffer compute, staged texture sampling, both layered alias
+transfers, all four GPU block passes, priority warmup and dirty-upload retry.
+Descriptor replay also reaches the fence-gated reuse pass. The run stops
+before the timed draw cases at the optional host import's
+`vkAllocateMemory`, which returns `VK_ERROR_UNKNOWN` (-13) after the
+driver advertises `VK_EXT_external_memory_host`.
+
+The locked kit implements the underlying user-memory buffer creation as
+`-ENOSYS`. The revised probe keeps the import attempt and records this
+allocation rejection as a staged fallback. Host import stays unqualified
+until a successful readback. The hosted failure-injection run exercises
+cleanup and completion of all 18 subsequent workloads. Real device loss
+and allocation exhaustion still fail the probe.
+[Locked kit Mesa patch](https://github.com/the-drk/ps4-kit/blob/e06a0151b4cf139b4184152061d57d43a1476cd9/gpu/mesa-patches/0002-PS4-amdgpu-kernel-interface-over-GNM-ac_ps4_drm.c-no.patch)
+
+Rebuild and repackage RPLB00005 only for this rerun. Copy
+`/data/totk-ps4-lab/vulkan-draw.log` and check for
+`fallback=staged`, the 100/500/1,000/2,500 workload groups and
+`PASS offscreen Vulkan draw and readback`. The soak and VideoOut packages
+with file capture can still be tested separately.

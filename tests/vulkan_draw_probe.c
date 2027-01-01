@@ -601,7 +601,24 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice, VkBo
     VkMemoryAllocateInfo alloc = {.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
         .pNext = &import, .allocationSize = size, .memoryTypeIndex = type};
     VkDeviceMemory imported_memory = VK_NULL_HANDLE;
-    VK_CHECK(vkAllocateMemory(probe->device, &alloc, NULL, &imported_memory));
+    VkResult allocated;
+#ifdef LAB_HOST_REPLAY_THREADS
+    // Exercise the console import rejection on the hosted driver.
+    const char *reject = getenv("TOTK_LAB_REJECT_HOST_IMPORT");
+    if (reject && !strcmp(reject, "1")) allocated = VK_ERROR_UNKNOWN;
+    else
+#endif
+        allocated = vkAllocateMemory(probe->device, &alloc, NULL, &imported_memory);
+    if (allocated == VK_ERROR_UNKNOWN || allocated == VK_ERROR_INVALID_EXTERNAL_HANDLE) {
+        // The staging path ran independently before this optional import.
+        lab_probe_printf("SKIP host-memory import: allocation rejected vk_result=%d "
+            "alignment=%llu size=%zu memory_type=%u fallback=staged\n",
+            (int)allocated, (unsigned long long)alignment, size, type);
+        vkDestroyBuffer(probe->device, imported, NULL);
+        free(host);
+        return;
+    }
+    VK_CHECK(allocated);
     VK_CHECK(vkBindBufferMemory(probe->device, imported, imported_memory, 0));
     void *mapped = NULL;
     VK_CHECK(vkMapMemory(probe->device, imported_memory, 0, VK_WHOLE_SIZE, 0, &mapped));

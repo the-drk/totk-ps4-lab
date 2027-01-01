@@ -28,6 +28,17 @@ class ReplayTests(unittest.TestCase):
         lines.append("SKIP host-memory import: VK_EXT_external_memory_host unavailable")
         self.assertFalse(verify("\n".join(lines)))
 
+    def test_import_rejection_requires_opt_in(self):
+        lines = [line for line in self.lines if "import" not in line]
+        lines.append("SKIP host-memory import: allocation rejected vk_result=-13 "
+                     "alignment=16384 size=16384 memory_type=0 fallback=staged")
+        log = "\n".join(lines)
+        with self.assertRaisesRegex(ValueError, "allocation rejected"):
+            verify(log)
+        self.assertFalse(verify(log, allow_import_rejection=True))
+        with self.assertRaises(ValueError):
+            verify(log.replace("=-13", "=-4"), allow_import_rejection=True)
+
     def test_diagnostics_and_duplicates(self):
         for extra in (self.lines[-1], "SYNC-HAZARD", "SKIP layered transfers", "Validation Error"):
             with self.subTest(extra=extra), self.assertRaises(ValueError):

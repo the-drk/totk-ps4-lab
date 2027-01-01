@@ -29,7 +29,7 @@ DRAWS = [(count, sample, rewrites) for count in (100, 500, 1000, 2500)
          for sample in range(3) for rewrites in ((0, 38) if count >= 1000 else (0,))]
 
 
-def verify(log):
+def verify(log, allow_import_rejection=False):
     error = re.search(r"Validation Error|VUID-|SYNC-HAZARD|runtime error:|AddressSanitizer", log)
     if error:
         raise ValueError(f"diagnostic found: {error.group()}")
@@ -39,10 +39,15 @@ def verify(log):
             raise ValueError(f"expected exactly one {required}")
     imported = re.findall(r"^host_import_min_alignment=[1-9]\d* host_memory_import=PASS$", log, re.M)
     unavailable = "SKIP host-memory import: VK_EXT_external_memory_host unavailable"
-    if len(imported) + lines[unavailable] != 1:
+    rejected = re.findall(
+        r"^SKIP host-memory import: allocation rejected vk_result=-(?:13|1000072003) "
+        r"alignment=[1-9]\d* size=[1-9]\d* memory_type=\d+ fallback=staged$", log, re.M)
+    if rejected and not allow_import_rejection:
+        raise ValueError("host import allocation rejected")
+    if len(imported) + lines[unavailable] + len(rejected) != 1:
         raise ValueError("missing or conflicting host import status")
     for line in lines:
-        if line.startswith("SKIP") and line != unavailable:
+        if line.startswith("SKIP") and line != unavailable and line not in rejected:
             raise ValueError(line)
     for mode, expected in (("alias", 1), ("import", len(imported))):
         for block in (8, 16):
@@ -63,10 +68,12 @@ def verify(log):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--allow-import-rejection", action="store_true")
     parser.add_argument("logs", type=Path, nargs="+")
-    for path in parser.parse_args().logs:
+    args = parser.parse_args()
+    for path in args.logs:
         try:
-            direct = verify(path.read_text())
+            direct = verify(path.read_text(), args.allow_import_rejection)
         except ValueError as exc:
             parser.error(f"{path}: {exc}")
         print(f"PASS {path.name} workloads={len(DRAWS)} host_import={direct}")

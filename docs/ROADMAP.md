@@ -3,8 +3,9 @@
 [Detailed plan and acceptance criteria](PS4-PRO-BRINGUP-PLAN.md) · [M1–M7 audit and PS4 test guide](ANTIGRAVITY-PS4-TEST.md) · Target 1.4.3
 
 The PS4 Pro package session verified basic and native single-run reports and
-rename journal append. The soak, draw and VideoOut probes need another run
-with file capture. [Console evidence](ANTIGRAVITY-PS4-TEST.md#ps4-pro-package-results-and-file-capture)
+rename journal append. The PS4 draw log verified staged BC1/BC3 block passes,
+warmup priority and upload retry. The timed draw matrix still needs the
+host-import fallback rerun. Soak and VideoOut file capture remain pending. [Console evidence](ANTIGRAVITY-PS4-TEST.md#ps4-pro-package-results-and-file-capture)
 
 - [x] M0 Publish plan and record the hosted baseline at `d3797bc`.
 - [ ] M1 Basic and native diagnostics on PS4 Pro.
