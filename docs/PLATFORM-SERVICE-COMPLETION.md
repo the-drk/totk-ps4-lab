@@ -46,6 +46,17 @@ implementation stays out of the portable baseline. On console, establish
 available cores and use a verified module inventory before enabling any
 address-based diagnostics or scheduler decisions.
 
+## Desktop integrations left out
+
+[`desktop_unsupported.c`](../src/platform/desktop_unsupported.c) defines the
+vendor-library, Discord socket, shell, self-test subprocess and launcher calls
+so each returns the failure `platform.h` documents (`restart_wait` reports
+nothing to wait for). This decides the `ipc.c` self-test subprocess: it cannot
+start, so `--probe-ipc` stops with its own named error. Coverage is 116 of 165.
+These definitions add no capability and are not console evidence. Child
+processes (shader worker replacement, M7), `plat_reexec`, fonts, screen size and
+measurement calls stay unresolved.
+
 ### Reading the CI report
 
 Download the `adapter-object-audit` artifact from the
