@@ -1,5 +1,5 @@
 import unittest
-from tools.check_m7_replay import DRAWS, REQUIRED, verify
+from tools.check_m7_replay import DRAWS, PS4_REQUIRED, REQUIRED, verify
 
 
 class ReplayTests(unittest.TestCase):
@@ -15,6 +15,15 @@ class ReplayTests(unittest.TestCase):
         for i in range(len(self.lines)):
             with self.subTest(i=i), self.assertRaises(ValueError):
                 verify("\n".join(self.lines[:i] + self.lines[i + 1:]))
+
+    def test_ps4_profile_requires_console_markers(self):
+        hosted_only = set(REQUIRED) - set(PS4_REQUIRED)
+        lines = [line for line in self.lines if line not in hosted_only]
+        self.assertTrue(verify("\n".join(lines), ps4=True))
+        with self.assertRaises(ValueError):
+            verify("\n".join(lines))
+        with self.assertRaisesRegex(ValueError, "PASS offscreen"):
+            verify("\n".join(line for line in lines if "PASS offscreen" not in line), ps4=True)
 
     def test_missing_block_pass(self):
         # Older logs can contain all transfer checks without any GPU draw to blocks.

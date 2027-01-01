@@ -331,3 +331,21 @@ Rebuild and repackage RPLB00005 only for this rerun. Copy
 `fallback=staged`, the 100/500/1,000/2,500 workload groups and
 `PASS offscreen Vulkan draw and readback`. The soak and VideoOut packages
 with file capture can still be tested separately.
+
+### PS4 staged draw and 15-minute soak passed
+
+The follow-up draw log completed all 18 workloads and finished with
+`PASS offscreen Vulkan draw and readback`. It includes BC1 and BC3 block
+passes at both mip levels, layered alias readback, priority warmup, upload
+retry and fence retirement. The host import returned -13 at 4,096-byte
+alignment with a 16,384-byte allocation and memory type 5. The probe logged
+`fallback=staged` and continued.
+
+```bash
+python3 tools/check_m7_replay.py --ps4 --allow-import-rejection private/vulkan-draw.log
+```
+
+The platform soak reported 2,085 MHz and logged 89 progress checkpoints
+before `PASS platform soak elapsed_s=900 iterations=8911`. The staged
+draw and basic platform soak checks have PS4 evidence. Direct host import
+and the separate 30-minute VideoOut check remain open.
