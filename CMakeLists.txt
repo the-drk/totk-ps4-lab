@@ -81,6 +81,14 @@ else()
     add_test(NAME hosted_present_counters_contract COMMAND present_counters_contract)
     set_tests_properties(hosted_present_counters_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS present counter correlation: frames=7 gaps=6 long_gaps=5 cpu_bound=2 gpu_bound=1 wait_bound=1 unexplained=1")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(readable_contract tests/readable_contract.c
+            src/experimental/readable_linux.c)
+        target_include_directories(readable_contract PRIVATE src/experimental)
+        add_test(NAME hosted_readable_contract COMMAND readable_contract)
+        set_tests_properties(hosted_readable_contract PROPERTIES TIMEOUT 15
+            PASS_REGULAR_EXPRESSION "PASS readable contract")
+    endif()
     add_executable(lazy_stack_contract tests/lazy_stack_contract.c
         src/experimental/lazy_stack.c)
     target_include_directories(lazy_stack_contract PRIVATE src/experimental)

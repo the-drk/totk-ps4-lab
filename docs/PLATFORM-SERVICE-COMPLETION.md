@@ -33,6 +33,13 @@ The narrower eight-unit audit sees 16 distinct gaps across five compiled units.
 | `dispatch.c`, `hostfn.c` | No missing platform symbols in the object audit. Other runtime dependencies remain. |
 | `memory.c`, `loader.c`, `romfs.c` | Build blocked by private layout or RomFS configuration |
 
+A Linux-only [readability query](../src/experimental/readable_linux.c) now has
+its own contract (`hosted_readable_contract`): guard pages, partial reads and
+ranges that wrap past the top of the address space, which the pinned Linux
+`plat_mem_readable` accepts. It is not wired into the runtime fixtures, is not
+counted in adapter coverage and says nothing about Orbis, where `ipc.c` and
+`fs_host.c` still lack this query.
+
 The [hosted kernel test](RUNTIME-DISPATCH.md#hosted-kernel) now uses Linux
 affinity queries, executable paths and loader information. The Linux-only
 implementation stays out of the portable baseline. On console, establish

@@ -138,6 +138,8 @@ jobs:
           ctest --test-dir build/contracts --output-on-failure
           ctest --test-dir build/contracts -R '^hosted_(media_(session|codec)|boot_checkpoint)_contract$' \
             --no-tests=error --output-on-failure --output-junit media-boot-contracts.xml
+          ctest --test-dir build/contracts -R '^hosted_readable_contract$' --no-tests=error \
+            --output-on-failure
           ctest --test-dir build/contracts -R '^hosted_lazy_stack_contract$' --no-tests=error \
             --output-on-failure --output-junit lazy-stack-contract.xml
           ctest --test-dir build/contracts -R '^hosted_pad_motion_contract$' --no-tests=error \
