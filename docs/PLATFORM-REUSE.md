@@ -143,9 +143,13 @@ instruction framing plus source-key hash separation. The M7
 and trim pattern with a synthetic device budget, optional staging limits and
 idle block trimming.
 The M8 `profile_service_contract` checks bounded UTF-8 UI text, locale fallback
-and staged user profile updates. The M8 `av_sync_contract` accounts synthetic
-input latency and audio/video drift against budgets over a bounded window.
-Neither measures console service or device latency.
+and staged user profile updates. The M8 `menu_localization_contract` covers the
+Mario Kart menu-localization pattern keyed by English UI text with synthetic
+rows, generation-cached language resolution, unsupported system-language
+fallback and printf format agreement. No game-specific menu strings were
+imported. The M8 `av_sync_contract` accounts synthetic input latency and
+audio/video drift against budgets over a bounded window. None of these measures
+console service or device latency.
 Odyssey's offline RADV cache workflow and real resource storage remain later
 references. Its build guide
 uses one ps4-kit revision to build the patched Mesa driver and another to
@@ -218,15 +222,16 @@ ROMFS index invalidation pattern, rejecting malformed tables and stale
 generations. The M7 hosted contracts cover the TOTKDroid NVN lifetime, GOB
 strip deswizzle, linear render-target, resident writeback coalescing,
 descriptor-plan and SPIR-V cache framing patterns with original synthetic
-models. No external code was copied in this recheck.
+models. The M8 hosted contracts cover the Mario Kart staging-pressure and
+menu-localization patterns with original synthetic models. No external code
+was copied in this recheck.
 
 Recommended next reuse, in order: evaluate a controlled kit update after the
 current console baseline for the async present hooks and GPU load measurement.
 The source pin stays at `a08476d`, so the upstream save and profile changes
 still need a separate upgrade audit, and the console save durability gate
-remains open. Remaining device-free test patterns include the Mario Kart
-menu-localization check and the PC runtime upload-failure and pipeline-cache
-checks.
+remains open. Remaining device-free test patterns include the PC runtime
+upload-failure and pipeline-cache checks.
 
 ### Optional external motion check
 

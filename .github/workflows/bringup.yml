@@ -187,6 +187,8 @@ jobs:
             --output-on-failure --output-junit romfs-index-contract.xml
           ctest --test-dir build/contracts -R '^hosted_staging_pressure_contract$' --no-tests=error \
             --output-on-failure --output-junit staging-pressure-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_menu_localization_contract$' --no-tests=error \
+            --output-on-failure --output-junit menu-localization-contract.xml
           ctest --test-dir build/contracts -R '^experimental_native_zstd16_contract$' --no-tests=error \
             --repeat until-fail:10 --output-on-failure --output-junit zstd-contract.xml
           ctest --test-dir build/contracts -R '(upstream_runtime_(dispatch|hostfn)_(mode|native_page)_|upstream_runtime_fs_host_contract)' --repeat until-fail:10 --output-on-failure
@@ -226,6 +228,7 @@ jobs:
             build/contracts/save-snapshot-contract.xml
             build/contracts/romfs-index-contract.xml
             build/contracts/staging-pressure-contract.xml
+            build/contracts/menu-localization-contract.xml
             build/contracts/media-tools.txt
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14

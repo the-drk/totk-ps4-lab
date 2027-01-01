@@ -85,6 +85,27 @@ fallback language. The contract reports
 This is a synthetic model. It does not read console profiles, select a real
 system language, render UI text or qualify service behavior on PS4.
 
+### Menu localization by English UI text
+
+`menu_localization_contract` checks a hosted model for menu localization
+keyed by English UI text, based on the Mario Kart 8 Deluxe PS4 reference
+pattern (MIT) with original synthetic text. A row holds English, Portuguese and
+Spanish text. Each text must be non-empty, valid non-control UTF-8 within 63
+bytes, and the printf format specifier sequence must agree across the row. A
+duplicate English key is rejected and the catalog stops at twelve rows.
+
+The active language is "auto", "en", "pt" or "es", or the system language
+when set to auto. An unknown valid system language falls back to English and
+counts as a fallback. The resolved language is cached until a language change
+increments the generation. Unknown keys and English keep the input text.
+
+A `%%` literal and width or precision flags do not break format agreement, and
+mismatched specifiers, a trailing `%` and unsupported conversion letters are
+rejected. The contract reports `PASS menu localization contract: entries=12
+lookups=10 refreshes=9 fallbacks=1 rejected=20`. This is a synthetic model. It
+does not read console settings, select a real system language, render a font
+or qualify a console UI service.
+
 ### Input latency and A/V drift accounting
 
 `av_sync_contract` checks a hosted accounting model for input-to-present

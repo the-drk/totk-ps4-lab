@@ -596,6 +596,9 @@ block rejected, and a new block preferred when budget returns. It reports
 rejected=18`. This is a synthetic allocator model, not a Vulkan memory path,
 PS4 staging memory or a driver budget measurement.
 
+The M8 `menu_localization_contract` is described in
+[M8-M9-BRINGUP.md](M8-M9-BRINGUP.md#menu-localization-by-english-ui-text).
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built

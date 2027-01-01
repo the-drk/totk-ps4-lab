@@ -227,6 +227,12 @@ else()
     add_test(NAME hosted_staging_pressure_contract COMMAND staging_pressure_contract)
     set_tests_properties(hosted_staging_pressure_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS staging pressure contract: ops=65 blocks=3 reclaimed=32 short_allocs=4 rejected=18")
+    add_executable(menu_localization_contract tests/menu_localization_contract.c
+        src/experimental/menu_localization.c)
+    target_include_directories(menu_localization_contract PRIVATE src/experimental)
+    add_test(NAME hosted_menu_localization_contract COMMAND menu_localization_contract)
+    set_tests_properties(hosted_menu_localization_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS menu localization contract: entries=12 lookups=10 refreshes=9 fallbacks=1 rejected=20")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -238,7 +244,7 @@ else()
             resident_writeback_contract descriptor_plan_contract
             spirv_cache_contract save_atomic_contract save_recovery_contract
             profile_lock_contract save_snapshot_contract romfs_index_contract
-            staging_pressure_contract)
+            staging_pressure_contract menu_localization_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
