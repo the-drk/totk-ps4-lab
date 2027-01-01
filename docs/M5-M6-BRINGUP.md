@@ -629,6 +629,32 @@ synthetic lifecycle model. It does not create Vulkan or command-buffer objects,
 run the PC runtime upload path, exercise real driver faults or qualify PS4
 staging or submission behavior.
 
+## M7 pipeline state replay cache
+
+`pipeline_state_cache_contract` checks a hosted model for a set-associative
+pipeline-state replay cache, based on the PC runtime `pipe_cache_check.py`
+pattern (MIT) with original synthetic state bytes. A 32-bit hash over state
+length and bytes separates the two tested sizes and changes when any single
+byte changes. The cache has eight sets of four ways.
+
+A lookup requires equal length and equal bytes in full. Flipping each byte of a
+352-byte state under one forced key produces a miss every time, and a repeat of
+the same state hits. A state that matches in full but carries a different
+identity is rejected as a conflict. A 352-byte and a 365-byte state with an
+identical prefix stay distinct entries. A hit does not move replacement order;
+a miss replaces the next way in round-robin order, counts evictions and counts
+a tag collision when another entry in the set shares the key with different
+state. A different key in the same set uses the same replacement cursor, while
+another set stays independent.
+
+The contract also runs a 100,000-state sequence with computed keys across both
+state sizes, checks that every repeated state hits, and ends with explicit
+collision, conflict and invalid-input checks. It reports `PASS pipeline state
+cache contract: sizes=2 slots=32 ways=4 hits=100001 misses=100004
+inserts=100004 collisions=1 evictions=99972 rejected=2`. This is a synthetic
+cache model. It is not a Vulkan pipeline cache, a graphics pipeline object, the
+PC runtime replay path or a PS4 driver cache-hit check.
+
 The M8 `menu_localization_contract` is described in
 [M8-M9-BRINGUP.md](M8-M9-BRINGUP.md#menu-localization-by-english-ui-text).
 

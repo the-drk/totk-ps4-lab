@@ -242,6 +242,12 @@ else()
     add_test(NAME hosted_upload_lifecycle_contract COMMAND upload_lifecycle_contract)
     set_tests_properties(hosted_upload_lifecycle_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS upload lifecycle contract: begins=8 marks=8 submits=6 faults=9 retired=1 freed=1 destroyed=1 rejected=16")
+    add_executable(pipeline_state_cache_contract tests/pipeline_state_cache_contract.c
+        src/experimental/pipeline_state_cache.c)
+    target_include_directories(pipeline_state_cache_contract PRIVATE src/experimental)
+    add_test(NAME hosted_pipeline_state_cache_contract COMMAND pipeline_state_cache_contract)
+    set_tests_properties(hosted_pipeline_state_cache_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS pipeline state cache contract: sizes=2 slots=32 ways=4 hits=100001 misses=100004 inserts=100004 collisions=1 evictions=99972 rejected=2")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -254,7 +260,7 @@ else()
             spirv_cache_contract save_atomic_contract save_recovery_contract
             profile_lock_contract save_snapshot_contract romfs_index_contract
             staging_pressure_contract menu_localization_contract
-            upload_lifecycle_contract)
+            upload_lifecycle_contract pipeline_state_cache_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
