@@ -124,6 +124,34 @@ int main(void) {
     CHECK(seq_ahead.misses < seq_one.misses);
     puts("PASS resource sequential replay reports cache hits with read-ahead");
 
+    // Slot exhaustion can occur with most of the byte budget still free.
+    LabResourceEntry tiny[LAB_RESOURCE_CACHE_SLOTS + 2];
+    const LabResourceManifest crowded = {BUILD, tiny, LAB_RESOURCE_CACHE_SLOTS + 2};
+    for (unsigned i = 0; i < crowded.count; ++i)
+        tiny[i] = (LabResourceEntry){i, i, 1, lab_resource_checksum(backing + i, 1)};
+    lab_resource_cache_init(&cache, BUILD, LAB_RESOURCE_READ_AHEAD, 16);
+    for (unsigned i = 0; i < LAB_RESOURCE_CACHE_SLOTS; i += 2)
+        CHECK(lab_resource_read(&cache, BUILD, &crowded, backing, sizeof(backing),
+            i, out, 1) == LAB_RESOURCE_OK);
+    CHECK(cache.prefetched_bytes == 4 && cache.backing_reads == 8);
+    for (unsigned i = 0; i < 2; ++i) {
+        CHECK(lab_resource_read(&cache, BUILD, &crowded, backing, sizeof(backing),
+            8, out, 1) == LAB_RESOURCE_OK && out[0] == backing[8]);
+    }
+    CHECK(cache.evictions == 1 && cache.hits == 1 && cache.backing_reads == 9);
+    CHECK(cache.prefetched_bytes == 4 && lab_resource_cache_retained(&cache) == 8);
+
+    // Growing an existing ID must respect the byte limit, even for a bypass.
+    tiny[8] = (LabResourceEntry){8, 8, 14, lab_resource_checksum(backing + 8, 14)};
+    CHECK(lab_resource_read(&cache, BUILD, &crowded, backing, sizeof(backing),
+        8, out, sizeof(out)) == LAB_RESOURCE_OK && !memcmp(out, backing + 8, 14));
+    CHECK(lab_resource_cache_retained(&cache) == 16);
+    tiny[8] = (LabResourceEntry){8, 8, 17, lab_resource_checksum(backing + 8, 17)};
+    CHECK(lab_resource_read(&cache, BUILD, &crowded, backing, sizeof(backing),
+        8, out, sizeof(out)) == LAB_RESOURCE_OK && !memcmp(out, backing + 8, 17));
+    CHECK(lab_resource_cache_retained(&cache) <= 16);
+    puts("PASS resource slot pressure, replacement growth and oversized bypass");
+
     // Shrink the cache under pressure and verify retained bytes and re-reads.
     LabResourceCache pressure;
     lab_resource_cache_init(&pressure, BUILD, LAB_RESOURCE_READ_ONE,

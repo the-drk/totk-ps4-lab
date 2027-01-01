@@ -216,7 +216,7 @@ else()
     set_tests_properties(hosted_save_snapshot_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS save snapshot contract: commits=2 backups=1 unchanged=3 rejected=10")
     add_executable(romfs_index_contract tests/romfs_index_contract.c
-        src/experimental/romfs_index.c)
+        src/experimental/romfs_index.c src/experimental/resource_cache.c)
     target_include_directories(romfs_index_contract PRIVATE src/experimental)
     add_test(NAME hosted_romfs_index_contract COMMAND romfs_index_contract)
     set_tests_properties(hosted_romfs_index_contract PROPERTIES TIMEOUT 15

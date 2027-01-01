@@ -122,6 +122,16 @@ no longer matches are rejected without writing output. A rebuild for the new
 generation serves the updated bytes again, and explicit invalidation requires
 a rebuild.
 
+The indexed read path also supports a bounded cache. Each index owns its
+cache and binds it to the source generation. Rebuilds and invalidation discard
+the previous entries. A 16-byte request can prefetch a 24-byte neighbor if
+both fit. The same sequence under a 16-byte budget keeps only the requested
+resource. The next entry must fit both a free slot and the byte budget before
+the cache counts a prefetch. A demand read can replace the oldest entry when
+all slots are full, and a growing entry goes through the same capacity checks
+as a new one. The hosted model checks the backing checksum even on hits, so
+the counters describe logical cache activity.
+
 The contract reports `PASS romfs index contract: files=3 rejected=20 stale=2
 rebuilds=3`. This is a synthetic index model, not the private 1.4.3 layout, a
 filesystem parser or a runtime loader.

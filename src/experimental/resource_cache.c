@@ -83,22 +83,22 @@ static LabResourceResult validate_entry(const LabResourceEntry *entry,
     return LAB_RESOURCE_OK;
 }
 
+static int free_slot(const LabResourceCache *cache) {
+    for (unsigned i = 0; i < LAB_RESOURCE_CACHE_SLOTS; ++i)
+        if (!cache->slots[i].used) return (int)i;
+    return -1;
+}
+
 static void store_entry(LabResourceCache *cache, const LabResourceEntry *entry,
     const uint8_t *source) {
     int existing = find_cached(cache, entry->id);
-    if (existing >= 0) {
-        LabResourceCacheSlot *slot = &cache->slots[existing];
-        memcpy(slot->data, source, entry->size);
-        slot->size = entry->size;
-        slot->checksum = entry->checksum;
-        slot->order = ++cache->next_order;
-        return;
-    }
+    if (existing >= 0) evict_slot(cache, (unsigned)existing);
     if (entry->size > cache->capacity || !make_room(cache, entry->size)) return;
-    unsigned slot_index = 0;
-    while (slot_index < LAB_RESOURCE_CACHE_SLOTS && cache->slots[slot_index].used)
-        ++slot_index;
-    if (slot_index == LAB_RESOURCE_CACHE_SLOTS) return;
+    int slot_index = free_slot(cache);
+    if (slot_index < 0) {
+        slot_index = oldest_slot(cache);
+        evict_slot(cache, (unsigned)slot_index);
+    }
     LabResourceCacheSlot *slot = &cache->slots[slot_index];
     slot->used = true;
     slot->id = entry->id;
@@ -109,15 +109,16 @@ static void store_entry(LabResourceCache *cache, const LabResourceEntry *entry,
 }
 
 static void prefetch_next(LabResourceCache *cache, const LabResourceManifest *manifest,
-    const uint8_t *backing, size_t backing_size, unsigned index, size_t out_capacity) {
+    const uint8_t *backing, size_t backing_size, unsigned index) {
     if (index + 1 >= manifest->count) return;
     const LabResourceEntry *entry = &manifest->entries[index + 1];
-    if (find_cached(cache, entry->id) >= 0) return;
+    // Read-ahead uses unused slots and bytes only. The caller's output
+    // capacity applies to the requested entry, independently of its neighbor.
+    if (find_cached(cache, entry->id) >= 0 || free_slot(cache) < 0
+        || entry->size > cache->capacity - lab_resource_cache_retained(cache)) return;
     const uint8_t *source = NULL;
-    if (validate_entry(entry, backing, backing_size, out_capacity, &source) != LAB_RESOURCE_OK)
-        return;
-    // Prefetch must not evict requested content; only store when it fits.
-    if (lab_resource_cache_retained(cache) + entry->size > cache->capacity) return;
+    if (validate_entry(entry, backing, backing_size, LAB_RESOURCE_MAX_ENTRY, &source)
+        != LAB_RESOURCE_OK) return;
     store_entry(cache, entry, source);
     ++cache->backing_reads;
     cache->backing_bytes += entry->size;
@@ -163,6 +164,6 @@ LabResourceResult lab_resource_read(LabResourceCache *cache, uint64_t active_bui
     memcpy(out, source, entry->size);
     store_entry(cache, entry, source);
     if (cache->policy == LAB_RESOURCE_READ_AHEAD)
-        prefetch_next(cache, manifest, backing, backing_size, index, out_capacity);
+        prefetch_next(cache, manifest, backing, backing_size, index);
     return LAB_RESOURCE_OK;
 }
