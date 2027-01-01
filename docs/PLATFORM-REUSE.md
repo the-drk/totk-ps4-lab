@@ -155,8 +155,11 @@ poll or wait retention, single staging release, failed timeline queries and
 spare-batch reuse. The M7 `pipeline_state_cache_contract` covers the PC runtime
 pipeline-cache check pattern with synthetic set-associative state entries,
 full-state comparison under forced tag collisions, length separation,
-round-robin replacement order and repeated hash-keyed lookups. None of these
-measures console service or device latency.
+round-robin replacement order and repeated hash-keyed lookups. The M7
+`feedback_bounds_contract` covers the PC runtime `vk_feedback_bounds.h`
+pattern with synthetic binary16 decoding, mesh and index bounds, affine box
+transform and projection rejection paths, block rounding and barrier-batch
+sharing rules. None of these measures console service or device latency.
 Odyssey's offline RADV cache workflow and real resource storage remain later
 references. Its build guide
 uses one ps4-kit revision to build the patched Mesa driver and another to
@@ -256,7 +259,8 @@ check third-party terms and file-level SPDX headers before adoption.
 |---|---|---|---|
 | M2, M5 | [PC runtime platform](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/runtime/platform/platform.h) (MIT) | New `plat_profile_lock`, revised atomic write/link fallback, [atomic write check](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/tests/linux_atomic_write_check.c), [save recovery](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/tests/save_recovery_test.py) and [profile lock checks](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/tests/profile_lock_check.py). | The pin stays at `a08476d` (790 commits behind). Audit `plat_mem_written` callers and partial-write tracking before a controlled upgrade. |
 | M7, M8 | [PC runtime motion](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/runtime/motion_fusion.c) (MIT) | Its calibration timeout now advances on valid readings only; our separate hosted model already covers missing-report handling. [Feedback split](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/runtime/vk_feedback_split.h), [bounds](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/runtime/vk_feedback_bounds.h), [MVID](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/runtime/vk_mvid.h) and [upload failure](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/tests/upload_failure_check.py) / [pipeline cache](https://github.com/valentderah/totk-pc-recomp/blob/4d502eaa00c2af38cf192f66558fffe9da01c9df/tests/pipe_cache_check.py) checks are device-free C/Python candidates. The upload-failure and pipeline-cache patterns now have the hosted
-`upload_lifecycle_contract` and `pipeline_state_cache_contract`. | Replay-splitting heuristics and upstream tests are not a substitute for the lab's live NVN path or real compressed-target writes. |
+`upload_lifecycle_contract` and `pipeline_state_cache_contract`, and the
+feedback-bounds pattern has `feedback_bounds_contract`. | Replay-splitting heuristics and upstream tests are not a substitute for the lab's live NVN path or real compressed-target writes. |
 | M4, M6, M7 | [ps4-kit](https://github.com/the-drk/ps4-kit/blob/a59130492a134443ba7ce747e56968127fe11142/gpu/ps4_vk_wsi.h) (MIT) | Kit head adds async [window frame hooks and GPU load query](https://github.com/the-drk/ps4-kit/blob/a59130492a134443ba7ce747e56968127fe11142/gpu/ps4_vk_wsi.h), mutable-format swapchain support, [starvation guard](https://github.com/the-drk/ps4-kit/blob/a59130492a134443ba7ce747e56968127fe11142/runtime/ps4_kstate.c) and [lazy thread stacks](https://github.com/the-drk/ps4-kit/blob/a59130492a134443ba7ce747e56968127fe11142/runtime/ps4_kit.h), plus [overflow plan](https://github.com/the-drk/ps4-kit/blob/a59130492a134443ba7ce747e56968127fe11142/runtime/ps4_overflow_plan.h) and [signal hold](https://github.com/the-drk/ps4-kit/blob/a59130492a134443ba7ce747e56968127fe11142/tests/signals/hold_test.cpp) tests. | Keep `e06a015` as the console baseline for now. Qualify a kit update separately; VideoOut queue ordering and flip ownership still need an M6 trace. |
 | M7, M11 | [Omni-Station](https://github.com/OlusenBg/Omni-Station/blob/040cf0f7bbf925e11582428876df4b39f0251eb4/code/eden/src/video_core/texture_cache/ps4_staging_split.h) (GPL-3.0-or-later) | Use as a test scenario only: [split upload/download and buffer-copy test](https://github.com/OlusenBg/Omni-Station/blob/040cf0f7bbf925e11582428876df4b39f0251eb4/code/tools/staging-split-test/split_test.cpp) compares bounded chunks against whole copies across formats, mips and layers; Pro GPU patches cover 4-SE/Hawaii workarounds. | Do not copy GPL code into the MIT lab. Frame-generation flow tests are not a baseline replacement; measure uncapped rendering first. |
 | M2, M5, M8 | [Weeping of the Empire](https://github.com/daniel-madrid-07/weeping-of-the-empire/blob/8c61da913b8a0d905f365d7766c970eee37628c1/engine/runtime/save_tree.h) (MIT) | `save_tree.h` checks whether a commit snapshot equals the committed save, avoiding duplicate backup churn. [HID](https://github.com/daniel-madrid-07/weeping-of-the-empire/blob/8c61da913b8a0d905f365d7766c970eee37628c1/engine/runtime/hle_hid.cpp) and audio show single-owner vibration and renderer/sink ownership. | Windows-only paths need a platform replacement. Treat save and input behavior as design references, not portable implementations. |
@@ -284,9 +288,11 @@ Recommended next reuse, in order: evaluate a controlled kit update after the
 current console baseline for the async present hooks and GPU load measurement.
 The source pin stays at `a08476d`, so the upstream save and profile changes
 still need a separate upgrade audit, and the console save durability gate
-remains open. The PC runtime upload-failure and pipeline-cache patterns now have the hosted
-`upload_lifecycle_contract` and `pipeline_state_cache_contract`; real RADV
-cache-hit qualification on the console remains open.
+remains open. The PC runtime upload-failure, pipeline-cache and feedback-bounds patterns now
+have the hosted `upload_lifecycle_contract`, `pipeline_state_cache_contract`
+and `feedback_bounds_contract`; real RADV cache-hit qualification on the console
+remains open. Feedback splitting and MVID matching remain device-free
+candidates for later hosted checks.
 
 ### Optional external motion check
 

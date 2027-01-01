@@ -658,6 +658,42 @@ PC runtime replay path or a PS4 driver cache-hit check.
 The M8 `menu_localization_contract` is described in
 [M8-M9-BRINGUP.md](M8-M9-BRINGUP.md#menu-localization-by-english-ui-text).
 
+## M7 feedback draw bounds
+
+`feedback_bounds_contract` checks a hosted model for conservative screen bounds
+of a feedback draw. It follows the PC runtime `vk_feedback_bounds.h` pattern
+(MIT) with original synthetic mesh bytes, matrices and rectangles. A draw that
+reads a render target it also writes needs a barrier around its screen area.
+The model narrows that area from mesh, transform and projection bounds so a
+draw can keep its own barrier.
+
+The contract decodes binary16 values, including subnormal, negative zero,
+infinity and NaN. Mesh bounds cover tightly packed float and half-float XYZ
+streams and include the origin for an out-of-range robust fetch. Unsupported
+strides, short or misaligned sizes, non-finite values and large magnitudes are
+rejected. A short unusable allocation tail drops whole vertices and reports a
+limited vertex count; a longer tail is rejected. The index bound counts every
+16-bit element, including restart markers, and an empty or odd-byte buffer is
+rejected. Range checks reject a negative base, an empty range and an end past
+the limit.
+
+Box transforms keep the box or widen it with an error term. The contract
+checks identity, translation and a quarter turn, then rejects a very large
+magnitude and a NaN row. Projection rejects zero or too large dimensions, a
+box behind the near plane, a box too deep for one depth range, a box outside
+two half-screens and a NaN matrix, then checks the four-pixel screen rect. A
+rect rounds outward to whole 8x8 blocks around the picture centre.
+
+Barrier batches share only between immediate neighbours in one pass, fence and
+clear count, and only when every earlier rect is disjoint. An overlapping
+rect, a changed pass, fence, draw index or clear count, a skipped draw index
+and a full batch each start a new batch. An unbounded draw clears the batch.
+It reports `PASS feedback bounds contract: decoded=9 bounds=2 limits=3
+indices=2 within=2 transforms=3 projections=1 blocks=1 appends=29 shared=20
+rejected=21`. This is a synthetic bounds model. It does not run the PC runtime
+feedback path, issue a Vulkan barrier or query, or qualify RADV, GPU timing or
+console rendering.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built

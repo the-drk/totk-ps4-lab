@@ -248,6 +248,12 @@ else()
     add_test(NAME hosted_pipeline_state_cache_contract COMMAND pipeline_state_cache_contract)
     set_tests_properties(hosted_pipeline_state_cache_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS pipeline state cache contract: sizes=2 slots=32 ways=4 hits=100001 misses=100004 inserts=100004 collisions=1 evictions=99972 rejected=2")
+    add_executable(feedback_bounds_contract tests/feedback_bounds_contract.c
+        src/experimental/feedback_bounds.c)
+    target_include_directories(feedback_bounds_contract PRIVATE src/experimental)
+    add_test(NAME hosted_feedback_bounds_contract COMMAND feedback_bounds_contract)
+    set_tests_properties(hosted_feedback_bounds_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS feedback bounds contract: decoded=9 bounds=2 limits=3 indices=2 within=2 transforms=3 projections=1 blocks=1 appends=29 shared=20 rejected=21")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -260,7 +266,8 @@ else()
             spirv_cache_contract save_atomic_contract save_recovery_contract
             profile_lock_contract save_snapshot_contract romfs_index_contract
             staging_pressure_contract menu_localization_contract
-            upload_lifecycle_contract pipeline_state_cache_contract)
+            upload_lifecycle_contract pipeline_state_cache_contract
+            feedback_bounds_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
