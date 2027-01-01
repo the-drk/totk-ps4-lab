@@ -129,6 +129,7 @@ jobs:
             -DTOTK_LAB_HOST_MEDIA_CODECS=ON \
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          python3 tools/check_evidence_coverage.py --build build/contracts
           zstd_headers=$(sed -n 's/^LAB_ZSTD_INCLUDE_DIR:PATH=//p' build/contracts/CMakeCache.txt)
           zstd_library=$(sed -n 's/^LAB_ZSTD_LIBRARY:FILEPATH=//p' build/contracts/CMakeCache.txt)
           test -n "$zstd_headers" && test -n "$zstd_library"
@@ -301,6 +302,12 @@ jobs:
             test -z "$(find "$cache_dir" -maxdepth 1 -name 'blocked-pipeline.bin.*.tmp' -print)"
             python3 tools/check_m7_replay.py "$cache_dir/"*.log
             if grep -E 'Validation Error|VUID-|SYNC-HAZARD' "$cache_dir/"*.log; then exit 1; fi
+            if grep -q 'host_memory_import=PASS$' "$cache_dir/cold.log"; then
+              env -u TOTK_LAB_PIPELINE_CACHE TOTK_LAB_REJECT_HOST_IMPORT=1 \
+                build/vulkan/"$probe" > "$cache_dir/import-rejection.log" 2>&1
+              grep -q '^SKIP host-memory import: allocation rejected vk_result=-13 ' "$cache_dir/import-rejection.log"
+              python3 tools/check_m7_replay.py --allow-import-rejection "$cache_dir/import-rejection.log"
+            fi
           done
           unset TOTK_LAB_PIPELINE_CACHE
           test "$(grep -c '^PASS pinned NVN boxed update and block-linear conversion' build/vulkan/Testing/Temporary/LastTest.log)" = 2

@@ -3,6 +3,7 @@
 // Hosted: VK_EXT_headless_surface and VK_KHR_swapchain through a standard loader.
 #define _POSIX_C_SOURCE 200809L
 #define VK_NO_PROTOTYPES
+#include "probe_log.h"
 #include <vulkan/vulkan.h>
 #ifdef LAB_KIT_VULKAN
 #include "ps4_vk_wsi.h"
@@ -20,10 +21,10 @@ extern "C" PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance, const
 #include "present_counters.h"
 
 #define REQUIRE(expr) do { if (!(expr)) { \
-    std::fprintf(stderr, "present probe line %d: %s\n", __LINE__, #expr); std::exit(1); \
+    lab_probe_fprintf(stderr, "present probe line %d: %s\n", __LINE__, #expr); std::exit(1); \
 } } while (0)
 #define VK_CHECK(expr) do { VkResult result_ = (expr); if (result_ != VK_SUCCESS) { \
-    std::fprintf(stderr, "%s returned %d\n", #expr, result_); std::exit(1); \
+    lab_probe_fprintf(stderr, "%s returned %d\n", #expr, result_); std::exit(1); \
 } } while (0)
 
 enum {
@@ -32,7 +33,7 @@ enum {
     SCREEN_HEIGHT = 1080,
     MAX_INTERVALS = 262144,
     REPORT_INTERVAL_NS = 10000000000,
-    LONG_FRAME_NS = 25000000,
+    TRACE_SIZE = 8,
     VALIDATION_FRAMES = 6,
     COLOR_BYTES = 4,
 };
@@ -423,13 +424,15 @@ static int verify_readback(Presenter *p, const FrameSlot *slot) {
     if (std::memcmp(slot->readback_pixels, slot->expected_color, COLOR_BYTES) == 0) return 1;
     const uint8_t *got = slot->readback_pixels;
     const uint8_t *want = slot->expected_color;
-    std::fprintf(stderr, "present frame %llu color mismatch: expected %u,%u,%u,%u got %u,%u,%u,%u\n",
+    lab_probe_fprintf(stderr, "present frame %llu color mismatch: expected %u,%u,%u,%u got %u,%u,%u,%u\n",
         (unsigned long long)slot->validation_frame, want[0], want[1], want[2], want[3],
         got[0], got[1], got[2], got[3]);
     return 0;
 }
 
 int main(int argc, char **argv) {
+    lab_probe_log_start("vulkan-present.log");
+    lab_probe_puts("present_stage=open_video");
     const double duration_s = parse_duration(argc, argv);
 #ifdef LAB_KIT_VULKAN
     REQUIRE(ps4kit::video_out_open());
@@ -543,8 +546,8 @@ int main(int argc, char **argv) {
         VK_CHECK(vkCreateSemaphore(presenter.device, &semaphore_info, nullptr, &slot->rendered));
         create_readback(&presenter, memory_properties, slot);
     }
-    std::printf("present_config mode=%s device=%s width=%u height=%u format=%d images=%u "
-        "frames_in_flight=%d duration_s=%.1f timestamps=%s color_readback=yes\n",
+    lab_probe_printf("present_config mode=%s device=%s width=%u height=%u format=%d images=%u "
+        "frames_in_flight=%d duration_s=%.1f timestamps=%s color_readback=yes phase_trace=1\n",
 #ifdef LAB_KIT_VULKAN
         "kit-videoout",
 #else
@@ -557,6 +560,12 @@ int main(int argc, char **argv) {
     int overflow = 0;
     const size_t heap_start = heap_used_mib(&overflow);
     static uint64_t intervals[MAX_INTERVALS];
+    // Keep the longest gaps even after the percentile buffer fills. Defer
+    // all trace I/O until the queue drains to avoid perturbing the next frame.
+    struct Gap {
+        uint64_t frame, end_ns, interval_ns, fence_ns, retire_ns, acquire_ns,
+            record_ns, submit_ns, present_ns;
+    } trace[TRACE_SIZE]{};
     uint64_t frame_count = 0, interval_count = 0, long_gaps = 0, acquire_suboptimal = 0;
     uint64_t present_suboptimal = 0;
     PhaseStats wait_fence{}, acquire{}, record{}, submit{}, present{}, gpu{}, interval_all{};
@@ -579,6 +588,7 @@ int main(int argc, char **argv) {
         uint64_t frame_gpu_ns = 0;
         uint64_t t0 = now_ns();
         VK_CHECK(vkWaitForFences(presenter.device, 1, &slot->fence, VK_TRUE, UINT64_MAX));
+        const uint64_t fence_done = now_ns();
         if (slot->in_flight) {
             uint64_t gpu_ns = 0;
             read_gpu_time(&presenter, slot_index, &gpu_ns);
@@ -601,6 +611,8 @@ int main(int argc, char **argv) {
         VK_CHECK(vkResetFences(presenter.device, 1, &slot->fence));
         uint64_t t1 = now_ns();
         uint64_t wait_fence_ns = t1 - t0;
+        const uint64_t fence_ns = fence_done - t0;
+        const uint64_t retire_ns = t1 - fence_done;
         add(&wait_fence, wait_fence_ns);
         add(&window_wait_fence, wait_fence_ns);
         uint32_t image = 0;
@@ -609,7 +621,7 @@ int main(int argc, char **argv) {
             slot->acquired, VK_NULL_HANDLE, &image);
         if (acquired == VK_SUBOPTIMAL_KHR) ++acquire_suboptimal;
         else if (acquired != VK_SUCCESS) {
-            std::fprintf(stderr, "vkAcquireNextImageKHR returned %d at frame %llu\n", acquired,
+            lab_probe_fprintf(stderr, "vkAcquireNextImageKHR returned %d at frame %llu\n", acquired,
                 (unsigned long long)frame_count);
             failed = 1;
             break;
@@ -690,7 +702,7 @@ int main(int argc, char **argv) {
         VkResult presented = vkQueuePresentKHR(presenter.queue, &present_info);
         if (presented == VK_SUBOPTIMAL_KHR) ++present_suboptimal;
         else if (presented != VK_SUCCESS) {
-            std::fprintf(stderr, "vkQueuePresentKHR returned %d at frame %llu\n", presented,
+            lab_probe_fprintf(stderr, "vkQueuePresentKHR returned %d at frame %llu\n", presented,
                 (unsigned long long)frame_count);
             failed = 1;
             break;
@@ -706,7 +718,16 @@ int main(int argc, char **argv) {
             gap = t1 - last_present_return;
             add(&interval_all, gap);
             add(&window_interval, gap);
-            if (gap > LONG_FRAME_NS) ++long_gaps;
+            if (gap > LAB_PRESENT_LONG_FRAME_NS) ++long_gaps;
+            if (gap > trace[TRACE_SIZE - 1].interval_ns) {
+                unsigned pos = TRACE_SIZE - 1;
+                while (pos && gap > trace[pos - 1].interval_ns) {
+                    trace[pos] = trace[pos - 1];
+                    --pos;
+                }
+                trace[pos] = {frame_count, t1 - start, gap, fence_ns, retire_ns,
+                    acquire_ns, record_ns, submit_ns, present_ns};
+            }
             if (interval_count < MAX_INTERVALS) intervals[interval_count++] = gap;
         }
         last_present_return = t1;
@@ -719,7 +740,7 @@ int main(int argc, char **argv) {
         if (t1 >= next_report) {
             size_t heap = heap_used_mib(&overflow);
             double seconds = (double)(t1 - start) / 1e9;
-            std::printf("present_second=%.1f frames=%llu fps=%.1f interval_ms=%.2f "
+            lab_probe_printf("present_second=%.1f frames=%llu fps=%.1f interval_ms=%.2f "
                 "record_us=%.1f submit_us=%.1f present_us=%.1f gpu_ms=%.2f acquire_us=%.1f "
                 "fence_wait_us=%.1f heap_mib=%zu",
                 seconds, (unsigned long long)window_frames,
@@ -732,10 +753,10 @@ int main(int argc, char **argv) {
 #ifdef LAB_KIT_VULKAN
             ps4kit::FlipInfo flip{};
             if (ps4kit::flip_info(&flip))
-                std::printf(" shown=%lld pending=%d gpu_pending=%d current_buffer=%d",
+                lab_probe_printf(" shown=%lld pending=%d gpu_pending=%d current_buffer=%d",
                     (long long)flip.shown, flip.pending, flip.gpu_pending, flip.current_buffer);
 #endif
-            std::printf("\n");
+            lab_probe_printf("\n");
             std::fflush(stdout);
             window_frames = 0;
             window_wait_fence = {};
@@ -776,10 +797,24 @@ int main(int argc, char **argv) {
         p50 = (double)intervals[interval_count * 50 / 100] / 1e6;
         p95 = (double)intervals[interval_count * 95 / 100] / 1e6;
         p99 = (double)intervals[interval_count * 99 / 100] / 1e6;
-        maximum = (double)intervals[interval_count - 1] / 1e6;
+        maximum = (double)interval_all.max_ns / 1e6;
+    }
+    for (const Gap &g : trace) {
+        if (!g.interval_ns) break;
+        const uint64_t measured = g.fence_ns + g.retire_ns + g.acquire_ns +
+            g.record_ns + g.submit_ns + g.present_ns;
+        REQUIRE(measured <= g.interval_ns);
+        lab_probe_printf("present_gap frame=%llu end_ns=%llu interval_ns=%llu "
+            "fence_ns=%llu retire_ns=%llu acquire_ns=%llu record_ns=%llu "
+            "submit_ns=%llu present_ns=%llu other_ns=%llu\n",
+            (unsigned long long)g.frame, (unsigned long long)g.end_ns,
+            (unsigned long long)g.interval_ns, (unsigned long long)g.fence_ns,
+            (unsigned long long)g.retire_ns, (unsigned long long)g.acquire_ns,
+            (unsigned long long)g.record_ns, (unsigned long long)g.submit_ns,
+            (unsigned long long)g.present_ns, (unsigned long long)(g.interval_ns - measured));
     }
     double fps = elapsed ? (double)frame_count * 1e9 / (double)elapsed : 0.0;
-    std::printf("present_correlation frames=%llu gaps=%llu long_gaps=%llu "
+    lab_probe_printf("present_correlation frames=%llu gaps=%llu long_gaps=%llu "
         "cpu_bound=%llu gpu_bound=%llu wait_bound=%llu unexplained=%llu "
         "worst_interval_ms=%.2f worst_counter_ms=%.2f\n",
         (unsigned long long)correlation.frames, (unsigned long long)correlation.gaps,
@@ -788,7 +823,7 @@ int main(int argc, char **argv) {
         (unsigned long long)correlation.unexplained,
         (double)correlation.worst_interval_ns / 1e6,
         (double)correlation.worst_counter_ns / 1e6);
-    std::printf("present_summary frames=%llu seconds=%.3f fps=%.2f mean_interval_ms=%.2f "
+    lab_probe_printf("present_summary frames=%llu seconds=%.3f fps=%.2f mean_interval_ms=%.2f "
         "p50_ms=%.2f p95_ms=%.2f p99_ms=%.2f max_ms=%.2f long_gaps_25ms=%llu "
         "record_us=%.1f submit_us=%.1f present_us=%.1f acquire_us=%.1f fence_wait_us=%.1f "
         "gpu_ms=%.2f gpu_max_ms=%.2f acquire_suboptimal=%llu present_suboptimal=%llu "
@@ -805,13 +840,13 @@ int main(int argc, char **argv) {
     ps4kit::FlipInfo flip{};
     bool have_flip = ps4kit::flip_info(&flip);
     ps4kit::PresentStats stats = ps4kit::present_stats();
-    std::printf(" flips=%llu shown=%lld present_fps=%.2f acquire_wait_ms_per_s=%.2f "
+    lab_probe_printf(" flips=%llu shown=%lld present_fps=%.2f acquire_wait_ms_per_s=%.2f "
         "longest_frame_ms=%.2f acquire_timeouts=%u vblank_rate=%.2f",
         (unsigned long long)flips, have_flip ? (long long)(flip.shown - (int64_t)flips_start) : -1LL,
         stats.flips_per_second, stats.acquire_wait_ms_per_second, stats.longest_frame_ms,
         stats.acquire_timeouts, ps4kit::vblank_rate());
 #endif
-    std::printf("\n");
+    lab_probe_printf("\n");
     std::fflush(stdout);
 
     for (unsigned i = 0; i < FRAMES_IN_FLIGHT; ++i) {
@@ -838,6 +873,6 @@ int main(int argc, char **argv) {
     vkDestroySurfaceKHR(instance, surface, nullptr);
     vkDestroyInstance(instance, nullptr);
     if (failed || !frame_count) return 1;
-    puts("PASS swapchain presentation and timing");
+    lab_probe_puts("PASS swapchain presentation and timing");
     return 0;
 }

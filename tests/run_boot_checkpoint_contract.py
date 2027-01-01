@@ -24,6 +24,10 @@ def run():
                     report["entered_without_finish"]) == (status, last, first, pending), report
             assert report["peak_memory_bytes"] > 0 and report["last_elapsed_ns"] > 0, report
             assert report["result"] == (9 if mode == "fail" else 0), report
+            final = report["checkpoints"][-1]
+            assert final["duration_ns"] == (None if pending else 1), final
+            assert final["end_bytes"] == (None if pending else final["start_bytes"]), final
+            assert final["result"] == (None if pending else report["result"]), final
             if mode == "complete":
                 original = path.read_bytes()
                 path.write_bytes(original.replace(b'"id":"B04"', b'"id":"B05"', 1))

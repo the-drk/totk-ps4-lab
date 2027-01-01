@@ -18,11 +18,16 @@ if(TOTK_LAB_PS4)
     include("${PS4_KIT}/ps4-kit.cmake")
 endif()
 
-add_executable(totk_lab_probe src/probe.cpp)
+add_executable(totk_lab_probe src/probe.cpp src/probe_log.c)
 target_compile_features(totk_lab_probe PRIVATE cxx_std_17)
 target_compile_options(totk_lab_probe PRIVATE -Wall -Wextra -Werror)
+set(media_playback_sources src/experimental/media_pcm.c src/experimental/media_session.c
+    src/experimental/pad_motion.c src/experimental/pad_report.c)
+set(native_texture_sources src/experimental/native_texture16.c src/experimental/native_dirty16.c
+    src/experimental/native_invalidate16.c src/experimental/native_vm16.c src/experimental/vm_epoch.c
+    src/experimental/resource_cache.c src/experimental/texture_cache.c)
 if(TOTK_LAB_PS4)
-    add_executable(totk_lab_soak_probe src/probe.cpp)
+    add_executable(totk_lab_soak_probe src/probe.cpp src/probe_log.c)
     target_compile_features(totk_lab_soak_probe PRIVATE cxx_std_17)
     target_compile_definitions(totk_lab_soak_probe PRIVATE LAB_PLATFORM_SOAK)
     target_compile_options(totk_lab_soak_probe PRIVATE -Wall -Wextra -Werror)
@@ -54,7 +59,23 @@ else()
     add_test(NAME diagnostic_journal_contract COMMAND diagnostic_journal_contract)
     set_tests_properties(diagnostic_journal_contract PROPERTIES TIMEOUT 30)
 
+    find_package(Threads REQUIRED)
+    add_executable(media_playback_contract tests/media_playback_contract.c ${media_playback_sources})
+    add_executable(native_texture16_contract tests/native_texture16_contract.c ${native_texture_sources})
+    target_link_libraries(native_texture16_contract PRIVATE Threads::Threads)
+    foreach(target media_playback_contract native_texture16_contract)
+        target_include_directories(${target} PRIVATE src/experimental)
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
+        add_test(NAME hosted_${target} COMMAND ${target})
+    endforeach()
     add_executable(media_session_contract tests/media_session_contract.c src/experimental/media_session.c)
+    add_executable(boot_session_contract tests/boot_session_contract.c
+        src/experimental/boot_checkpoint.c src/diagnostic_journal.c src/experimental/media_session.c
+        src/experimental/module_manifest.c src/experimental/native_image16.c
+        src/experimental/native_layout16.c src/experimental/native_vm16.c src/experimental/resource_cache.c)
+    target_include_directories(boot_session_contract PRIVATE src/experimental)
+    target_compile_options(boot_session_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+    target_link_libraries(boot_session_contract PRIVATE Threads::Threads)
     add_executable(boot_checkpoint_contract tests/boot_checkpoint_contract.c
         src/experimental/boot_checkpoint.c src/diagnostic_journal.c)
     add_executable(pipeline_warmup_contract tests/pipeline_warmup_contract.c
@@ -273,6 +294,10 @@ else()
     endforeach()
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_test(NAME hosted_media_session_contract COMMAND media_session_contract)
+    add_test(NAME hosted_boot_session_contract COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_boot_session.py" "$<TARGET_FILE:boot_session_contract>"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_boot_checkpoints.py")
+    set_tests_properties(hosted_boot_session_contract PROPERTIES TIMEOUT 120)
     add_test(NAME hosted_boot_checkpoint_contract COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_boot_checkpoint_contract.py"
         "$<TARGET_FILE:boot_checkpoint_contract>"
@@ -377,15 +402,17 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         endforeach()
     endif()
     foreach(target IN LISTS draw_probe_targets)
-        target_sources(${target} PRIVATE src/experimental/texture_cache.c src/experimental/block_transfer.c)
+        target_sources(${target} PRIVATE src/experimental/texture_cache.c src/experimental/block_transfer.c
+            src/probe_log.c)
+        target_include_directories(${target} PRIVATE src)
         add_dependencies(${target} draw_probe_shaders)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src/experimental)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
             -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
-    add_executable(vulkan_present_probe tests/vulkan_present_probe.cpp
+    add_executable(vulkan_present_probe tests/vulkan_present_probe.cpp src/probe_log.c
         src/experimental/present_counters.c)
-    target_include_directories(vulkan_present_probe PRIVATE src/experimental)
+    target_include_directories(vulkan_present_probe PRIVATE src src/experimental)
     target_compile_features(vulkan_present_probe PRIVATE cxx_std_17)
     target_compile_options(vulkan_present_probe PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)
@@ -393,11 +420,25 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         target_compile_definitions(vulkan_present_probe PRIVATE LAB_KIT_VULKAN)
         ps4_kit_app(vulkan_present_probe)
         ps4_kit_link_mesa(vulkan_present_probe)
+        # Keep link order and target-specific differences in the private inventory.
+        set(graphics_inputs "${LAB_GLSLANG_VALIDATOR}\n${PS4_MESA_SRC}/include\n")
+        foreach(probe vulkan_draw_probe vulkan_present_probe)
+            get_target_property(probe_libs ${probe} LINK_LIBRARIES)
+            string(APPEND graphics_inputs "[${probe}]\n")
+            foreach(lib IN LISTS probe_libs)
+                if(IS_ABSOLUTE "${lib}" AND lib MATCHES "[.]a$")
+                    string(APPEND graphics_inputs "${lib}\n")
+                endif()
+            endforeach()
+        endforeach()
+        file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/graphics-inputs.txt" "${graphics_inputs}")
         target_link_options(vulkan_present_probe PRIVATE
             --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         target_link_libraries(vulkan_present_probe PRIVATE Vulkan::Vulkan)
-        add_test(NAME hosted_vulkan_present_probe COMMAND vulkan_present_probe 2)
+        find_package(Python3 REQUIRED COMPONENTS Interpreter)
+        add_test(NAME hosted_vulkan_present_probe COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/run_videoout_trace.py" $<TARGET_FILE:vulkan_present_probe>)
         set_tests_properties(hosted_vulkan_present_probe PROPERTIES TIMEOUT 45)
     endif()
 endif()
@@ -594,24 +635,19 @@ if(TOTK_PC_SOURCE)
     target_compile_options(native_image16_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     # Separate opt-in hardware runner; never part of the basic package.
     add_executable(totk_lab_native_diagnostic src/native_diagnostic.cpp src/diagnostic_journal.c
-        src/experimental/native_vm16.c src/experimental/native_image16.c
+        ${native_texture_sources} ${media_playback_sources} src/experimental/native_image16.c
+        src/platform/process_posix.c src/platform/file_atomic_posix.c
+        src/platform/identity_posix.c src/platform/clock_posix.c src/platform/temp_posix.c
         src/experimental/native_layout16.c src/experimental/fiber_posix.c
         src/experimental/fiber_switch_x86_64.S src/experimental/intr_posix.c
         src/platform/time_posix.c src/platform/thread_identity_posix.c tests/fiber_abi_x86_64.S)
     target_include_directories(totk_lab_native_diagnostic PRIVATE src src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
     target_compile_features(totk_lab_native_diagnostic PRIVATE cxx_std_17)
     target_compile_options(totk_lab_native_diagnostic PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
-    foreach(pair native_vm image fiber)
-        if(pair STREQUAL "native_vm")
-            set(candidate_source tests/native_vm16_contract.c)
-            set(candidate_entry lab_native_vm_test)
-        elseif(pair STREQUAL "image")
-            set(candidate_source tests/native_image16_contract.c)
-            set(candidate_entry lab_native_image_test)
-        else()
-            set(candidate_source tests/fiber_contract.c)
-            set(candidate_entry lab_native_fiber_test)
-        endif()
+    foreach(pair native_vm16 native_image16 fiber thread_identity native_vm16_epoch
+            native_vm16_dispatch native_texture16 media_playback native_recovery native_services)
+        set(candidate_source tests/${pair}_contract.c)
+        set(candidate_entry lab_${pair}_test)
         add_library(native_diagnostic_${pair} OBJECT ${candidate_source})
         target_compile_definitions(native_diagnostic_${pair} PRIVATE main=${candidate_entry})
         target_include_directories(native_diagnostic_${pair} PRIVATE src/experimental "${TOTK_PC_SOURCE}/runtime/platform")
@@ -626,7 +662,13 @@ if(TOTK_PC_SOURCE)
         target_link_options(totk_lab_native_diagnostic PRIVATE --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
-        target_link_libraries(totk_lab_native_diagnostic PRIVATE Threads::Threads)
+        target_link_libraries(totk_lab_native_diagnostic PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+        add_executable(identity_orbis_contract tests/identity_orbis_contract.c src/platform/identity_posix.c
+            src/platform/process_posix.c)
+        target_include_directories(identity_orbis_contract PRIVATE src/platform "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_definitions(identity_orbis_contract PRIVATE LAB_ORBIS_IDENTITY_TEST LAB_KIT_ENTROPY_TEST)
+        target_compile_options(identity_orbis_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        add_test(NAME hosted_identity_orbis_contract COMMAND identity_orbis_contract)
         add_test(NAME experimental_native_diagnostic COMMAND totk_lab_native_diagnostic)
         set_tests_properties(experimental_native_diagnostic PROPERTIES TIMEOUT 150)
     endif()
@@ -695,7 +737,7 @@ if(TOTK_PC_SOURCE)
         target_sources(ps4_adapter_compile PRIVATE src/platform/path_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/append_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/memory_alloc_posix.c)
-        target_sources(ps4_adapter_compile PRIVATE src/platform/thread_identity_posix.c)
+        target_sources(ps4_adapter_compile PRIVATE src/platform/thread_identity_posix.c src/platform/identity_posix.c)
         target_include_directories(ps4_adapter_compile PRIVATE
             "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(ps4_adapter_compile PRIVATE -Wall -Wextra -Werror
@@ -1069,7 +1111,7 @@ if(TOTK_PC_SOURCE)
                 "${TOTK_PC_SOURCE}/runtime/kernel.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c"
                 "${TOTK_PC_SOURCE}/runtime/ipc.c" "${TOTK_PC_SOURCE}/runtime/fs_host.c")
             target_link_options(runtime_kernel16_contract PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
-            target_sources(runtime_kernel16_contract PRIVATE src/experimental/identity_linux.c)
+            target_sources(runtime_kernel16_contract PRIVATE src/platform/identity_posix.c)
             target_link_libraries(runtime_kernel16_contract PRIVATE ${CMAKE_DL_LIBS})
             target_compile_definitions(runtime_kernel16_contract PRIVATE LAB_PINNED_KERNEL=1)
             foreach(mode 0 1 2)

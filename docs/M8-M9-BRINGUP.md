@@ -123,6 +123,8 @@ video device queueing, or presentation timing.
 
 ## M9 checkpoint journal
 
+See the [integrated hosted session and M10 comparison guide](M9-M10-REHEARSAL.md) for three fresh launches, per-stage timing and synthetic persistence checks.
+
 The asset-free writer creates one new file per launch and flushes entry and
 completion records for each checkpoint from B00 through B13. Each record
 carries monotonic elapsed nanoseconds and a caller-supplied byte count.
@@ -142,3 +144,19 @@ Exit status 0 means the rehearsal completed, 1 means it stopped or failed,
 and 2 means the journal could not be read or validated. Keep one file per run.
 The writer labels these records `synthetic`. Connecting actual checkpoint
 producers depends on the private runtime link and its M5, M7 and M8 prerequisites.
+
+### Buffer ownership and extended playback
+
+The hosted `media_playback_contract` also runs inside the schema 5 native
+diagnostic. Two fixed slots own up to 5,760 interleaved signed 16-bit stereo
+frames each. The producer can reuse its source after enqueue. A consumer
+holds the front slot until the matching completion. Full and paused queues
+reject new submissions. Stop the consumer before resetting the clock.
+
+The accelerated test retires 86,400,000 frames per channel in 480-frame
+blocks and checks 54,000 video deadlines at 30 Hz. It includes stale
+completion rejection, 180 empty ticks, motion calibration, button release,
+rumble cancellation and 180 reconnects. It uses synthetic samples and
+timestamps without device output. The separate codec fixture covers decoded
+Opus and VP9 timing. Live input, synchronization and device shutdown on PS4
+remain open.

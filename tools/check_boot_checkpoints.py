@@ -29,6 +29,7 @@ def analyze(path):
     last_ns = 0
     peak_memory = 0
     result = 0
+    checkpoints = []
     for line_no, record in enumerate(records[1:], 2):
         if type(record) is not dict or record.keys() != {"event", "id", "elapsed_ns", "memory_bytes", "result"}:
             raise ValueError(f"unexpected record at line {line_no}")
@@ -43,13 +44,19 @@ def analyze(path):
             raise ValueError(f"out-of-order checkpoint at line {line_no}")
         last_ns = elapsed
         peak_memory = max(peak_memory, memory)
-        if entered:
+        if not entered:
+            checkpoints.append({"id": record["id"], "start_ns": elapsed, "start_bytes": memory,
+                                "duration_ns": None, "end_bytes": None, "result": None})
+        else:
+            current = checkpoints[-1]
+            current.update(duration_ns=elapsed - current["start_ns"], end_bytes=memory, result=code)
             result = code
             if not result:
                 next_step += 1
         entered = not entered
     return {
         "scope": "synthetic",
+        "checkpoints": checkpoints,
         "status": "failed" if result else "interrupted" if torn_tail or next_step < 14 else "complete",
         "last_success": f"B{next_step - 1:02d}" if next_step else None,
         "first_without_success": f"B{next_step:02d}" if next_step < 14 else None,

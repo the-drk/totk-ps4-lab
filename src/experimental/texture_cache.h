@@ -4,9 +4,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Hosted model for live texture cache invalidation. It tracks synthetic
-// texture entries, dirty upload rectangles, and GPU flight state. It is not
-// the NVN texture cache, a renderer integration or a console driver path.
+// Bounded cache for the synthetic texture replay probe. Tracks dirty
+// rectangles and in-flight ownership separately from Vulkan objects.
+// Callers serialize cache operations.
 enum {
     LAB_TEXTURE_CACHE_SLOTS = 4,
     LAB_TEXTURE_MAX_RECTS = 2,
@@ -68,6 +68,15 @@ LabTextureResult lab_texture_cache_store(LabTextureCache *cache,
 LabTextureResult lab_texture_cache_upload(LabTextureCache *cache,
     uintptr_t address, LabTextureRect *rects, uint32_t capacity,
     uint32_t *count);
+
+// Inspect the pending upload without changing residency or dirty state.
+// Serialize changes to the selected entry from plan through submission.
+LabTextureResult lab_texture_cache_plan_upload(LabTextureCache *cache,
+    uintptr_t address, LabTextureRect *rects, uint32_t capacity, uint32_t *count);
+
+// After successful GPU submission, commit the planned upload and mark it
+// in flight. Discard a failed submission without calling this function.
+LabTextureResult lab_texture_cache_submit_upload(LabTextureCache *cache, uintptr_t address);
 
 // Mark the GPU copy in use or released. Begin requires a clean resident copy.
 LabTextureResult lab_texture_cache_begin_use(LabTextureCache *cache,

@@ -7,7 +7,10 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#ifdef __linux__
+#if defined(__ORBIS__) || defined(LAB_KIT_ENTROPY_TEST)
+// ps4-kit e06a015 links runtime/ps4_random.c directly into each application.
+extern int lab_kit_entropy(void *, size_t) __asm__("getentropy");
+#elif defined(__linux__)
 #include <sys/random.h>
 #endif
 
@@ -73,7 +76,16 @@ uint64_t plat_process_uptime_ns(void) {
 int plat_random(void *out, size_t n) {
     if (!n) return 1;
     if (!out) return 0;
-#ifdef __linux__
+#if defined(__ORBIS__) || defined(LAB_KIT_ENTROPY_TEST)
+    uint8_t *dst = out;
+    while (n) {
+        size_t chunk = n > 256 ? 256 : n;
+        if (lab_kit_entropy(dst, chunk)) return 0;
+        dst += chunk;
+        n -= chunk;
+    }
+    return 1;
+#elif defined(__linux__)
     uint8_t *dst = (uint8_t *)out;
     size_t done = 0;
     while (done < n) {
@@ -89,7 +101,7 @@ int plat_random(void *out, size_t n) {
     }
     return 1;
 #else
-    // Fail explicitly until an Orbis/non-Linux CSPRNG is verified.
+    // Fail explicitly until a platform CSPRNG is verified.
     (void)out;
     (void)n;
     return 0;

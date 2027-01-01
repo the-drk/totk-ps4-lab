@@ -65,8 +65,13 @@ int main(void) {
     close(tfd);
     unlink(tmpl);
 #else
+#ifdef __ORBIS__
+    check(plat_random(r1, sizeof(r1)) == 1);
+    check(plat_random(r2, sizeof(r2)) == 1);
+#else
     check(plat_random(r1, sizeof(r1)) == 0);
     check(plat_random(r2, 1) == 0);
+#endif
     check(plat_ui_language()[0] == '\0');
     check(plat_user_locale()[0] == '\0');
     char spath[64] = {0};
@@ -83,6 +88,9 @@ int main(void) {
     FILE *blocker = fopen(LAB_TEMP_ROOT "/tmp", "w");
     check(blocker && !fclose(blocker));
     check(!plat_temp_dir(temp, sizeof temp)); // A file in the way must fail.
+    check(!unlink(LAB_TEMP_ROOT "/tmp"));
+    check(!symlink(".", LAB_TEMP_ROOT "/tmp"));
+    check(!plat_temp_dir(temp, sizeof temp));
     check(!unlink(LAB_TEMP_ROOT "/tmp") && !rmdir(LAB_TEMP_ROOT));
 #else
     check(!setenv("TMPDIR", "/var/tmp//", 1));

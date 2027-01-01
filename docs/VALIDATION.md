@@ -505,3 +505,9 @@ Additional PC source inspection confirmed Linux-only calls in
 `runtime/platform/linux.c`: userfaultfd/PAGEMAP_SCAN, futex syscalls, gettid,
 renameat2, signal/thread interruption and a shared synchronous fault handler.
 Do not build this file for Orbis or treat it as a drop-in POSIX adapter.
+
+## Evidence test lists
+
+Some CI lanes require an exact set of test names. After adding a test, run
+`python3 tools/check_evidence_coverage.py --build BUILD` on a build configured with
+`TOTK_PC_SOURCE`; the bring-up workflow runs it on every push.

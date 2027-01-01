@@ -3,7 +3,76 @@
 The lab is not a bootable game port. Completing a subset must not be presented as
 completion of the full platform, consumer integration, or executable link.
 
-## M2 service inventory for the PS4 Pro plan
+## M2 build checks
+
+The hosted Clang 19 audit at the locked PC source
+`a08476d1d70f9b88148bf60b630d14201d849fcb` found 121 unique adapter
+definitions out of 165 external platform declarations. This includes
+explicit desktop rejection paths. The 22 adapter objects and five selected
+runtime objects passed the x86-64-v2 instruction check. A separate hosted
+Jaguar build passed the focused instruction screen in `check_m2_build.py`.
+
+The eight-unit audit compiled five files. Its 11 unresolved platform calls
+are five fiber operations, four interruption operations, memory commit and
+readability. The full census compiled 56 of 120 files. The first errors for
+the others were 49 third-party headers, nine generated headers and six
+Windows headers. It found 29 distinct strong platform gaps, all assigned
+to other milestones. The `import_index` in `runtime-census.json` distinguishes
+strong definitions, weak fallbacks, consumer lists, system functions and
+remaining runtime dependencies. All 1,043 indexed names had a group.
+There were no duplicate strong runtime definitions in that subset. Only
+weak fallbacks were visible for 106 imports. These need explicit review
+as additional objects enter the link.
+A peer definition is a candidate until the final link selects it.
+
+The native runner now queries the PS4 module list and the calling thread's
+affinity using the ABI in pinned kit `e06a015`. It accepts the package path
+only when its own code belongs to `eboot.bin`. It counts the set bits in the
+returned mask and never changes thread affinity. Entropy
+uses the kit's linked `getentropy` in chunks of at most 256 bytes.
+Hosted fixtures test invalid masks, segment gaps, oversized inventories,
+stale handles, truncated names and entropy failure. The actual ABI still
+needs the [native diagnostic](ANTIGRAVITY-PS4-TEST.md#diagnostic-journals).
+
+### Local evidence
+
+* Both readiness and graphics builds emit `m2-checks.json`. The readiness
+  build checks the adapter archive against the exact API baseline, screens
+  its disassembly for incompatible instruction families and checks selected
+  linked service and kit symbols. This screen does not decode every ISA
+  extension or cover every third-party object.
+* Both builds cross-check the reported dynamic imports with the executable.
+  Set `TOTK_LAB_IMPORT_BASELINE` to a separate previously reviewed
+  `ps4-build-report.json` with the same target set. Names, bindings and
+  multiplicities must match exactly. Without one, the report says
+  `unreviewed`. Investigate drift before adopting any new baseline.
+* Use the [graphics inventory](ANTIGRAVITY-PS4-TEST.md) for the Vulkan probes.
+  For a separate runtime inventory, pass `--runtime-deps /absolute/path/inputs.json`
+  to both capture and verify in `tools/toolchain_manifest.py`. The JSON object
+  maps each dependency to a list of absolute header and archive paths.
+  Include all effective headers and archives. The minimum filenames are
+  `vma` → `vk_mem_alloc.h`, `opus` → `opus.h` and `libopus.a`,
+  `vpx` → `vpx_decoder.h` and `libvpx.a`, and `zstd` → `zstd.h` and
+  `libzstd.a`. The manifest hashes the selection, file contents and thin
+  archive members. Review it against the actual compiler and linker commands.
+  The diagnostic packages do not need these runtime libraries.
+
+### Open acceptance criteria
+
+The main runtime unit stops at `layout.h` before its `plat_crash_hook`
+consumer appears in the object census. A compatible crash callback still
+needs fault context and correct ordering with the native write-fault router.
+Keep the kit's existing handler in place. The console rename probe tested
+serialized writers only. A process-local mutex cannot protect against an
+independent creator. The default adapter returns an unsupported error when
+no atomic primitive is available. Backup restoration and the new services
+need console evidence. A successful reopen alone cannot establish durability
+after interruption. Actual selected dependency hashes, import review and
+the final PS4 runtime link remain outstanding.
+
+## Historical service inventories
+
+### Earlier M2 service inventory
 
 The Clang 19 Linux census at the pinned PC revision
 `a08476d1d70f9b88148bf60b630d14201d849fcb` compiled 56 of 120 runtime C
@@ -29,7 +98,7 @@ The narrower eight-unit audit sees 16 distinct gaps across five compiled units.
 | --- | --- |
 | `kernel.c` | CPU availability, executable base and module lookup, five fiber functions, four interruption functions and main-stack commit |
 | `ipc.c` | Safe guest readability query and a decision on the self-test subprocess |
-| `fs_host.c` | Safe guest readability query and a writable temporary directory |
+| `fs_host.c` | Safe guest readability query |
 | `dispatch.c`, `hostfn.c` | No missing platform symbols in the object audit. Other runtime dependencies remain. |
 | `memory.c`, `loader.c`, `romfs.c` | Build blocked by private layout or RomFS configuration |
 
@@ -56,6 +125,29 @@ start, so `--probe-ipc` stops with its own named error. Coverage is 116 of 165.
 These definitions add no capability and are not console evidence. Child
 processes (shader worker replacement, M7), `plat_reexec`, fonts, screen size and
 measurement calls stay unresolved.
+
+## Census at `e01acb3`
+
+Of 120 pinned `runtime/*.c` units, 52 compiled on the host; 52 stopped at a
+third-party header, 9 at a generated header, 6 at a Windows header and 1 at
+another compile error. 49 external platform functions lack a definition, 33 of
+them imported by a compiled unit. All 49 have a group.
+
+| Group | Imported, undefined | Consumers |
+| --- | --- | --- |
+| M2 identity | `cpu_usable`, `exe_base`, `module_of`, `exe_path` | `kernel.c`; `exe_path` also configuration, mods, cheats, shader and overlay units |
+| M3 guest memory | `mem_commit`, `mem_decommit`, `mem_reserve`, `mem_state`, `mem_readable` | `kernel.c`, `plugin_init.c`, `ipc.c`, `fs_host.c`, mods and probes |
+| M4 scheduling | five fiber calls, `thread_priority` | `kernel.c`; priority in audio, shader and playtime units |
+| M4 preemption | four interruption calls | `kernel.c` |
+| M6 presentation | `screen_size` | `cfg.c` |
+| M7 shader worker | four child-process calls | `gfx_shader.c` |
+| M11 measurement | `cpu_load`, `gpu_load`, `load_open`, `load_close`, `mem_info`, `process_memory` | `perfmon.c`, `perf.c` |
+| M12 tuning | `cpu_cores`, `process_affinity`, `thread_perf_core` | `perf.c` |
+
+Names omit the `plat_` prefix. Units that failed to compile can hide further
+consumers, so the other 16 are not shown to be unused. Linux experimental
+versions of some calls exist for hosted fixtures; they are not portable
+adapters and are not counted here.
 
 ### Reading the CI report
 

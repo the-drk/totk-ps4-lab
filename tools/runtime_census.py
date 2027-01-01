@@ -97,6 +97,69 @@ def service_index(units, missing, groups):
             "services": services}
 
 
+# Classify external imports only after accounting for cross-unit references.
+# Unknowns stay visible rather than being assumed to come from the C library.
+SYSTEM = set("""
+_Exit __cpu_features2 __cpu_model __ctype_b_loc __ctype_tolower_loc __ctype_toupper_loc
+__isoc99_sscanf __udivti3 _setjmp abort atan atexit bcmp calloc closedir cos cosf exp
+fclose fflush fgets fopen fprintf fputc fputs fread free fseek fseeko ftell ftello fwrite
+getenv log10f log2 log2f longjmp lrint lrintf malloc memchr memcmp memcpy memmove memset
+opendir powf printf putc putchar puts qsort readdir realloc remove sin sinf snprintf sprintf
+sqrt sqrtf stderr stdout strcasecmp strcat strchr strcmp strcpy strcspn strdup strlen
+strncasecmp strncmp strncpy strrchr strspn strstr strtod strtok strtok_r strtol strtoll
+strtoul strtoull time vsnprintf
+""".split())
+DEPENDENCIES = {
+    "M5 compressed resources": ("ZSTD_",),
+    "M3 memory": ("mem_",),
+    "M5 loader and storage": ("ldr_", "fs_", "romfs_", "quicksave_"),
+    "M6/M7 graphics": ("gfx_", "vk_", "frame_step_"),
+    "M8 input and media": ("audio_", "ikb_", "input_", "menu_", "movie_", "rumble_", "text_entry_"),
+    "Runtime integration": ("rt_", "flight_", "g_fnprof", "sysinfo_"),
+}
+
+
+def import_index(units, groups):
+    owners = {symbol: group for group, names in groups.items() for symbol in names}
+    providers, fallbacks, strong, weak = {}, {}, {}, {}
+    for unit in units:
+        if unit["outcome"] != "compiled":
+            continue
+        for symbol in unit["exports"]:
+            providers.setdefault(symbol, []).append(unit["source"])
+        for symbol in unit.get("weak_exports", []):
+            fallbacks.setdefault(symbol, []).append(unit["source"])
+        for symbol in unit["missing_platform"] + unit["other_unresolved"]:
+            strong.setdefault(symbol, []).append(unit["source"])
+        for symbol in unit["weak_unresolved"]:
+            weak.setdefault(symbol, []).append(unit["source"])
+    rows = []
+    for symbol in sorted(strong.keys() | weak.keys()):
+        candidates = sorted(providers.get(symbol, []))
+        weak_candidates = sorted(fallbacks.get(symbol, []))
+        if candidates:
+            group = "Runtime peer"
+        elif weak_candidates:
+            group = "Weak fallback only"
+        elif symbol in owners:
+            group = owners[symbol]
+        elif symbol in SYSTEM:
+            group = "Host C, math or compiler runtime"
+        elif symbol not in strong:
+            group = "Optional weak reference"
+        else:
+            group = next((name for name, prefixes in DEPENDENCIES.items()
+                          if symbol.startswith(prefixes)), "Unclassified")
+        rows.append({"symbol": symbol, "group": group, "providers": candidates, "weak_providers": weak_candidates,
+                     "strong_consumers": sorted(strong.get(symbol, [])),
+                     "weak_consumers": sorted(weak.get(symbol, []))})
+    return {"duplicate_strong": {name: sorted(files) for name, files in sorted(providers.items())
+                                 if len(files) > 1},
+            "groups": dict(sorted(Counter(r["group"] for r in rows).items())),
+            "unclassified": [r["symbol"] for r in rows if r["group"] == "Unclassified"],
+            "imports": rows}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reference", type=Path, required=True)
@@ -137,6 +200,10 @@ def main():
         else:
             unit["outcome"] = "compiled"
             unit["object"] = identity(obj, output)
+            exported = command("nm", "-g", "--defined-only", str(obj))
+            weak_defs = set(re.findall(r"(?m)^\s*[0-9a-fA-F]+\s+[WV]\s+(\S+)\s*$", exported))
+            unit["exports"] = sorted(definitions(exported) - weak_defs)
+            unit["weak_exports"] = sorted(weak_defs)
             raw = command("nm", "-u", str(obj))
             symbols = output / (source.name + ".undefined.txt")
             symbols.write_text(raw + "\n")
@@ -151,7 +218,8 @@ def main():
         raise ValueError("Reference bytes changed during census")
     counts = dict(sorted(Counter(unit["outcome"] for unit in units).items()))
     inventory = service_index(units, missing, groups)
-    report = {"schema": 1, "platform_services": inventory, "reference_commit": actual,
+    report = {"schema": 1, "import_index": import_index(units, groups),
+              "platform_services": inventory, "reference_commit": actual,
               "source_commit": command("git", "-C", str(root), "rev-parse", "HEAD"),
               "source_status": command("git", "-C", str(root), "status", "--porcelain"),
               "compiler": compiler, "compile_flags": FLAGS, "counts": counts, "units": units,

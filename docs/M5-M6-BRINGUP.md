@@ -874,3 +874,47 @@ missing coverage. Antigravity reported both PS4 cross-builds and segment
 checks passed at `c898723`. Console execution remains pending.
 [Antigravity build evidence](ANTIGRAVITY-PS4-TEST.md#gpu-block-render-probe-at-c898723). Guest command decoding, arbitrary target lifetimes,
 memory pressure and RADV timings remain separate work.
+
+## M7 pipeline warmup under queue pressure
+
+The four-entry warmup queue now serves required work before resource hints
+and predictions. It preserves arrival order within each priority. A duplicate
+can move to the end of a higher-priority class. At capacity, a higher-priority
+request replaces the newest request in the lowest class. A queue full of
+required work refuses overflow, including a fifth required request.
+
+The Vulkan descriptor replay fills the queue with synthetic predictions,
+rejects one overflow prediction and submits a resource hint followed by the
+required compute recipe. It takes one entry and checks its complete key
+before creating the pipeline. The replay checks the resulting pixels after
+fence retirement. The queue report shows one rejected prediction, two
+displacements, one required build and three requests deferred beyond the
+fixture's single warmup tick. Those synthetic requests expire with the
+fixture. The hosted replay verifier requires that marker in all four
+persistent-cache scenarios for each loader. This tests admission and replay
+correctness under pressure. A resource-event producer and console compilation
+latency measurements remain open.
+
+## M7 texture upload retry
+
+The Vulkan replay now reads dirty rectangles when preparing an upload and
+commits them only after a successful queue submission. Committing also marks
+the texture in flight. The fence retires that ownership. The caller
+serializes cache changes for the selected texture between planning and
+submission.
+
+The replay records a two-rectangle update and injects an out-of-device-memory
+result at the submission boundary before calling the driver. It verifies
+that the rejected upload consumes neither dirty state nor a submission slot
+and that a second submitted texture remains protected. A guest write changes
+one rectangle before retry. The probe resets and rerecords the command buffer,
+uploads both rectangles, checks every sampled pixel after the fence and then
+checks a clean replay without another upload.
+
+```text
+PASS Vulkan replay upload retry: rejected=1 rectangles=2 bytes=52 retired=1
+```
+
+Both hosted loader paths require this marker in all four cache scenarios.
+Actual driver allocation failure, device loss and console memory pressure
+need separate evidence.

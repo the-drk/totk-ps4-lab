@@ -115,3 +115,36 @@ class RetrievedJournalTests(unittest.TestCase):
             self.path.write_bytes(raw)
             with self.assertRaises(ValueError):
                 diagnostic.check_journal(self.path)
+
+    def test_offset_bound_to_original_bytes_and_extended_suite_order(self):
+        for native in (False, True):
+            old = list(diagnostic.expected_records(native))
+            self.write(old)
+            boundary = self.path.stat().st_size
+            new = list(diagnostic.expected_records(native, offset=boundary))
+            self.write(old + new)
+            diagnostic.check_journal(self.path, native=native)
+            self.write(old + new + new)
+            with self.assertRaises(ValueError):
+                diagnostic.check_journal(self.path, native=native)
+            for wrong in (0, boundary + 1, float(boundary)):
+                new[0]["start_bytes"] = wrong
+                self.write(old + new)
+                with self.assertRaises(ValueError):
+                    diagnostic.check_journal(self.path, native=native)
+            if native:
+                self.write(old + new[:1] + old[1:])
+                with self.assertRaises(ValueError):
+                    diagnostic.check_journal(self.path, native=True)
+
+    def test_native_schema_six_requires_services_and_preserves_history(self):
+        first = list(diagnostic.expected_records(True, offset=0))
+        self.write(first)
+        offset = self.path.stat().st_size
+        current = list(diagnostic.expected_records(True, offset=offset, schema=6))
+        self.write(first + current)
+        diagnostic.check_journal(self.path, native=True)
+        self.assertEqual(current[-1]["suites"], 10)
+        self.write(first + current[:-3] + current[-1:])
+        with self.assertRaises(ValueError):
+            diagnostic.check_journal(self.path, native=True)

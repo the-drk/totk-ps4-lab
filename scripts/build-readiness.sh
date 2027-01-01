@@ -35,4 +35,9 @@ cp "$TOTK_LAB_MANIFEST" "$TOTK_LAB_BUILD/toolchain-manifest.json"
 python3 "$ROOT/tools/ps4_build_report.py" --build "$TOTK_LAB_BUILD" \
     --targets "${targets[@]}"
 python3 "$ROOT/tools/check_readiness_build.py" --build "$TOTK_LAB_BUILD" --targets "${targets[@]}"
+m2_args=(--build "$TOTK_LAB_BUILD")
+if [[ -n "${TOTK_LAB_IMPORT_BASELINE:-}" ]]; then
+    m2_args+=(--baseline "$TOTK_LAB_IMPORT_BASELINE")
+fi
+python3 "$ROOT/tools/check_m2_build.py" "${m2_args[@]}"
 printf 'Asset-free EBOOTs only. No package or console validation: %s\n' "$TOTK_LAB_BUILD"

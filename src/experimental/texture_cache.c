@@ -159,32 +159,44 @@ LabTextureResult lab_texture_cache_store(LabTextureCache *cache,
     return LAB_TEXTURE_OK;
 }
 
-LabTextureResult lab_texture_cache_upload(LabTextureCache *cache,
-    uintptr_t address, LabTextureRect *rects, uint32_t capacity,
-    uint32_t *count) {
+LabTextureResult lab_texture_cache_plan_upload(LabTextureCache *cache,
+    uintptr_t address, LabTextureRect *rects, uint32_t capacity, uint32_t *count) {
     if (!cache || !count) return LAB_TEXTURE_INVALID;
     *count = 0;
+    const LabTextureEntry *entry = find_entry(cache, address);
+    if (!entry) return LAB_TEXTURE_NOT_FOUND;
+    if (entry->in_flight) return LAB_TEXTURE_BUSY;
+    const uint32_t needed = entry->dirty_full ? 1 : entry->dirty_count;
+    if (needed > capacity || (needed && !rects)) return LAB_TEXTURE_INVALID;
+    if (entry->dirty_full)
+        rects[0] = (LabTextureRect){0, 0, entry->width, entry->height};
+    else
+        for (uint32_t i = 0; i < needed; ++i) rects[i] = entry->dirty[i];
+    *count = needed;
+    return LAB_TEXTURE_OK;
+}
+
+static void commit_upload(LabTextureCache *cache, LabTextureEntry *entry) {
+    if (entry->dirty_full || entry->dirty_count) ++cache->uploads;
+    entry->dirty_full = false;
+    entry->dirty_count = 0;
+    entry->resident = true;
+}
+
+LabTextureResult lab_texture_cache_upload(LabTextureCache *cache,
+    uintptr_t address, LabTextureRect *rects, uint32_t capacity, uint32_t *count) {
+    LabTextureResult result = lab_texture_cache_plan_upload(cache, address, rects, capacity, count);
+    if (result == LAB_TEXTURE_OK) commit_upload(cache, find_entry(cache, address));
+    return result;
+}
+
+LabTextureResult lab_texture_cache_submit_upload(LabTextureCache *cache, uintptr_t address) {
+    if (!cache) return LAB_TEXTURE_INVALID;
     LabTextureEntry *entry = find_entry(cache, address);
     if (!entry) return LAB_TEXTURE_NOT_FOUND;
     if (entry->in_flight) return LAB_TEXTURE_BUSY;
-    if (!entry->dirty_full && !entry->dirty_count) {
-        entry->resident = true;
-        return LAB_TEXTURE_OK;
-    }
-    if (entry->dirty_full) {
-        if (capacity < 1 || !rects) return LAB_TEXTURE_INVALID;
-        rects[0] = (LabTextureRect){0, 0, entry->width, entry->height};
-        *count = 1;
-        entry->dirty_full = false;
-    } else {
-        if (capacity < entry->dirty_count || !rects) return LAB_TEXTURE_INVALID;
-        for (uint32_t i = 0; i < entry->dirty_count; ++i)
-            rects[i] = entry->dirty[i];
-        *count = entry->dirty_count;
-        entry->dirty_count = 0;
-    }
-    entry->resident = true;
-    cache->uploads++;
+    commit_upload(cache, entry);
+    entry->in_flight = true;
     return LAB_TEXTURE_OK;
 }
 

@@ -1,4 +1,8 @@
-# Visible diagnostic 00.01
+# Visible diagnostics
+
+See the [diagnostic run guide](ANTIGRAVITY-PS4-TEST.md#diagnostic-journals) for the current basic and native packages.
+
+## Original diagnostic 00.01
 
 The user authorized local packaging and console work on 2026-12-14. Identity:
 Recomp Platform Lab, `RPLB00001`, version `00.01`, content ID
@@ -45,8 +49,8 @@ screen or shell exit, so record those observations during the next launch.
 4. Retrieve `/data/totk-ps4-lab/diagnostic.jsonl` and any kit crash output using
    the user's known retrieval method. Preserve failed runs; do not erase journals.
 5. Relaunch and verify a second complete run appends a separate begin/summary.
-6. Screen output is not renderer correctness. Controller/audio, fifteen-minute
-   session, native guest VM, production scheduler and game boot remain open.
+6. Screen output is not renderer correctness. The separate 15-minute platform soak passed. Live controller and audio,
+   production memory and scheduler integration and game boot remain open.
 
 No reachable console/address or deployment method is presently established in
 this session. Package validity and successful linking do not close this gate.
@@ -85,7 +89,8 @@ changes and signal ABI assumptions make this higher risk than the basic runner.
 Run the basic diagnostic first. Do not substitute this EBOOT into its package
 without clearly labeling the candidate build and preserving the basic artifact.
 
-Both hosted and SDK builds compile/link; its EBOOT passes the kit segment gate.
+The original three-suite build passed the SDK segment check. The expanded
+ten-suite build has hosted evidence and needs its own cross-build.
 Hosted repeated sanitizer execution of this composition is tracked separately
 from the seventeen individual core contracts. It is not a production guest
 memory system or scheduler: it makes actual native candidates runnable with

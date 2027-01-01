@@ -10,7 +10,7 @@ from hosted_evidence import junit_summary
 
 class DispatchEvidenceTests(unittest.TestCase):
     def test_exact_expanded_coverage(self):
-        self.assertEqual(len(REQUIRED), 51)
+        self.assertEqual(len(REQUIRED), 53)
         self.assertEqual(sum("native_page" in name for name in REQUIRED), 6)
         self.check_names(REQUIRED)
 
@@ -35,7 +35,7 @@ class DispatchEvidenceTests(unittest.TestCase):
                        "ps4_storage_restart", "ps4_storage_before_ready", "ps4_storage_after_ready",
                        "inherit_baseline", "inherit_backport",
                        *(f"{variant}_{case}" for variant in ("integrated", "integrated_serialized")
-                         for case in ("mode_0", "mode_1", "mode_2", "restart", "inherit"))):
+                         for case in ("mode_0", "mode_1", "mode_2", "restart", "inherit", "loader"))):
             with self.subTest(suffix=suffix), self.assertRaises(ValueError):
                 self.check_names(REQUIRED - {f"upstream_runtime_kernel16_{suffix}"})
 

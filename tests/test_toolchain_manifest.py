@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -82,3 +83,48 @@ class ToolchainManifestTests(unittest.TestCase):
         member.unlink()
         with self.assertRaisesRegex(ValueError, "Cannot list thin archive members|Missing toolchain file"):
             manifest.verify(baseline, self.roots, {}, [archive])
+
+    def test_graphics_selection(self):
+        gpu = self.roots["kit"] / "gpu"
+        gpu.mkdir()
+        include = self.root / "include"
+        (include / "vulkan").mkdir(parents=True)
+        files = [gpu / "ps4_vk_wsi.cpp", gpu / "ps4_vk_wsi.h", include / "vulkan/vulkan.h",
+                 self.root / "glslangValidator", self.root / "libvulkan_radeon.a",
+                 self.root / "libz.a", self.root / "libaco.a"]
+        for path in files:
+            path.write_bytes(b"fixture")
+        selection = self.root / "graphics-inputs.txt"
+        lines = [files[3], include, "[vulkan_draw_probe]", *files[4:],
+                 "[vulkan_present_probe]", *files[4:6]]
+        selection.write_text("\n".join(map(str, lines)))
+        baseline = manifest.capture(self.roots, {}, graphics=selection)
+        manifest.verify(baseline, self.roots, {}, graphics=selection)
+        for path in files:
+            with self.subTest(path=path):
+                path.write_bytes(b"changed")
+                with self.assertRaisesRegex(ValueError, "Toolchain drift"):
+                    manifest.verify(baseline, self.roots, {}, graphics=selection)
+                path.write_bytes(b"fixture")
+        selection.write_text("\n".join(map(str, lines[:-1])))
+        with self.assertRaisesRegex(ValueError, "Missing RADV or zlib"):
+            manifest.capture(self.roots, {}, graphics=selection)
+
+    def test_runtime_dependency_selection(self):
+        deps = {"vma": ["vk_mem_alloc.h"], "opus": ["opus.h", "libopus.a"],
+                "vpx": ["vpx_decoder.h", "libvpx.a"], "zstd": ["zstd.h", "libzstd.a"]}
+        selection = self.root / "runtime.json"
+        for key, names in deps.items():
+            for name in names:
+                (self.root / name).write_bytes(b"fixture")
+            deps[key] = [str(self.root / name) for name in names]
+        selection.write_text(json.dumps(deps))
+        baseline = manifest.capture(self.roots, {}, runtime=selection)
+        manifest.verify(baseline, self.roots, {}, runtime=selection)
+        (self.root / "libopus.a").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Toolchain drift"):
+            manifest.verify(baseline, self.roots, {}, runtime=selection)
+        deps["vpx"].pop()
+        selection.write_text(json.dumps(deps))
+        with self.assertRaisesRegex(ValueError, "Incomplete vpx"):
+            manifest.capture(self.roots, {}, runtime=selection)
