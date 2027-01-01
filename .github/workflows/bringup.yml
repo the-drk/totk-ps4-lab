@@ -178,6 +178,10 @@ jobs:
             --output-on-failure --output-junit save-recovery-contract.xml
           ctest --test-dir build/contracts -R '^hosted_profile_lock_contract$' --no-tests=error \
             --output-on-failure --output-junit profile-lock-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_save_snapshot_contract$' --no-tests=error \
+            --output-on-failure --output-junit save-snapshot-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_romfs_index_contract$' --no-tests=error \
+            --output-on-failure --output-junit romfs-index-contract.xml
           ctest --test-dir build/contracts -R '^experimental_native_zstd16_contract$' --no-tests=error \
             --repeat until-fail:10 --output-on-failure --output-junit zstd-contract.xml
           ctest --test-dir build/contracts -R '(upstream_runtime_(dispatch|hostfn)_(mode|native_page)_|upstream_runtime_fs_host_contract)' --repeat until-fail:10 --output-on-failure
@@ -214,6 +218,8 @@ jobs:
             build/contracts/save-atomic-contract.xml
             build/contracts/save-recovery-contract.xml
             build/contracts/profile-lock-contract.xml
+            build/contracts/save-snapshot-contract.xml
+            build/contracts/romfs-index-contract.xml
             build/contracts/media-tools.txt
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14

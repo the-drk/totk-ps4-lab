@@ -208,16 +208,22 @@ The M2/M5 hosted `save_atomic_contract`, `save_recovery_contract` and
 save-recovery and profile-lock check patterns with original synthetic models.
 They check flush, sync, close, link and rename failure paths, snapshot
 promotion with a protected stale slot, and profile lock aliases, forced exit
-and an unavailable lock path. The M7 hosted contracts cover the TOTKDroid NVN
-lifetime, GOB strip deswizzle, linear render-target, resident writeback
-coalescing, descriptor-plan and SPIR-V cache framing patterns with original
-synthetic models. No external code was copied in this recheck.
+and an unavailable lock path. The M2/M5 `save_snapshot_contract` covers the
+Weeping of the Empire commit-snapshot equality pattern, skipping duplicate
+commit and backup work. The M5 `romfs_index_contract` covers the TOTKDroid
+ROMFS index invalidation pattern, rejecting malformed tables and stale
+generations. The M7 hosted contracts cover the TOTKDroid NVN lifetime, GOB
+strip deswizzle, linear render-target, resident writeback coalescing,
+descriptor-plan and SPIR-V cache framing patterns with original synthetic
+models. No external code was copied in this recheck.
 
 Recommended next reuse, in order: evaluate a controlled kit update after the
 current console baseline for the async present hooks and GPU load measurement.
 The source pin stays at `a08476d`, so the upstream save and profile changes
 still need a separate upgrade audit, and the console save durability gate
-remains open.
+remains open. Remaining device-free test patterns include the Mario Kart
+staging-pressure and menu-localization checks and the PC runtime upload-failure
+and pipeline-cache checks.
 
 ### Optional external motion check
 

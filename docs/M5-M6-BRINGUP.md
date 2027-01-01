@@ -94,6 +94,38 @@ The contract reports `PASS profile lock contract: profiles=8 aliases=1 busy=3
 unavailable=1 forced=1 rejected=12`. This is a synthetic lock model, not an OS
 file lock, a filesystem adapter or a console profile path.
 
+### Hosted save snapshot equality
+
+`save_snapshot_contract` checks a hosted model for skipping duplicate save
+commits and backup churn, based on the commit-snapshot equality pattern from
+Weeping of the Empire `save_tree.h` (MIT). The first commit creates no backup.
+A later commit with new working bytes copies the previous committed snapshot
+to the backup before committing. When the working bytes equal the committed
+snapshot, the commit returns unchanged and leaves the commit count, backup and
+backup count alone. Empty, oversized and missing working data are rejected.
+
+The contract reports `PASS save snapshot contract: commits=2 backups=1
+unchanged=3 rejected=10`. This is a synthetic state machine, not the guest
+save tree, a backup file routine or a console save path.
+
+### Hosted ROMFS index invalidation
+
+`romfs_index_contract` checks a hosted model for a synthetic resource index
+that becomes stale when its source generation changes, based on the ROMFS index
+invalidation test pattern from TOTKDroid (MIT own code). Index entries bind a
+bounded path, backing offset, size and checksum. Malformed source tables are
+rejected and clear any previous index: empty or duplicate paths, paths over 31
+bytes, zero or oversized entries, out-of-range ranges and overlapping ranges.
+A read checks the active generation first and returns stale on a mismatch.
+Missing paths, short output buffers and changed backing bytes whose checksum
+no longer matches are rejected without writing output. A rebuild for the new
+generation serves the updated bytes again, and explicit invalidation requires
+a rebuild.
+
+The contract reports `PASS romfs index contract: files=3 rejected=20 stale=2
+rebuilds=3`. This is a synthetic index model, not the private 1.4.3 layout, a
+filesystem parser or a runtime loader.
+
 ### Hosted module symbol resolution
 
 `module_symbols_contract` checks a hosted resolver for synthetic module

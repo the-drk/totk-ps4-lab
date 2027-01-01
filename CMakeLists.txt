@@ -201,6 +201,18 @@ else()
     add_test(NAME hosted_profile_lock_contract COMMAND profile_lock_contract)
     set_tests_properties(hosted_profile_lock_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS profile lock contract: profiles=8 aliases=1 busy=3 unavailable=1 forced=1 rejected=[0-9]+")
+    add_executable(save_snapshot_contract tests/save_snapshot_contract.c
+        src/experimental/save_snapshot.c)
+    target_include_directories(save_snapshot_contract PRIVATE src/experimental)
+    add_test(NAME hosted_save_snapshot_contract COMMAND save_snapshot_contract)
+    set_tests_properties(hosted_save_snapshot_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS save snapshot contract: commits=2 backups=1 unchanged=3 rejected=10")
+    add_executable(romfs_index_contract tests/romfs_index_contract.c
+        src/experimental/romfs_index.c)
+    target_include_directories(romfs_index_contract PRIVATE src/experimental)
+    add_test(NAME hosted_romfs_index_contract COMMAND romfs_index_contract)
+    set_tests_properties(hosted_romfs_index_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS romfs index contract: files=3 rejected=20 stale=2 rebuilds=3")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -211,7 +223,7 @@ else()
             gob_deswizzle_contract linear_target_contract
             resident_writeback_contract descriptor_plan_contract
             spirv_cache_contract save_atomic_contract save_recovery_contract
-            profile_lock_contract)
+            profile_lock_contract save_snapshot_contract romfs_index_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
