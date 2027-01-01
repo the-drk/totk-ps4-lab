@@ -129,6 +129,7 @@ jobs:
             -DTOTK_LAB_HOST_MEDIA_CODECS=ON \
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          python3 tools/check_evidence_coverage.py --build build/contracts
           zstd_headers=$(sed -n 's/^LAB_ZSTD_INCLUDE_DIR:PATH=//p' build/contracts/CMakeCache.txt)
           zstd_library=$(sed -n 's/^LAB_ZSTD_LIBRARY:FILEPATH=//p' build/contracts/CMakeCache.txt)
           test -n "$zstd_headers" && test -n "$zstd_library"
