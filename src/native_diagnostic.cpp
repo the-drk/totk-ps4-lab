@@ -22,6 +22,7 @@ extern "C" int lab_native_vm16_dispatch_test(void);
 extern "C" int lab_native_texture16_test(void);
 extern "C" int lab_media_playback_test(void);
 extern "C" int lab_native_recovery_test(void);
+extern "C" int lab_native_services_test(void);
 namespace {
 std::atomic<bool> done{false};
 void *watchdog(void *) {
@@ -72,7 +73,7 @@ int main(int argc, char **argv) {
             persistence_error = true;
     };
     char line[192];
-    std::snprintf(line, sizeof(line), "{\"schema\":5,\"event\":\"begin\",\"app\":\"native-candidates\","
+    std::snprintf(line, sizeof(line), "{\"schema\":6,\"event\":\"begin\",\"app\":\"native-candidates\","
         "\"experimental\":true,\"game_runtime\":false,\"start_bytes\":%zu}", journal.bytes);
     record(line);
     const struct { const char *name; int (*run)(); } suites[] = {
@@ -85,6 +86,7 @@ int main(int argc, char **argv) {
         {"native_texture16", lab_native_texture16_test},
         {"media_playback", lab_media_playback_test},
         {"native_recovery", lab_native_recovery_test},
+        {"native_services", lab_native_services_test},
     };
     constexpr unsigned total = sizeof(suites) / sizeof(suites[0]);
     unsigned completed = 0, failures = display_ok ? 0 : 1;

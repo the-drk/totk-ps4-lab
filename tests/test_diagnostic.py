@@ -136,3 +136,15 @@ class RetrievedJournalTests(unittest.TestCase):
                 self.write(old + new[:1] + old[1:])
                 with self.assertRaises(ValueError):
                     diagnostic.check_journal(self.path, native=True)
+
+    def test_native_schema_six_requires_services_and_preserves_history(self):
+        first = list(diagnostic.expected_records(True, offset=0))
+        self.write(first)
+        offset = self.path.stat().st_size
+        current = list(diagnostic.expected_records(True, offset=offset, schema=6))
+        self.write(first + current)
+        diagnostic.check_journal(self.path, native=True)
+        self.assertEqual(current[-1]["suites"], 10)
+        self.write(first + current[:-3] + current[-1:])
+        with self.assertRaises(ValueError):
+            diagnostic.check_journal(self.path, native=True)

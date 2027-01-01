@@ -1,6 +1,6 @@
 # Visible diagnostics
 
-See the [schema 5 run guide](ANTIGRAVITY-PS4-TEST.md#schema-5-diagnostics) for the current basic and native packages.
+See the [diagnostic run guide](ANTIGRAVITY-PS4-TEST.md#diagnostic-journals) for the current basic and native packages.
 
 ## Original diagnostic 00.01
 
@@ -90,7 +90,7 @@ Run the basic diagnostic first. Do not substitute this EBOOT into its package
 without clearly labeling the candidate build and preserving the basic artifact.
 
 The original three-suite build passed the SDK segment check. The expanded
-nine-suite build has hosted evidence and needs its own cross-build.
+ten-suite build has hosted evidence and needs its own cross-build.
 Hosted repeated sanitizer execution of this composition is tracked separately
 from the seventeen individual core contracts. It is not a production guest
 memory system or scheduler: it makes actual native candidates runnable with

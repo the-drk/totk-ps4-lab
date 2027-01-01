@@ -13,7 +13,7 @@ BLOCKED_HEADERS = {"memory.c": ["layout.h"], "loader.c": ["layout.h"], "romfs.c"
 QUERY_SERVICES = {"plat_fs_kind", "plat_fs_links", "plat_fs_list", "plat_fs_mtime",
                   "plat_fs_os_error", "plat_fs_space"}
 DISPATCH_SERVICES = {"plat_mem_alloc", "plat_mem_protect", "plat_commit_info"}
-KERNEL_IDENTITY_SERVICES = {"plat_thread_id", "plat_yield"}
+KERNEL_IDENTITY_SERVICES = {"plat_thread_id", "plat_yield", "plat_cpu_usable", "plat_exe_base", "plat_module_of"}
 
 
 def fingerprint(path):

@@ -33,6 +33,10 @@ def main():
         names = {line.split()[-1] for line in defined.splitlines() if line.split()}
         required = {"__wrap_" + fn for fn in ("printf", "fflush", "fwrite", "mprotect", "munmap", "malloc", "pthread_create")}
         required.add("ps4_kit_exit")
+        if name == "totk_lab_native_diagnostic":
+            required.update({"plat_cpu_count", "plat_cpu_usable", "plat_exe_path", "plat_exe_base",
+                             "plat_module_of", "plat_random", "getentropy", "plat_temp_dir",
+                             "plat_file_replace", "plat_file_write_atomic"})
         if not required <= names:
             raise ValueError(f"Missing kit safeguard symbols in {name}: {sorted(required - names)}")
         undefined = subprocess.check_output(["llvm-nm-21", "--undefined-only", str(build / name)], text=True)

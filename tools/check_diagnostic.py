@@ -19,16 +19,16 @@ EXTENDED_NATIVE = NATIVE_SUITES + ["thread_identity", "native_vm16_epoch", "nati
                                    "native_texture16", "media_playback", "native_recovery"]
 
 
-def expected_records(native=False, negative=False, *, offset=None):
+def expected_records(native=False, negative=False, *, offset=None, schema=5):
     suites = NATIVE_SUITES if native else SUITES
     if native:
         begin = {"event": "begin", "app": "native-candidates", "experimental": True, "game_runtime": False}
     else:
         begin = {"schema": 4, "event": "begin", "app": "totk-ps4-lab", "game_runtime": False}
     if offset is not None:
-        begin.update(schema=5, start_bytes=offset)
+        begin.update(schema=schema, start_bytes=offset)
         if native:
-            suites = EXTENDED_NATIVE
+            suites = EXTENDED_NATIVE + (["native_services"] if schema == 6 else [])
     yield begin
     for name in suites:
         yield {"event": "suite_begin", "name": name}
@@ -41,8 +41,8 @@ def expected_records(native=False, negative=False, *, offset=None):
     yield summary
 
 
-def validate(records, negative=False, *, native=False, offset=None):
-    for i, expected in enumerate(expected_records(native, negative, offset=offset)):
+def validate(records, negative=False, *, native=False, offset=None, schema=5):
+    for i, expected in enumerate(expected_records(native, negative, offset=offset, schema=schema)):
         event = expected["event"]
         name = expected.get("name", "")
         if i >= len(records):
@@ -103,7 +103,7 @@ def check_journal(path, native=False, min_runs=2, before=None):
         if before is not None and line_no == first_new_line and not begins_run:
             raise ValueError("appended records must start with a new run")
         if not runs or begins_run:
-            current = begins_run and record.get("schema") == 5
+            current = begins_run and record.get("schema") in ((5, 6) if native else (5,))
             runs.append((line_no, offset if current else None, []))
         runs[-1][2].append(record)
         offset += len(line)
@@ -111,7 +111,8 @@ def check_journal(path, native=False, min_runs=2, before=None):
     for index, (start, offset, records) in enumerate(runs, 1):
         label = f"run {index} (line {start})"
         try:
-            validate(records, native=native, offset=offset)
+            schema = 6 if native and offset is not None and records[0].get("schema") == 6 else 5
+            validate(records, native=native, offset=offset, schema=schema)
         except ValueError as exc:
             print(f"FAIL {label} {exc}")
             failures += 1

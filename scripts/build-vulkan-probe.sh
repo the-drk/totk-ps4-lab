@@ -28,4 +28,9 @@ cmake --build "$build" --target vulkan_draw_probe_eboot vulkan_present_probe_ebo
     --parallel "${TOTK_LAB_JOBS:-2}"
 if [[ -n "${TOTK_LAB_GRAPHICS_MANIFEST:-}" ]]; then graphics_manifest verify; fi
 python3 "$root/tools/ps4_build_report.py" --build "$build" --targets vulkan_draw_probe vulkan_present_probe
+m2_args=(--build "$build" --graphics)
+if [[ -n "${TOTK_LAB_IMPORT_BASELINE:-}" ]]; then
+    m2_args+=(--baseline "$TOTK_LAB_IMPORT_BASELINE")
+fi
+python3 "$root/tools/check_m2_build.py" "${m2_args[@]}"
 printf 'Vulkan probe build directory: %s\n' "$build"

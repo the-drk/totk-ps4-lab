@@ -17,7 +17,7 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | All 18 staged workloads passed on PS4. Full NVN command replay, live guest invalidation, guest-driven compressed target writes and runtime resource budgets still require integration. |
 | M8 | Simulated stereo playback, motion, input, rumble, video deadlines and hosted codec checks. | Live Pad, AudioOut, REV15, VP9 playback, latency and synchronized shutdown. |
 
-### Schema 5 diagnostics
+### Diagnostic journals
 
 The next short session uses only RPLB00001 and RPLB00003. The old logs
 already cover single launches. Each new begin record carries the byte count
@@ -27,7 +27,7 @@ journal in place between launches. Copy it in binary mode to a distinct local
 filename after each exit. Use the two `--before` commands below.
 Identical files cannot prove append.
 
-The native package runs nine suites. VM, image and fiber checks run first.
+The basic package keeps schema 5. Native schema 6 runs ten suites. VM, image and fiber checks run first.
 Thread identity checks retirement across 64 exits. Four writers exercise 200
 quiescent resets. Four dispatch readers cross 200 updates with active calls.
 The texture check copies a verified 64-byte resource across two watched
@@ -39,6 +39,13 @@ The recovery suite creates a fresh `recovery-<pid>` scratch directory below
 truncated primary, a checksum failure and rejection of two corrupt records.
 It removes its own files on success and refuses an existing directory.
 This checks reopen behavior in one process. Power loss remains untested.
+
+The final `native_services` suite checks the executable path and module
+base, processor availability, thread and process identity, 257 bytes from
+the entropy provider, monotonic and wall clocks and the temporary directory.
+No random bytes are logged. Expect `schema=6` in the native begin record
+and ten completed suites. The checker still accepts schema 5 histories.
+See the [M2 build checks](PLATFORM-SERVICE-COMPLETION.md#m2-build-checks).
 
 Stop after a failure and retain the journal and crash output. Record the
 console model, firmware, launch method, available application pools if known,

@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 import shutil
 import subprocess
@@ -108,3 +109,22 @@ class ToolchainManifestTests(unittest.TestCase):
         selection.write_text("\n".join(map(str, lines[:-1])))
         with self.assertRaisesRegex(ValueError, "Missing RADV or zlib"):
             manifest.capture(self.roots, {}, graphics=selection)
+
+    def test_runtime_dependency_selection(self):
+        deps = {"vma": ["vk_mem_alloc.h"], "opus": ["opus.h", "libopus.a"],
+                "vpx": ["vpx_decoder.h", "libvpx.a"], "zstd": ["zstd.h", "libzstd.a"]}
+        selection = self.root / "runtime.json"
+        for key, names in deps.items():
+            for name in names:
+                (self.root / name).write_bytes(b"fixture")
+            deps[key] = [str(self.root / name) for name in names]
+        selection.write_text(json.dumps(deps))
+        baseline = manifest.capture(self.roots, {}, runtime=selection)
+        manifest.verify(baseline, self.roots, {}, runtime=selection)
+        (self.root / "libopus.a").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "Toolchain drift"):
+            manifest.verify(baseline, self.roots, {}, runtime=selection)
+        deps["vpx"].pop()
+        selection.write_text(json.dumps(deps))
+        with self.assertRaisesRegex(ValueError, "Incomplete vpx"):
+            manifest.capture(self.roots, {}, runtime=selection)

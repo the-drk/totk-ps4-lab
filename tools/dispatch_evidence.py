@@ -78,7 +78,7 @@ def main():
               *(root / f"src/experimental/{unit}.{ext}" for unit in native_units for ext in ("c", "h")),
               reference / "runtime/kernel.c", reference / "runtime/kernel.h",
               reference / "runtime/ipc.c", reference / "runtime/ipc.h",
-              root / "src/experimental/intr_posix.c", root / "src/experimental/identity_linux.c",
+              root / "src/experimental/intr_posix.c", root / "src/platform/identity_posix.c",
               *sorted((root / "tests").glob("runtime_kernel16*.c")),
               root / "src/experimental/fiber_posix.c", root / "src/experimental/fiber_switch_x86_64.S",
               root / "src/experimental/fiber_fault.h", root / "CMakeLists.txt",

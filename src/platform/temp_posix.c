@@ -14,9 +14,10 @@ int plat_temp_dir(char *out, size_t cap) {
 #endif
     const char *path = LAB_TEMP_ROOT "/tmp";
     if (mkdir(LAB_TEMP_ROOT, 0755) && errno != EEXIST) return 0;
-    if (mkdir(path, 0755) && errno != EEXIST) return 0;
     struct stat info;
-    if (stat(path, &info) || !S_ISDIR(info.st_mode)) return 0;
+    if (lstat(LAB_TEMP_ROOT, &info) || !S_ISDIR(info.st_mode)) return 0;
+    if (mkdir(path, 0755) && errno != EEXIST) return 0;
+    if (lstat(path, &info) || !S_ISDIR(info.st_mode)) return 0;
     size_t length = strlen(path);
 #else
     const char *path = getenv("TMPDIR");

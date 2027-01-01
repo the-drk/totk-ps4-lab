@@ -72,6 +72,31 @@ class CensusTests(unittest.TestCase):
         self.assertEqual(index["services"][1]["consumers"], [])
         self.assertFalse(index["services"][2]["declared"])
 
+    def test_cross_unit_imports_and_unknowns(self):
+        units = [{"source": "a.c", "outcome": "compiled", "exports": ["peer"],
+                  "missing_platform": [], "other_unresolved": [], "weak_unresolved": []},
+                 {"source": "b.c", "outcome": "compiled", "exports": [],
+                  "missing_platform": ["plat_missing"], "weak_unresolved": ["optional"],
+                  "other_unresolved": ["peer", "malloc", "ZSTD_decompress", "surprise"]}]
+        report = census.import_index(units, {"memory": ["plat_missing"]})
+        rows = {r["symbol"]: r for r in report["imports"]}
+        self.assertEqual(report["unclassified"], ["surprise"])
+        self.assertEqual(rows["peer"]["providers"], ["a.c"])
+        self.assertEqual(rows["plat_missing"]["strong_consumers"], ["b.c"])
+        self.assertEqual(rows["optional"]["weak_consumers"], ["b.c"])
+        self.assertEqual(rows["ZSTD_decompress"]["group"], "M5 compressed resources")
+
+    def test_strong_and_weak_providers(self):
+        unit = {"source": "primary.c", "outcome": "compiled", "exports": ["a", "b"],
+                "missing_platform": [], "other_unresolved": ["a", "fallback"], "weak_unresolved": []}
+        other = dict(unit, source="secondary.c", exports=["b"], weak_exports=["a", "fallback"])
+        report = census.import_index([unit, other], {})
+        self.assertEqual(report["duplicate_strong"], {"b": ["primary.c", "secondary.c"]})
+        by_name = {r["symbol"]: r for r in report["imports"]}
+        self.assertEqual(by_name["a"]["providers"], ["primary.c"])
+        self.assertEqual(by_name["a"]["weak_providers"], ["secondary.c"])
+        self.assertEqual(by_name["fallback"]["group"], "Weak fallback only")
+
     def test_service_groups_have_one_owner(self):
         with self.assertRaisesRegex(ValueError, "Duplicate service"):
             census.service_index([], set(), {"A": ["plat_a"], "B": ["plat_a"]})

@@ -29,7 +29,7 @@ def digest(path):
     return result.hexdigest()
 
 
-def inventory(roots, tools, archives=(), graphics=None):
+def inventory(roots, tools, archives=(), graphics=None, runtime=None):
     entries = {}
 
     def add(label, path):
@@ -76,6 +76,29 @@ def inventory(roots, tools, archives=(), graphics=None):
             for path in sorted(directory.rglob("*")):
                 if path.is_file():
                     add_input(f"{name}/{path.relative_to(root).as_posix()}", path)
+    if runtime:
+        # Pin only the explicit SDK dependency files. Do not walk source or
+        # game trees. Capture the selection itself to bind paths as well.
+        add("runtime/selection", runtime)
+        selection = json.loads(runtime.read_text())
+        required = {"vma": ("vk_mem_alloc.h",), "opus": ("opus.h", "libopus.a"),
+                    "vpx": ("vpx_decoder.h", "libvpx.a"), "zstd": ("zstd.h", "libzstd.a")}
+        if not isinstance(selection, dict) or selection.keys() != required.keys():
+            raise ValueError("Expected VMA, Opus, VPX and Zstandard selections")
+        for name, mandatory in required.items():
+            paths = selection[name]
+            if not isinstance(paths, list) or not all(isinstance(v, str) for v in paths):
+                raise ValueError(f"Invalid {name} file selection")
+            names = set()
+            for value in paths:
+                path = Path(value)
+                if (not path.is_absolute() or path.name in names or
+                        path.suffix not in (".h", ".hpp", ".a")):
+                    raise ValueError(f"Invalid {name} file selection")
+                names.add(path.name)
+                add_input(f"runtime/{name}/{path.name}", path)
+            if not set(mandatory) <= names:
+                raise ValueError(f"Incomplete {name} file selection")
     if graphics:
         add("graphics/selection", graphics)
         lines = graphics.read_text().splitlines()
@@ -126,15 +149,15 @@ def git_identity(kit):
             "diff_sha256": hashlib.sha256(git("diff", "HEAD", "--binary")).hexdigest()}
 
 
-def capture(roots, tools, archives=(), graphics=None):
+def capture(roots, tools, archives=(), graphics=None, runtime=None):
     return {"schema": 1, "roots": {k: str(v) for k, v in roots.items()},
             "tools": tools, "kit": git_identity(roots["kit"]),
-            "files": inventory(roots, tools, archives, graphics),
+            "files": inventory(roots, tools, archives, graphics, runtime),
             "limitations": "Selected SDK/sysroot/kit and executable bytes only. Excludes host shared libraries, compiler resource headers, environment, ignored kit inputs outside selected trees and packaging runtime dependencies. Not a hermetic or reproducible-build attestation, package authorization or console validation."}
 
 
-def verify(expected, roots, tools, archives=(), graphics=None):
-    actual = capture(roots, tools, archives, graphics)
+def verify(expected, roots, tools, archives=(), graphics=None, runtime=None):
+    actual = capture(roots, tools, archives, graphics, runtime)
     if expected.get("schema") != 1:
         raise ValueError("Unsupported manifest schema")
     if expected["files"] != actual["files"] or expected["kit"] != actual["kit"]:
@@ -154,6 +177,7 @@ def main():
     parser.add_argument("--archive", type=Path, action="append", default=[],
                         help="Explicit local toolchain archive to include, repeat for each input")
     parser.add_argument("--graphics", type=Path, help="CMake graphics-inputs.txt for both PS4 Vulkan probes")
+    parser.add_argument("--runtime-deps", type=Path, help="explicit local VMA, Opus, VPX and Zstandard JSON selection")
     args = parser.parse_args()
     roots = {name: getattr(args, name).resolve() for name in TREES}
     archives = sorted(set(path.absolute() for path in args.archive))
@@ -161,13 +185,13 @@ def main():
     if not all(tools.values()):
         parser.error("Required host tool missing")
     if args.mode == "capture":
-        report = capture(roots, tools, archives, args.graphics)
+        report = capture(roots, tools, archives, args.graphics, args.runtime_deps)
         # A reviewed baseline must never be silently overwritten.
         args.manifest.parent.mkdir(parents=True, exist_ok=True)
         with args.manifest.open("x", encoding="utf-8") as stream:
             stream.write(json.dumps(report, indent=2, sort_keys=True) + "\n")
     else:
-        report = verify(json.loads(args.manifest.read_text()), roots, tools, archives, args.graphics)
+        report = verify(json.loads(args.manifest.read_text()), roots, tools, archives, args.graphics, args.runtime_deps)
     print(f"PASS {args.mode}: {len(report['files'])} selected input files; manifest SHA-256 {digest(args.manifest)}")
 
 

@@ -630,6 +630,7 @@ if(TOTK_PC_SOURCE)
     add_executable(totk_lab_native_diagnostic src/native_diagnostic.cpp src/diagnostic_journal.c
         ${native_texture_sources} ${media_playback_sources} src/experimental/native_image16.c
         src/platform/process_posix.c src/platform/file_atomic_posix.c
+        src/platform/identity_posix.c src/platform/clock_posix.c src/platform/temp_posix.c
         src/experimental/native_layout16.c src/experimental/fiber_posix.c
         src/experimental/fiber_switch_x86_64.S src/experimental/intr_posix.c
         src/platform/time_posix.c src/platform/thread_identity_posix.c tests/fiber_abi_x86_64.S)
@@ -637,7 +638,7 @@ if(TOTK_PC_SOURCE)
     target_compile_features(totk_lab_native_diagnostic PRIVATE cxx_std_17)
     target_compile_options(totk_lab_native_diagnostic PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     foreach(pair native_vm16 native_image16 fiber thread_identity native_vm16_epoch
-            native_vm16_dispatch native_texture16 media_playback native_recovery)
+            native_vm16_dispatch native_texture16 media_playback native_recovery native_services)
         set(candidate_source tests/${pair}_contract.c)
         set(candidate_entry lab_${pair}_test)
         add_library(native_diagnostic_${pair} OBJECT ${candidate_source})
@@ -654,7 +655,13 @@ if(TOTK_PC_SOURCE)
         target_link_options(totk_lab_native_diagnostic PRIVATE --undefined=getaddrinfo --undefined=fstatvfs --undefined=statvfs)
     else()
         find_package(Threads REQUIRED)
-        target_link_libraries(totk_lab_native_diagnostic PRIVATE Threads::Threads)
+        target_link_libraries(totk_lab_native_diagnostic PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+        add_executable(identity_orbis_contract tests/identity_orbis_contract.c src/platform/identity_posix.c
+            src/platform/process_posix.c)
+        target_include_directories(identity_orbis_contract PRIVATE src/platform "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_definitions(identity_orbis_contract PRIVATE LAB_ORBIS_IDENTITY_TEST LAB_KIT_ENTROPY_TEST)
+        target_compile_options(identity_orbis_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        add_test(NAME hosted_identity_orbis_contract COMMAND identity_orbis_contract)
         add_test(NAME experimental_native_diagnostic COMMAND totk_lab_native_diagnostic)
         set_tests_properties(experimental_native_diagnostic PROPERTIES TIMEOUT 150)
     endif()
@@ -723,7 +730,7 @@ if(TOTK_PC_SOURCE)
         target_sources(ps4_adapter_compile PRIVATE src/platform/path_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/append_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/memory_alloc_posix.c)
-        target_sources(ps4_adapter_compile PRIVATE src/platform/thread_identity_posix.c)
+        target_sources(ps4_adapter_compile PRIVATE src/platform/thread_identity_posix.c src/platform/identity_posix.c)
         target_include_directories(ps4_adapter_compile PRIVATE
             "${TOTK_PC_SOURCE}/runtime/platform")
         target_compile_options(ps4_adapter_compile PRIVATE -Wall -Wextra -Werror
@@ -1097,7 +1104,7 @@ if(TOTK_PC_SOURCE)
                 "${TOTK_PC_SOURCE}/runtime/kernel.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c"
                 "${TOTK_PC_SOURCE}/runtime/ipc.c" "${TOTK_PC_SOURCE}/runtime/fs_host.c")
             target_link_options(runtime_kernel16_contract PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
-            target_sources(runtime_kernel16_contract PRIVATE src/experimental/identity_linux.c)
+            target_sources(runtime_kernel16_contract PRIVATE src/platform/identity_posix.c)
             target_link_libraries(runtime_kernel16_contract PRIVATE ${CMAKE_DL_LIBS})
             target_compile_definitions(runtime_kernel16_contract PRIVATE LAB_PINNED_KERNEL=1)
             foreach(mode 0 1 2)
