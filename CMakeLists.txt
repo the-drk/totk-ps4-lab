@@ -1266,7 +1266,23 @@ if(TOTK_PC_SOURCE)
                 target_include_directories(${target} PRIVATE "${TOTK_PC_SOURCE}/runtime/platform" src/experimental)
                 target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
                     -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
-                target_compile_definitions(${target} PRIVATE LAB_PINNED_KERNEL=1)
+                target_sources(${target} PRIVATE tests/runtime_kernel16_loader.c
+                    src/experimental/module_manifest.c src/experimental/module_symbols.c
+                    src/experimental/romfs_index.c src/experimental/resource_cache.c
+                    src/experimental/native_image16.c src/experimental/native_layout16.c)
+                target_compile_definitions(${target} PRIVATE LAB_PINNED_KERNEL=1 LAB_SYNTHETIC_LOADER)
+                set(loader_options "")
+                if(TOTK_LAB_HOST_ZSTD)
+                    target_sources(${target} PRIVATE src/experimental/native_zstd16.c)
+                    target_include_directories(${target} PRIVATE src "${LAB_ZSTD_INCLUDE_DIR}")
+                    target_link_libraries(${target} PRIVATE "${LAB_ZSTD_LIBRARY}")
+                    target_compile_definitions(${target} PRIVATE LAB_KERNEL_ZSTD)
+                    set(loader_options --zstd)
+                endif()
+                add_test(NAME upstream_runtime_kernel16_${variant}_loader COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_kernel16_loader.py"
+                    --executable $<TARGET_FILE:${target}> ${loader_options})
+                set_tests_properties(upstream_runtime_kernel16_${variant}_loader PROPERTIES TIMEOUT 90)
                 target_link_options(${target} PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
                 target_link_libraries(${target} PRIVATE pinned_dispatch16 Threads::Threads ${CMAKE_DL_LIBS})
                 foreach(mode 0 1 2)

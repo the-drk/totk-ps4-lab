@@ -2,6 +2,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "fs.h"
 #include "kernel.h"
+#include "runtime_kernel16_loader.h"
 #include "native_vm16.h"
 #include "platform.h"
 #include <errno.h>
@@ -202,8 +203,9 @@ void lab_kernel16_storage_run(Cpu *cpu) {
     account_uid(guest->uid);
     strcpy(guest->mount, "save");
     strcpy(guest->path, "save:/synthetic.bin");
+    unsigned shift = lab_kernel16_shift();
     for (size_t i = 0; i < sizeof(guest->payload); ++i)
-        guest->payload[i] = (unsigned char)(i ^ (i >> 8));
+        guest->payload[i] = (unsigned char)(i ^ (i >> shift));
 
     CHECK(!rt_call(cpu, calls[MOUNT], 2, U(guest->mount), U(guest->uid)));
     if (!restore_profile) {
