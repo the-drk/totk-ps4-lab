@@ -2,10 +2,12 @@
 // fs_host.c import plat_mem_readable). Linux only; no Orbis equivalent implied.
 #define _GNU_SOURCE
 #include "readable_linux.h"
+#include <limits.h>
 #include <sys/uio.h>
 #include <unistd.h>
 
 int plat_mem_read(uint64_t address, void *out, size_t bytes) {
+    if (bytes > SSIZE_MAX || (bytes && bytes - 1 > UINT64_MAX - address)) return 0;
     struct iovec local = {out, bytes};
     struct iovec remote = {(void *)(uintptr_t)address, bytes};
     // Fails closed, also where the kernel or a sandbox refuses the call.

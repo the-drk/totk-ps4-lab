@@ -87,7 +87,7 @@ else()
         target_include_directories(readable_contract PRIVATE src/experimental)
         add_test(NAME hosted_readable_contract COMMAND readable_contract)
         set_tests_properties(hosted_readable_contract PROPERTIES TIMEOUT 15
-            PASS_REGULAR_EXPRESSION "PASS readable contract")
+            SKIP_RETURN_CODE 77)
     endif()
     add_executable(lazy_stack_contract tests/lazy_stack_contract.c
         src/experimental/lazy_stack.c)

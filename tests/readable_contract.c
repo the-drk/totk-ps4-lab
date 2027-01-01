@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "readable_linux.h"
+#include <errno.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -14,6 +15,19 @@ int main(void) {
     memset(map, 0x5a, 3 * page);
     uint64_t base = (uintptr_t)map;
 
+    uint8_t byte = 0;
+    CHECK(!plat_mem_read(base, &byte, SIZE_MAX));
+    CHECK(!plat_mem_read(UINT64_MAX, &byte, 2));
+    CHECK(!plat_mem_readable(UINT64_MAX - 7, 16));
+    errno = 0;
+    const int can_read = plat_mem_read(base, &byte, 1);
+    if (!can_read && errno == ENOSYS) {
+        CHECK(!plat_mem_readable(base, 3 * page));
+        CHECK(!munmap(map, 3 * page));
+        puts("SKIP readable contract: process_vm_readv unavailable, failed closed");
+        return 77;
+    }
+    CHECK(can_read && byte == 0x5a);
     CHECK(plat_mem_readable(base, 3 * page));
     CHECK(plat_mem_readable(base + page - 8, 16));          // straddles two pages
     CHECK(plat_mem_readable(base, 0));

@@ -322,3 +322,8 @@ passed with warnings/errors enforced. A dedicated workflow preserves the same
 analysis setup. Static analysis is useful independent evidence, not a substitute
 for sanitizer execution, fault behavior, complete runtime integration or console
 validation. The 57 Python tooling tests and path/diff checks also passed.
+
+The Linux readability contract rejects oversized and wrapping copy requests
+before calling the kernel. If the host returns ENOSYS for a one-byte self-read,
+CTest records a skip after checking that the adapter fails closed. GitHub CI
+still requires the real mapping and protection checks to pass.
