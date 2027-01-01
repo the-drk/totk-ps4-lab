@@ -984,8 +984,11 @@ static void publish_persistent_cache(const char *path, VkDevice device, VkPipeli
     }
     uint8_t artifact[LAB_PIPELINE_CACHE_HEADER_BYTES + LAB_PIPELINE_CACHE_MAX_BLOB];
     size_t used = lab_pipeline_cache_encode(artifact, sizeof(artifact), identity, driver, bytes);
-    REQUIRE(used && plat_file_write_atomic(path, artifact, used));
-    puts("persistent_pipeline_cache=published");
+    REQUIRE(used);
+    // Persistence is optional. A storage failure must leave replay usable.
+    puts(plat_file_write_atomic(path, artifact, used)
+        ? "persistent_pipeline_cache=published"
+        : "persistent_pipeline_cache=publication_failed");
 }
 #endif
 

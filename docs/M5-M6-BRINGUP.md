@@ -583,10 +583,12 @@ first compute pipeline is created from a bounded cache file after checking
 the lab envelope, recipe, driver, GPU and Vulkan header. On a miss, replay
 starts with an empty cache. Once the expected pixels match, the existing
 atomic file adapter publishes the resulting artifact using a same-directory
-temporary file, file sync, rename and directory sync.
+temporary file, file sync, rename and directory sync. A publication failure
+is reported separately from replay correctness so an unavailable cache
+directory does not discard a successful render.
 
 CI checks cold publication, loading in a second process and replacement of a
-damaged file in both graphics paths. It archives the logs and records the
+damaged file in both graphics paths, plus rename failure and temporary-file cleanup. It archives the logs and records the
 selected Vulkan loader, ICD, driver and tool fingerprints. Hosted loading
 of a valid cache header can succeed with an empty pipeline payload. Measuring
 pipeline cache hits and wiring the cache into production NVN remain open.
