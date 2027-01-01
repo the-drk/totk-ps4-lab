@@ -2,6 +2,7 @@
 #ifdef LAB_KIT_VULKAN
 #define VK_NO_PROTOTYPES
 #endif
+#include "probe_log.h"
 #include <vulkan/vulkan.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -13,10 +14,10 @@
 #endif
 
 #define VK_CHECK(expr) do { VkResult code = (expr); if (code != VK_SUCCESS) { \
-    fprintf(stderr, "%s returned %d\n", #expr, code); exit(1); \
+    lab_probe_fprintf(stderr, "%s returned %d\n", #expr, code); exit(1); \
 } } while (0)
 #define REQUIRE(expr) do { if (!(expr)) { \
-    fprintf(stderr, "Vulkan draw probe line %d: %s\n", __LINE__, #expr); exit(1); \
+    lab_probe_fprintf(stderr, "Vulkan draw probe line %d: %s\n", __LINE__, #expr); exit(1); \
 } } while (0)
 
 #ifdef LAB_KIT_VULKAN
@@ -105,11 +106,11 @@ static DeviceChoice select_device(VkInstance instance) {
 
 static void report_capabilities(const DeviceChoice *choice) {
     const VkPhysicalDeviceLimits *limits = &choice->properties.limits;
-    printf("device_formats color=%d color_features=0x%x color_required=0x%x "
+    lab_probe_printf("device_formats color=%d color_features=0x%x color_required=0x%x "
         "depth=%d depth_features=0x%x depth_required=0x%x\n",
         (int)format, choice->color_features, (unsigned)color_features_required,
         (int)depth_format, choice->depth_features, (unsigned)depth_features_required);
-    printf("device_limits push_constants=%u sampled_images=%u samplers=%u "
+    lab_probe_printf("device_limits push_constants=%u sampled_images=%u samplers=%u "
         "storage_buffers=%u uniform_buffers=%u descriptor_sets=%u color_attachments=%u "
         "image_2d=%u framebuffer=%ux%u uniform_offset_alignment=%llu\n",
         limits->maxPushConstantsSize,
@@ -383,16 +384,16 @@ static void run_frame(const Probe *probe, DeviceChoice choice, unsigned draws, u
         unsigned char color[] = {pattern & 1 ? 255 : 0, pattern & 2 ? 255 : 0,
                                  pattern & 4 ? 255 : 0, alpha[i]};
         if (memcmp(probe->pixels + i * 4, color, sizeof(color))) {
-            fprintf(stderr, "draw count %u, sample %u, pixel %u does not match RGBA oracle\n",
+            lab_probe_fprintf(stderr, "draw count %u, sample %u, pixel %u does not match RGBA oracle\n",
                 draws, sample, i);
             exit(1);
         }
     }
     if (!draws) {
-        puts("PASS depth and additive blend readback");
+        lab_probe_puts("PASS depth and additive blend readback");
         return;
     }
-    printf("draws=%u sample=%u uniform_rewrites=%u record_ns=%llu submit_ns=%llu render_device_ns=%.0f fence_wait_ns=%llu\n",
+    lab_probe_printf("draws=%u sample=%u uniform_rewrites=%u record_ns=%llu submit_ns=%llu render_device_ns=%.0f fence_wait_ns=%llu\n",
         draws, sample, rewrites, (unsigned long long)record, (unsigned long long)submission,
         device_time, (unsigned long long)wait);
 }
@@ -461,7 +462,7 @@ static void run_render_target_writeback(const Probe *probe) {
     copy_texture_box(probe, probe->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
         &region, RGBA_WRITEBACK_PITCH * HEIGHT);
     lab_nvn_verify_render_target_writeback(probe->pixels, RGBA_WRITEBACK_PITCH, WIDTH, HEIGHT);
-    puts("PASS Vulkan render target to NVN writeback: rgba8=17x17 pitch=80");
+    lab_probe_puts("PASS Vulkan render target to NVN writeback: rgba8=17x17 pitch=80");
 }
 #endif
 
@@ -525,7 +526,7 @@ static void run_compute(const Probe *probe) {
     vkDestroyPipelineLayout(probe->device, layout, NULL);
     vkDestroyDescriptorPool(probe->device, pool, NULL);
     vkDestroyDescriptorSetLayout(probe->device, set_layout, NULL);
-    puts("PASS storage-buffer compute readback");
+    lab_probe_puts("PASS storage-buffer compute readback");
 }
 
 static int report_extensions(VkPhysicalDevice physical) {
@@ -542,7 +543,7 @@ static int report_extensions(VkPhysicalDevice physical) {
         }
         free(exts);
     }
-    printf("device_extensions=%u ext_external_memory_host=%s\n", count, has_host_mem ? "yes" : "no");
+    lab_probe_printf("device_extensions=%u ext_external_memory_host=%s\n", count, has_host_mem ? "yes" : "no");
     return has_host_mem;
 }
 
@@ -552,7 +553,7 @@ static void run_layered_transfer(const Probe *probe, DeviceChoice choice, VkForm
 static void run_host_memory_import(const Probe *probe, DeviceChoice choice, VkBool32 bc,
     PFN_vkGetMemoryHostPointerPropertiesEXT get_host_pointer_properties) {
     if (!get_host_pointer_properties) {
-        puts("SKIP host-memory import: VK_EXT_external_memory_host unavailable");
+        lab_probe_puts("SKIP host-memory import: VK_EXT_external_memory_host unavailable");
         return;
     }
     VkPhysicalDeviceExternalMemoryHostPropertiesEXT host_props = {
@@ -632,7 +633,7 @@ static void run_host_memory_import(const Probe *probe, DeviceChoice choice, VkBo
     vkDestroyBuffer(probe->device, imported, NULL);
     vkFreeMemory(probe->device, imported_memory, NULL);
     free(host);
-    printf("host_import_min_alignment=%llu host_memory_import=PASS\n",
+    lab_probe_printf("host_import_min_alignment=%llu host_memory_import=PASS\n",
         (unsigned long long)alignment);
 }
 
@@ -760,7 +761,7 @@ static void run_layered_transfer(const Probe *probe, DeviceChoice choice, VkForm
     const VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_TRANSFER_SRC_BIT |
         VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     if ((props.optimalTilingFeatures & needed) != needed) {
-        printf("SKIP layered transfer format=%d missing transfer support\n", (int)fmt);
+        lab_probe_printf("SKIP layered transfer format=%d missing transfer support\n", (int)fmt);
         return;
     }
     enum { LAYERS = 3, WINDOW = 768, TOTAL = WINDOW * 3 };
@@ -872,7 +873,7 @@ static void run_layered_transfer(const Probe *probe, DeviceChoice choice, VkForm
     vkDestroyBuffer(d, reader, NULL);
     vkDestroyBuffer(d, writer, NULL);
     vkFreeMemory(d, memory, NULL);
-    printf("PASS layered Vulkan %s block_bytes=%u layers=3 checked=%u\n",
+    lab_probe_printf("PASS layered Vulkan %s block_bytes=%u layers=3 checked=%u\n",
         direct ? "import" : "alias", b, TOTAL);
 }
 
@@ -959,7 +960,7 @@ static void check_sampled_image(const Probe *probe, VkImage texture, VkFormat te
         .memory = probe->readback_memory, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &read_range));
     if (memcmp(probe->pixels, expected, width * height * 4)) {
-        fprintf(stderr, "texture readback mismatch for Vulkan format %d\n", (int)texture_format);
+        lab_probe_fprintf(stderr, "texture readback mismatch for Vulkan format %d\n", (int)texture_format);
         exit(1);
     }
 
@@ -1024,7 +1025,7 @@ static void run_block_pass(const Probe *probe, DeviceChoice choice, unsigned b, 
     target.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (!block_supported(choice.physical, &bc) || !block_supported(choice.physical, &target)) {
-        printf("SKIP GPU block pass bytes=%u mip=%u unsupported image usage\n", b, level);
+        lab_probe_printf("SKIP GPU block pass bytes=%u mip=%u unsupported image usage\n", b, level);
         return;
     }
     VkImage images[2];
@@ -1153,7 +1154,7 @@ static void run_block_pass(const Probe *probe, DeviceChoice choice, unsigned b, 
                 memcpy(padded + i * 256 + y * 64, probe->pixels + start + y * cols * b, cols * b);
         }
         lab_nvn_layered_blocks(padded, b);
-        printf("PASS GPU block NVN roundtrip bytes=%u mip=1 layers=3\n", b);
+        lab_probe_printf("PASS GPU block NVN roundtrip bytes=%u mip=1 layers=3\n", b);
     }
 #endif
     uint8_t pixels[18 * 10 * 4];
@@ -1174,7 +1175,7 @@ static void run_block_pass(const Probe *probe, DeviceChoice choice, unsigned b, 
         vkDestroyImage(device, images[i], NULL);
         vkFreeMemory(device, memory[i], NULL);
     }
-    printf("PASS GPU block pass bytes=%u mip=%u layer=1 blocks=63 sampled=%u\n", b, level, w * h);
+    lab_probe_printf("PASS GPU block pass bytes=%u mip=%u layer=1 blocks=63 sampled=%u\n", b, level, w * h);
 }
 
 static void run_texture_upload(const Probe *probe, DeviceChoice choice, int compressed,
@@ -1288,20 +1289,20 @@ static void run_texture_upload(const Probe *probe, DeviceChoice choice, int comp
         copy_texture_box(probe, texture, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
             &region, row_bytes * (box.h / BC1_BLOCK));
         lab_nvn_roundtrip_bc1_writeback(probe->pixels, row_bytes, box, bc1_source);
-        puts("PASS Vulkan BC1 to NVN writeback: blocks=3x3 pitch=32");
+        lab_probe_puts("PASS Vulkan BC1 to NVN writeback: blocks=3x3 pitch=32");
     }
 #endif
     vkDestroyImage(probe->device, texture, NULL);
     vkFreeMemory(probe->device, tex_mem, NULL);
     if (rendered_patch)
-        puts("PASS rendered RGBA to BC1 through NVN storage and Vulkan sampling");
+        lab_probe_puts("PASS rendered RGBA to BC1 through NVN storage and Vulkan sampling");
     if (compressed) {
-        printf("PASS BC1 bounded staging and sampler readback: buffer=%zu image=%u copies=%u\n",
+        lab_probe_printf("PASS BC1 bounded staging and sampler readback: buffer=%zu image=%u copies=%u\n",
             staging_bytes, (unsigned)BC1_IMAGE_BYTES, copies);
     } else {
-        puts("PASS staged texture upload, layout transition, sampler readback and fence-gated retirement");
+        lab_probe_puts("PASS staged texture upload, layout transition, sampler readback and fence-gated retirement");
 #ifdef LAB_PINNED_NVN_TEXTURE
-        puts("PASS pinned NVN boxed update and block-linear conversion through Vulkan sampling");
+        lab_probe_puts("PASS pinned NVN boxed update and block-linear conversion through Vulkan sampling");
 #endif
     }
 }
@@ -1489,7 +1490,7 @@ static void verify_replay_frame(const Probe *probe, LabTextureCache *cache,
         .memory = slot->readback_memory, .size = VK_WHOLE_SIZE};
     VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
     if (memcmp(slot->readback_pixels, slot->expected, PIXEL_BYTES)) {
-        fprintf(stderr, "replay frame %u descriptor readback mismatch\n", frame);
+        lab_probe_fprintf(stderr, "replay frame %u descriptor readback mismatch\n", frame);
         exit(1);
     }
     REQUIRE(lab_texture_cache_end_use(cache, replay_address(slot)) == LAB_TEXTURE_OK);
@@ -1532,14 +1533,14 @@ static void publish_persistent_cache(const char *path, VkDevice device, VkPipeli
     uint8_t driver[LAB_PIPELINE_CACHE_MAX_BLOB];
     size_t bytes = sizeof(driver);
     if (vkGetPipelineCacheData(device, cache, &bytes, driver) != VK_SUCCESS) {
-        puts("persistent_pipeline_cache=unavailable");
+        lab_probe_puts("persistent_pipeline_cache=unavailable");
         return;
     }
     uint8_t artifact[LAB_PIPELINE_CACHE_HEADER_BYTES + LAB_PIPELINE_CACHE_MAX_BLOB];
     size_t used = lab_pipeline_cache_encode(artifact, sizeof(artifact), identity, driver, bytes);
     REQUIRE(used);
     // Persistence is optional. A storage failure must leave replay usable.
-    puts(plat_file_write_atomic(path, artifact, used)
+    lab_probe_puts(plat_file_write_atomic(path, artifact, used)
         ? "persistent_pipeline_cache=published"
         : "persistent_pipeline_cache=publication_failed");
 }
@@ -1550,7 +1551,7 @@ static VkPipelineCache reload_driver_cache(VkDevice device, VkPipelineCache sour
     size_t bytes = 0;
     VK_CHECK(vkGetPipelineCacheData(device, source, &bytes, NULL));
     if (bytes > LAB_PIPELINE_CACHE_MAX_BLOB) {
-        printf("pipeline_cache_roundtrip=skipped size=%zu limit=%u\n", bytes,
+        lab_probe_printf("pipeline_cache_roundtrip=skipped size=%zu limit=%u\n", bytes,
             (unsigned)LAB_PIPELINE_CACHE_MAX_BLOB);
         return VK_NULL_HANDLE;
     }
@@ -1593,7 +1594,7 @@ static VkPipelineCache reload_driver_cache(VkDevice device, VkPipelineCache sour
         .initialDataSize = blob_bytes, .pInitialData = blob};
     VkPipelineCache restored = VK_NULL_HANDLE;
     VK_CHECK(vkCreatePipelineCache(device, &load, NULL, &restored));
-    printf("pipeline_cache_blob_bytes=%zu pipeline_cache_payload_bytes=%zu\n",
+    lab_probe_printf("pipeline_cache_blob_bytes=%zu pipeline_cache_payload_bytes=%zu\n",
         blob_bytes, blob_bytes - sizeof(header));
     return restored;
 }
@@ -1672,7 +1673,7 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
         initial.initialDataSize = read_persistent_cache(cache_path, props, &identity,
             artifact, sizeof(artifact), &blob);
         if (initial.initialDataSize) initial.pInitialData = blob;
-        puts(initial.initialDataSize ? "persistent_pipeline_cache=loaded"
+        lab_probe_puts(initial.initialDataSize ? "persistent_pipeline_cache=loaded"
                                      : "persistent_pipeline_cache=cold");
     }
 #endif
@@ -1691,10 +1692,10 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     REQUIRE(lab_pipeline_warmup_publish(&warmup, &queued_key, 1));
     REQUIRE(lab_pipeline_warmup_lookup(&warmup, &recipe_key, &cached_recipe)
         && cached_recipe == 1);
-    printf("PASS pipeline warmup priority: rejected=%llu displaced=%llu required_builds=%llu deferred=%u\n",
+    lab_probe_printf("PASS pipeline warmup priority: rejected=%llu displaced=%llu required_builds=%llu deferred=%u\n",
         (unsigned long long)warmup.rejected, (unsigned long long)warmup.displaced,
         (unsigned long long)warmup.consumed, warmup.queued);
-    printf("pipeline_warmup_queue=%u pipeline_cold_misses=%llu pipeline_warm_hits=%llu\n",
+    lab_probe_printf("pipeline_warmup_queue=%u pipeline_cold_misses=%llu pipeline_warm_hits=%llu\n",
         (unsigned)LAB_PIPELINE_WARMUP_QUEUE, (unsigned long long)warmup.misses,
         (unsigned long long)warmup.hits);
     VkSamplerCreateInfo sampler_info = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -1875,7 +1876,7 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     // Slot 1 remained submitted during slot 0's retirement and reuse.
     verify_replay_frame(probe, &textures, &slots[1], 1);
     verify_replay_frame(probe, &textures, &slots[0], 2);
-    puts("PASS Vulkan replay upload retry: rejected=1 rectangles=2 bytes=52 retired=1");
+    lab_probe_puts("PASS Vulkan replay upload retry: rejected=1 rectangles=2 bytes=52 retired=1");
 #ifdef LAB_HOST_REPLAY_THREADS
     REQUIRE(lab_recorder_ring_complete_fence(&recorder_ring, 1) == LAB_RECORDER_OK);
     REQUIRE(lab_recorder_ring_reuse(&recorder_ring, 1) == LAB_RECORDER_OK);
@@ -1909,7 +1910,7 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
 #endif
     vkDestroyPipelineCache(probe->device, cache, NULL);
     if (clean_pipeline != pipeline) {
-        puts("PASS Vulkan pipeline cache file roundtrip and readback");
+        lab_probe_puts("PASS Vulkan pipeline cache file roundtrip and readback");
         vkDestroyPipeline(probe->device, clean_pipeline, NULL);
     }
 #endif
@@ -1922,23 +1923,23 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     REQUIRE(recorder_ring.backpressure == 1 && recorder_ring.reused == 4
         && recorder_ring.fences == 4 && recorder_ring.fence_refusals == 0
         && recorder_ring.reuse_refusals == 0);
-    printf("recorder_ring_capacity=%u recorder_ring_backpressure=%llu "
+    lab_probe_printf("recorder_ring_capacity=%u recorder_ring_backpressure=%llu "
         "recorder_ring_fence_reused=%llu\n", (unsigned)REPLAY_SLOTS,
         (unsigned long long)recorder_ring.backpressure,
         (unsigned long long)recorder_ring.reused);
-    puts("PASS bounded producer and recorder handoff with full-ring backpressure");
+    lab_probe_puts("PASS bounded producer and recorder handoff with full-ring backpressure");
 #endif
-    printf("replay_slots=%u replay_frames=%u replay_reuse_after_retire=yes\n",
+    lab_probe_printf("replay_slots=%u replay_frames=%u replay_reuse_after_retire=yes\n",
         (unsigned)REPLAY_SLOTS, (unsigned)REPLAY_FRAMES);
     REQUIRE(textures.uploads == 3 && textures.evictions == 0);
-    puts("PASS dirty texture rectangle and clean resident replay");
+    lab_probe_puts("PASS dirty texture rectangle and clean resident replay");
 #ifdef LAB_PINNED_NVN_TEXTURE
-    puts("PASS pinned NVN texel entry points and cache-driven Vulkan upload");
+    lab_probe_puts("PASS pinned NVN texel entry points and cache-driven Vulkan upload");
 #endif
-    printf("PASS cache-driven Vulkan texture replay: full=%d dirty_regions=%u dirty_bytes=%zu clean=%u\n",
+    lab_probe_printf("PASS cache-driven Vulkan texture replay: full=%d dirty_regions=%u dirty_bytes=%zu clean=%u\n",
         REPLAY_SLOTS, patch_upload.count, patch_upload.bytes, clean_upload.count);
 #ifdef LAB_HOST_REPLAY_THREADS
-    puts("PASS independent replay recording threads and ordered queue submission");
+    lab_probe_puts("PASS independent replay recording threads and ordered queue submission");
 #endif
 
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {
@@ -1965,10 +1966,12 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     vkDestroyPipelineLayout(probe->device, layout, NULL);
     vkDestroyDescriptorPool(probe->device, pool, NULL);
     vkDestroyDescriptorSetLayout(probe->device, set_layout, NULL);
-    puts("PASS double-buffered descriptors and replay-slot reuse after fence");
+    lab_probe_puts("PASS double-buffered descriptors and replay-slot reuse after fence");
 }
 
 int main(void) {
+    lab_probe_log_start("vulkan-draw.log");
+    lab_probe_puts("draw_stage=load_vulkan");
 #ifdef LAB_KIT_VULKAN
     kit_load_global();
 #endif
@@ -1980,8 +1983,9 @@ int main(void) {
 #ifdef LAB_KIT_VULKAN
     kit_load_instance(instance);
 #endif
+    lab_probe_puts("draw_stage=select_device");
     DeviceChoice choice = select_device(instance);
-    printf("device=%s driver=%u timestamp_bits=%u timestamp_period_ns=%.3f\n",
+    lab_probe_printf("device=%s driver=%u timestamp_bits=%u timestamp_period_ns=%.3f\n",
         choice.properties.deviceName, choice.properties.driverVersion, choice.timestamp_bits,
         choice.properties.limits.timestampPeriod);
     report_capabilities(&choice);
@@ -1993,7 +1997,7 @@ int main(void) {
     const VkBool32 bc1 = features.textureCompressionBC
         && (bc1_properties.optimalTilingFeatures & bc1_required) == bc1_required;
     VkPhysicalDeviceFeatures enabled = {.textureCompressionBC = bc1};
-    printf("bc1_sampling=%s bc1_features=0x%x\n", bc1 ? "supported" : "unavailable",
+    lab_probe_printf("bc1_sampling=%s bc1_features=0x%x\n", bc1 ? "supported" : "unavailable",
         bc1_properties.optimalTilingFeatures);
     int has_host_memory = report_extensions(choice.physical);
     static const char *host_memory_extension = "VK_EXT_external_memory_host";
@@ -2110,7 +2114,7 @@ int main(void) {
             run_block_pass(&probe, choice, 8, mip);
             run_block_pass(&probe, choice, 16, mip);
         }
-    } else puts("SKIP layered transfers without BC support");
+    } else lab_probe_puts("SKIP layered transfers without BC support");
     run_descriptor_replay(&probe, choice);
     run_host_memory_import(&probe, choice, bc1, get_host_pointer_properties);
     run_frame(&probe, choice, 0, 0, 0);
@@ -2156,6 +2160,6 @@ int main(void) {
     vkFreeMemory(probe.device, probe.readback_memory, NULL);
     vkDestroyDevice(probe.device, NULL);
     vkDestroyInstance(instance, NULL);
-    puts("PASS offscreen Vulkan draw and readback");
+    lab_probe_puts("PASS offscreen Vulkan draw and readback");
     return 0;
 }

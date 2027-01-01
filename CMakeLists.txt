@@ -18,11 +18,11 @@ if(TOTK_LAB_PS4)
     include("${PS4_KIT}/ps4-kit.cmake")
 endif()
 
-add_executable(totk_lab_probe src/probe.cpp)
+add_executable(totk_lab_probe src/probe.cpp src/probe_log.c)
 target_compile_features(totk_lab_probe PRIVATE cxx_std_17)
 target_compile_options(totk_lab_probe PRIVATE -Wall -Wextra -Werror)
 if(TOTK_LAB_PS4)
-    add_executable(totk_lab_soak_probe src/probe.cpp)
+    add_executable(totk_lab_soak_probe src/probe.cpp src/probe_log.c)
     target_compile_features(totk_lab_soak_probe PRIVATE cxx_std_17)
     target_compile_definitions(totk_lab_soak_probe PRIVATE LAB_PLATFORM_SOAK)
     target_compile_options(totk_lab_soak_probe PRIVATE -Wall -Wextra -Werror)
@@ -370,15 +370,17 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         endforeach()
     endif()
     foreach(target IN LISTS draw_probe_targets)
-        target_sources(${target} PRIVATE src/experimental/texture_cache.c src/experimental/block_transfer.c)
+        target_sources(${target} PRIVATE src/experimental/texture_cache.c src/experimental/block_transfer.c
+            src/probe_log.c)
+        target_include_directories(${target} PRIVATE src)
         add_dependencies(${target} draw_probe_shaders)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src/experimental)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
             -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
-    add_executable(vulkan_present_probe tests/vulkan_present_probe.cpp
+    add_executable(vulkan_present_probe tests/vulkan_present_probe.cpp src/probe_log.c
         src/experimental/present_counters.c)
-    target_include_directories(vulkan_present_probe PRIVATE src/experimental)
+    target_include_directories(vulkan_present_probe PRIVATE src src/experimental)
     target_compile_features(vulkan_present_probe PRIVATE cxx_std_17)
     target_compile_options(vulkan_present_probe PRIVATE -Wall -Wextra -Werror
         -march=btver2 -mno-avx2 -mno-fma)

@@ -282,3 +282,28 @@ The logical size and payload were five bytes, while `stat` and `fstat`
 still reported eight. The log started at byte zero, so relaunch evidence
 is still needed for accounting against an existing console journal. Save
 recovery and power-loss durability remain open.
+
+### PS4 Pro package results and file capture
+
+| Package | Observed console result | Evidence still needed |
+| --- | --- | --- |
+| RPLB00001 | Both supplied copies pass the single-run checker with 11 suites and zero failures. The copies are byte-identical and contain one run each. | An unchanged first copy followed by an appended run. |
+| RPLB00002 | Both schema 4 runs report `usable=1`. The second run starts at byte 1,045. Hard link reports errno 78 on both runs. | Separate runtime save recovery and durability testing. |
+| RPLB00003 | Both copies pass the single-run checker for VM, image and migrating fiber suites. The copies are byte-identical and contain one run each. | An appended run for the native diagnostic. |
+| RPLB00004 | Black screen for about 15 minutes, followed by automatic closure. | Progress counters and final pass record. |
+| RPLB00005 | Closed after about two seconds. | Startup stage, first reported failure if any, and final readback result. The probe renders offscreen. |
+| RPLB00006 | Visible color changes during a 10-second run. | Color readback, presentation counters and a sustained 30-minute run. |
+
+The rebuilt soak, draw and present probes mirror their output into
+`/data/totk-ps4-lab/platform-soak.log`,
+`/data/totk-ps4-lab/vulkan-draw.log` and
+`/data/totk-ps4-lab/vulkan-present.log`. Copy each file after exit and before
+relaunching because the next launch replaces it. The initial header and
+startup stage can identify how far a short run got. If no file appears,
+record the title ID, EBOOT hash and any console error or crash record.
+
+For the two diagnostics, copy the journal to a fresh local filename after
+each exit. Compare byte sizes after downloading. The second copy should
+contain the first plus a completed run. If it has the same bytes again,
+record that result and confirm the retrieval tool fetched the live
+`/data/totk-ps4-lab` path.
