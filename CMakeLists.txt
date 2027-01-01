@@ -221,6 +221,12 @@ else()
     add_test(NAME hosted_romfs_index_contract COMMAND romfs_index_contract)
     set_tests_properties(hosted_romfs_index_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS romfs index contract: files=3 rejected=20 stale=2 rebuilds=3")
+    add_executable(staging_pressure_contract tests/staging_pressure_contract.c
+        src/experimental/staging_pressure.c)
+    target_include_directories(staging_pressure_contract PRIVATE src/experimental)
+    add_test(NAME hosted_staging_pressure_contract COMMAND staging_pressure_contract)
+    set_tests_properties(hosted_staging_pressure_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS staging pressure contract: ops=65 blocks=3 reclaimed=32 short_allocs=4 rejected=18")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -231,7 +237,8 @@ else()
             gob_deswizzle_contract linear_target_contract
             resident_writeback_contract descriptor_plan_contract
             spirv_cache_contract save_atomic_contract save_recovery_contract
-            profile_lock_contract save_snapshot_contract romfs_index_contract)
+            profile_lock_contract save_snapshot_contract romfs_index_contract
+            staging_pressure_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()

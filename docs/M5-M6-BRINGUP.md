@@ -576,6 +576,26 @@ contract: words=35 rejected=10 hashes=6`. This is a synthetic framing and key
 model. It is not a SPIR-V validator, the Vulkan cache file format or a driver
 cache-hit check.
 
+## M7 hosted staging pressure
+
+`staging_pressure_contract` checks a hosted model for a bounded staging
+allocator under a synthetic device budget, based on the reserve, spare-block
+and trim test pattern from the Mario Kart 8 Deluxe PS4 staging-pressure check
+(MIT). Held blocks and one spare block are reserved up front. Required staging
+uses aligned space in held blocks, then allocates a block from the remaining
+budget, then falls back to the spare block. Optional staging never allocates a
+new block and stops before the spare block's reserved tail. A new operation
+resets offsets on every active block, and trim frees only non-held blocks
+while idle.
+
+The contract checks aligned reuse across 60 operations, one budget block
+trimmed for 16 bytes, a spare fallback that stops optional work before the
+reserved tail while required staging uses it, a request larger than the spare
+block rejected, and a new block preferred when budget returns. It reports
+`PASS staging pressure contract: ops=65 blocks=3 reclaimed=32 short_allocs=4
+rejected=18`. This is a synthetic allocator model, not a Vulkan memory path,
+PS4 staging memory or a driver budget measurement.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built

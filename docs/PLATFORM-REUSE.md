@@ -138,7 +138,10 @@ resident writebacks, exact-repeat coalescing within a sequence and
 non-resident growth. The M7 `descriptor_plan_contract` compares a
 regular/deferred descriptor-set split with a two-pass reference over random and
 boundary bindings. The M7 `spirv_cache_contract` checks SPIR-V header and
-instruction framing plus source-key hash separation.
+instruction framing plus source-key hash separation. The M7
+`staging_pressure_contract` models the Mario Kart 8 Deluxe reserve, spare-block
+and trim pattern with a synthetic device budget, optional staging limits and
+idle block trimming.
 The M8 `profile_service_contract` checks bounded UTF-8 UI text, locale fallback
 and staged user profile updates. The M8 `av_sync_contract` accounts synthetic
 input latency and audio/video drift against budgets over a bounded window.
@@ -222,8 +225,8 @@ current console baseline for the async present hooks and GPU load measurement.
 The source pin stays at `a08476d`, so the upstream save and profile changes
 still need a separate upgrade audit, and the console save durability gate
 remains open. Remaining device-free test patterns include the Mario Kart
-staging-pressure and menu-localization checks and the PC runtime upload-failure
-and pipeline-cache checks.
+menu-localization check and the PC runtime upload-failure and pipeline-cache
+checks.
 
 ### Optional external motion check
 
