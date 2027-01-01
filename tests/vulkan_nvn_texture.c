@@ -1,6 +1,8 @@
 // Original fixture for the pinned NVN texture conversion and Vulkan upload.
 #include "vulkan_nvn_texture.h"
 #include "cfg.h"
+#include "nvn_api.h"
+#include <stdarg.h>
 #include "tex.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,26 +27,128 @@ static size_t blocked_offset(unsigned byte, unsigned row) {
         ((row & 1) << 4) + (byte & 15);
 }
 
-void lab_nvn_texture_stage(void *staging, uint8_t *expected, size_t bytes) {
-    CHECK(bytes == LAYER_BYTES);
-    nvn_texdesc desc = {.target = NVN_TEXTURE_TARGET_2D_ARRAY, .format = NVN_FORMAT_RGBA8,
-        .width = SIDE, .height = SIDE, .depth = 2, .levels = 1, .pkg_block_h = 2};
+static const nvn_texdesc replay_desc = {
+    .target = NVN_TEXTURE_TARGET_2D_ARRAY, .format = NVN_FORMAT_RGBA8,
+    .width = SIDE, .height = SIDE, .depth = 2, .levels = 1, .pkg_block_h = 2,
+};
+
+uint8_t *lab_nvn_replay_texture_create(const uint8_t *linear, size_t bytes) {
+    CHECK(linear && bytes == LAYER_BYTES);
     nvn_texlayout layout;
-    nvn_tex_layout(&desc, &layout);
+    nvn_tex_layout(&replay_desc, &layout);
     CHECK(layout.size == 2 * LAYER_BYTES && layout.layer_size == LAYER_BYTES);
     CHECK(layout.layers == 2 && layout.tileH == 1 && layout.tileD == 0 && layout.bpb == 4);
     uint8_t *storage = malloc((size_t)layout.size);
     CHECK(storage);
     memset(storage, 0xA5, (size_t)layout.size);
+    CHECK(nvn_swizzle(&replay_desc, 0, 1, linear, ROW_BYTES, storage) == 0);
+    return storage;
+}
+
+// Use only the pinned frontend's texel entry points. The bounded fixture
+// backend below supplies the storage path and checks the synthetic core lease.
+void nvnp_nvnTextureReadTexels(Cpu *cpu);
+void nvnp_nvnTextureWriteTexelsStrided(Cpu *cpu);
+
+static _Thread_local unsigned frontend_calls, backend_calls;
+static _Thread_local bool core_away;
+
+void nvn_called(uint8_t *seen, const char *name) {
+    CHECK(!core_away && (!strcmp(name, "nvnTextureReadTexels")
+        || !strcmp(name, "nvnTextureWriteTexelsStrided")));
+    *seen = 1;
+    ++frontend_calls;
+}
+
+int kern_core_away(void) {
+    CHECK(!core_away);
+    core_away = true;
+    return 1;
+}
+
+void kern_core_back(int *away) {
+    CHECK(*away == 1 && core_away);
+    core_away = false;
+}
+
+void rt_fatal(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    vfprintf(stderr, format, args);
+    va_end(args);
+    fputc('\n', stderr);
+    abort();
+}
+
+static void copy_box(const tex_t *texture, const view_t *view, const NVNcopyRegion *region,
+    void *linear, uint64_t row, uint64_t image, bool read) {
+    CHECK(core_away && view && view->set_layers && view->min_layer == 1);
+    CHECK(region->zoffset == 0 && region->depth == 1);
+    CHECK(image == row * (uint32_t)region->height);
+    CHECK(nvn_texels_box(&texture->d, 0, view->min_layer, (uint32_t)region->xoffset * 4,
+        (uint32_t)region->yoffset, 0, (uint32_t)region->width * 4, (uint32_t)region->height,
+        texture->mem, linear, row, read) == 0);
+    ++backend_calls;
+}
+
+static void read_texels(const tex_t *texture, const view_t *view, const NVNcopyRegion *region,
+    uint8_t *dst, uint64_t row, uint64_t image) {
+    CHECK(row == (uint32_t)region->width * 4u);
+    copy_box(texture, view, region, dst, row, image, true);
+}
+
+typedef struct {
+    tex_t texture;
+    LabNvnDirtyCallback dirty;
+    void *context;
+} ReplayFrontendTexture;
+
+static void write_texels(const tex_t *texture, const view_t *view, const NVNcopyRegion *region,
+    const uint8_t *src, uint64_t row, uint64_t image) {
+    copy_box(texture, view, region, (void *)src, row, image, false);
+    const ReplayFrontendTexture *replay = (const ReplayFrontendTexture *)texture;
+    if (replay->dirty) {
+        const LabTextureRect rect = {(uint32_t)region->xoffset, (uint32_t)region->yoffset,
+            (uint32_t)region->width, (uint32_t)region->height};
+        replay->dirty(replay->context, &rect);
+    }
+}
+
+const GfxBackend *gfx_backend(void) {
+    static const GfxBackend backend = {.read_texels = read_texels, .write_texels = write_texels};
+    return &backend;
+}
+
+void lab_nvn_replay_texture_copy(uint8_t *storage, void *linear, size_t pitch,
+    LabTextureRect rect, bool read, LabNvnDirtyCallback dirty, void *context) {
+    CHECK(storage && linear && rect.x < SIDE && rect.y < SIDE && rect.w && rect.h);
+    CHECK(rect.w <= SIDE - rect.x && rect.h <= SIDE - rect.y);
+    CHECK(pitch >= rect.w * 4u && pitch <= ROW_BYTES);
+    CHECK(!read || (pitch == rect.w * 4u && !dirty));
+    const ReplayFrontendTexture replay = {.texture = {.d = replay_desc, .mem = storage},
+        .dirty = dirty, .context = context};
+    const view_t view = {.set_layers = 1, .min_layer = 1, .nlayers = 1};
+    const NVNcopyRegion region = {(int)rect.x, (int)rect.y, 0, (int)rect.w, (int)rect.h, 1};
+    Cpu cpu = {.x = {(uintptr_t)&replay.texture, (uintptr_t)&view, (uintptr_t)&region,
+        (uintptr_t)linear, pitch, pitch * rect.h}};
+    frontend_calls = backend_calls = 0;
+    if (read) nvnp_nvnTextureReadTexels(&cpu);
+    else nvnp_nvnTextureWriteTexelsStrided(&cpu);
+    CHECK(frontend_calls == 1 && backend_calls == 1 && !core_away);
+}
+
+void lab_nvn_texture_stage(void *staging, uint8_t *expected, size_t bytes) {
+    uint8_t *storage = lab_nvn_replay_texture_create(expected, bytes);
     for (unsigned y = 0; y < SIDE; ++y)
         for (unsigned x = 0; x < ROW_BYTES; ++x)
-            storage[LAYER_BYTES + blocked_offset(x, y)] = expected[y * ROW_BYTES + x];
+            CHECK(storage[LAYER_BYTES + blocked_offset(x, y)] == expected[y * ROW_BYTES + x]);
 
     enum { X = LAB_TEXTURE_PATCH_X * 4, Y = LAB_TEXTURE_PATCH_Y,
         W = LAB_TEXTURE_PATCH_WIDTH * 4, H = LAB_TEXTURE_PATCH_HEIGHT };
     uint8_t update[W * H];
     for (unsigned i = 0; i < sizeof(update); ++i) update[i] = (uint8_t)(37 + 9 * i);
-    CHECK(nvn_texels_box(&desc, 0, 1, X, Y, 0, W, H, storage, update, W, 0) == 0);
+    lab_nvn_replay_texture_copy(storage, update, W,
+        (LabTextureRect){X / 4, Y, W / 4, H}, false, NULL, NULL);
     for (unsigned y = 0; y < H; ++y)
         memcpy(expected + (Y + y) * ROW_BYTES + X, update + y * W, W);
 
@@ -54,7 +158,7 @@ void lab_nvn_texture_stage(void *staging, uint8_t *expected, size_t bytes) {
             CHECK(storage[y * ROW_BYTES + x] == 0xA5);
         }
     }
-    CHECK(nvn_deswizzle(&desc, 0, 1, storage, staging, ROW_BYTES) == 0);
+    CHECK(nvn_deswizzle(&replay_desc, 0, 1, storage, staging, ROW_BYTES) == 0);
     CHECK(!memcmp(staging, expected, bytes));
     free(storage);
 }

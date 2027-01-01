@@ -268,7 +268,8 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         find_package(Threads REQUIRED)
         if(LAB_VMA_HEADER_DIR)
             if(NOT EXISTS "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" OR
-               NOT EXISTS "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")
+               NOT EXISTS "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c" OR
+               NOT EXISTS "${TOTK_PC_SOURCE}/runtime/nvn_api_obj.c")
                 message(FATAL_ERROR "The NVN texture probe requires TOTK_PC_SOURCE")
             endif()
             set(vma_header "${LAB_VMA_HEADER_DIR}/vk_mem_alloc.h")
@@ -277,6 +278,10 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             if(NOT vma_sha256 STREQUAL "8487b7995ad3b263eb73bc5b9a77d71aa69b6bef5d58a715c02d2663afd81f1a")
                 message(FATAL_ERROR "The NVN texture probe requires the pinned VMA 3.4.0 header")
             endif()
+            # Retain only the frontend entry points exercised by the fixture.
+            set_property(SOURCE "${TOTK_PC_SOURCE}/runtime/nvn_api_obj.c" APPEND PROPERTY
+                COMPILE_OPTIONS -ffunction-sections -fdata-sections
+                -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/vulkan_nvn_frontend_prefix.h")
             # Clang 18 diagnoses boolean bitwise expressions in the pinned SIMD header.
             set_property(SOURCE "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c" APPEND PROPERTY
                 COMPILE_OPTIONS "$<$<COMPILE_LANG_AND_ID:C,Clang,AppleClang>:-Wno-bitwise-instead-of-logical>")
@@ -298,7 +303,9 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             endif()
             if(LAB_VMA_HEADER_DIR)
                 target_sources(${target} PRIVATE tests/vulkan_nvn_texture.c
+                    "${TOTK_PC_SOURCE}/runtime/nvn_api_obj.c"
                     "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")
+                target_link_options(${target} PRIVATE -Wl,--gc-sections)
                 target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime" "${LAB_VMA_HEADER_DIR}")
                 target_compile_definitions(${target} PRIVATE LAB_PINNED_NVN_TEXTURE)
             endif()
@@ -307,6 +314,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         endforeach()
     endif()
     foreach(target IN LISTS draw_probe_targets)
+        target_sources(${target} PRIVATE src/experimental/texture_cache.c)
         add_dependencies(${target} draw_probe_shaders)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src/experimental)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
