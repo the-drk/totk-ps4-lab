@@ -133,7 +133,12 @@ readable after each failure.
 The M7 `nvn_texture_lifetime_contract`, `gob_deswizzle_contract` and
 `linear_target_contract` cover synthetic shared texture references and deferred
 release, whole-versus-strip GOB deswizzle and linear render-target stride
-handling.
+handling. The M7 `resident_writeback_contract` covers ordered overlapping
+resident writebacks, exact-repeat coalescing within a sequence and
+non-resident growth. The M7 `descriptor_plan_contract` compares a
+regular/deferred descriptor-set split with a two-pass reference over random and
+boundary bindings. The M7 `spirv_cache_contract` checks SPIR-V header and
+instruction framing plus source-key hash separation.
 The M8 `profile_service_contract` checks bounded UTF-8 UI text, locale fallback
 and staged user profile updates. The M8 `av_sync_contract` accounts synthetic
 input latency and audio/video drift against budgets over a bounded window.
@@ -202,7 +207,8 @@ Recommended next reuse, in order: adapt the upstream MIT save atomic-write,
 recovery and profile-lock checks to the lab's hosted M2/M5 storage contracts;
 evaluate a controlled kit update after the current console baseline for the
 async present hooks and GPU load measurement. The M7 hosted contracts now
-cover the TOTKDroid NVN lifetime, GOB strip deswizzle and linear render-target
+cover the TOTKDroid NVN lifetime, GOB strip deswizzle, linear render-target,
+resident writeback coalescing, descriptor-plan and SPIR-V cache framing
 patterns with original synthetic models. No external code was copied in this
 recheck.
 

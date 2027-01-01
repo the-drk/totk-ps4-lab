@@ -437,6 +437,53 @@ render_target_ignored=1 explicit_honored=1 rejected=12`. This is a synthetic
 copy model. It does not perform a Vulkan upload or prove NVN upload behavior on
 the console.
 
+## M7 resident writeback coalescing
+
+`resident_writeback_contract` checks a hosted model for a writeback queue
+based on the TOTKDroid test pattern. Partial overlaps stay in submission order.
+An exact repeat of source pointer, guest address, length and sequence number
+in the trailing run for that sequence is coalesced without an append, even
+when other entries sit between the repeats. A new sequence appends the same
+range again, and an older sequence no longer coalesces after a newer one. A
+non-resident append never coalesces and keeps growing in order.
+
+The contract reports `PASS resident writeback contract: count=4100
+coalesced=4094 ordered=4099 rejected=10`. It checks 2048 alternating
+overlapping resident appends, sequence boundaries, 4096 non-resident appends,
+full-queue behavior and invalid inputs. This is a synthetic queue model. It is
+not a GPU copy-back implementation or a guest-memory write path.
+
+## M7 descriptor plan split
+
+`descriptor_plan_contract` checks a hosted model for splitting one descriptor
+set into regular and deferred passes based on the TOTKDroid test pattern.
+Regular entries are combined image samplers with binding 32 or above, uniform
+buffers with binding below 17 and storage buffers. Deferred entries are uniform
+buffers at bindings 18, 19 or 20. Entries hold input indices and keep input
+order in each pass. Other bindings are ignored, the input array is unchanged,
+and rebuilding clears prior counts.
+
+The contract compares the split with a simple two-pass reference over 80 seeds,
+every binding count from 0 to 96 and both sets, including boundary bindings,
+and reports `PASS descriptor plan contract: cases=15520 regular=... deferred=...
+ignored=... rejected=3`. This is a synthetic metadata plan. It is not a Vulkan
+descriptor writer, a shader reflection parser or a live binding path.
+
+## M7 SPIR-V cache framing
+
+`spirv_cache_contract` checks a hosted model for SPIR-V cache framing and
+shader source identity based on the TOTKDroid test pattern. Framing accepts
+only a bounded module with the SPIR-V magic value, a version between 1.0 and
+1.6 without reserved bits, a nonzero bound, a zero schema and a complete
+instruction walk. It never reads past the supplied word count.
+
+Source identity hashes a byte range with 64-bit FNV-1a and separates the stage
+tag and optimized-shader tag. The contract verifies the empty-source value,
+content sensitivity and tag separation, and reports `PASS spirv cache framing
+contract: words=35 rejected=10 hashes=6`. This is a synthetic framing and key
+model. It is not a SPIR-V validator, the Vulkan cache file format or a driver
+cache-hit check.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built

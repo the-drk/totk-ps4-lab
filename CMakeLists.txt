@@ -165,6 +165,24 @@ else()
     add_test(NAME hosted_linear_target_contract COMMAND linear_target_contract)
     set_tests_properties(hosted_linear_target_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS linear target contract: cases=64 render_target_ignored=1 explicit_honored=1 rejected=12")
+    add_executable(resident_writeback_contract tests/resident_writeback_contract.c
+        src/experimental/resident_writeback.c)
+    target_include_directories(resident_writeback_contract PRIVATE src/experimental)
+    add_test(NAME hosted_resident_writeback_contract COMMAND resident_writeback_contract)
+    set_tests_properties(hosted_resident_writeback_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS resident writeback contract: count=4100 coalesced=4094 ordered=4099 rejected=10")
+    add_executable(descriptor_plan_contract tests/descriptor_plan_contract.c
+        src/experimental/descriptor_plan.c)
+    target_include_directories(descriptor_plan_contract PRIVATE src/experimental)
+    add_test(NAME hosted_descriptor_plan_contract COMMAND descriptor_plan_contract)
+    set_tests_properties(hosted_descriptor_plan_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS descriptor plan contract: cases=[0-9]+ regular=[0-9]+ deferred=[0-9]+ ignored=[0-9]+ rejected=3")
+    add_executable(spirv_cache_contract tests/spirv_cache_contract.c
+        src/experimental/spirv_cache.c)
+    target_include_directories(spirv_cache_contract PRIVATE src/experimental)
+    add_test(NAME hosted_spirv_cache_contract COMMAND spirv_cache_contract)
+    set_tests_properties(hosted_spirv_cache_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS spirv cache framing contract: words=35 rejected=10 hashes=6")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -172,7 +190,9 @@ else()
             texture_cache_contract profile_service_contract av_sync_contract
             module_manifest_contract pad_report_contract compressed_target_contract
             pipeline_cache_store_contract nvn_texture_lifetime_contract
-            gob_deswizzle_contract linear_target_contract)
+            gob_deswizzle_contract linear_target_contract
+            resident_writeback_contract descriptor_plan_contract
+            spirv_cache_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
