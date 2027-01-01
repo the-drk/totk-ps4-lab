@@ -29,7 +29,7 @@ The narrower eight-unit audit sees 16 distinct gaps across five compiled units.
 | --- | --- |
 | `kernel.c` | CPU availability, executable base and module lookup, five fiber functions, four interruption functions and main-stack commit |
 | `ipc.c` | Safe guest readability query and a decision on the self-test subprocess |
-| `fs_host.c` | Safe guest readability query and a writable temporary directory |
+| `fs_host.c` | Safe guest readability query |
 | `dispatch.c`, `hostfn.c` | No missing platform symbols in the object audit. Other runtime dependencies remain. |
 | `memory.c`, `loader.c`, `romfs.c` | Build blocked by private layout or RomFS configuration |
 
@@ -56,6 +56,29 @@ start, so `--probe-ipc` stops with its own named error. Coverage is 116 of 165.
 These definitions add no capability and are not console evidence. Child
 processes (shader worker replacement, M7), `plat_reexec`, fonts, screen size and
 measurement calls stay unresolved.
+
+## Census at `e01acb3`
+
+Of 120 pinned `runtime/*.c` units, 52 compiled on the host; 52 stopped at a
+third-party header, 9 at a generated header, 6 at a Windows header and 1 at
+another compile error. 49 external platform functions lack a definition, 33 of
+them imported by a compiled unit. All 49 have a group.
+
+| Group | Imported, undefined | Consumers |
+| --- | --- | --- |
+| M2 identity | `cpu_usable`, `exe_base`, `module_of`, `exe_path` | `kernel.c`; `exe_path` also configuration, mods, cheats, shader and overlay units |
+| M3 guest memory | `mem_commit`, `mem_decommit`, `mem_reserve`, `mem_state`, `mem_readable` | `kernel.c`, `plugin_init.c`, `ipc.c`, `fs_host.c`, mods and probes |
+| M4 scheduling | five fiber calls, `thread_priority` | `kernel.c`; priority in audio, shader and playtime units |
+| M4 preemption | four interruption calls | `kernel.c` |
+| M6 presentation | `screen_size` | `cfg.c` |
+| M7 shader worker | four child-process calls | `gfx_shader.c` |
+| M11 measurement | `cpu_load`, `gpu_load`, `load_open`, `load_close`, `mem_info`, `process_memory` | `perfmon.c`, `perf.c` |
+| M12 tuning | `cpu_cores`, `process_affinity`, `thread_perf_core` | `perf.c` |
+
+Names omit the `plat_` prefix. Units that failed to compile can hide further
+consumers, so the other 16 are not shown to be unused. Linux experimental
+versions of some calls exist for hosted fixtures; they are not portable
+adapters and are not counted here.
 
 ### Reading the CI report
 
