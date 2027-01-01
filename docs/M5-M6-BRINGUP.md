@@ -294,21 +294,35 @@ and cache invalidation remain separate integration steps.
 
 ## M7 descriptor slots and replay retirement
 
-The same executable now keeps two replay slots with independent textures,
+The draw executable keeps two replay slots with independent textures,
 staging buffers, readback buffers, descriptor sets, command buffers and
-fences. It records both frames before submitting either. It waits for slot
-0 and verifies its readback, then reuses the same texture and descriptor.
-The third frame uploads only a 3 × 3 dirty rectangle from slot 0 while slot
-1 remains submitted. The pinned hosted path gets those texels from the
-NVN boxed write and deswizzle fixture. Staging bytes outside the packed
-rectangle are zeroed so an accidental full upload would fail the oracle.
-The fourth frame clears the prior readback and samples the resident image
-without recording any texture transfer. The oracle checks every pixel in
-all four frames, including the untouched area and the other slot. In hosted
-builds each of the first two recordings uses its own worker and command pool.
-The main thread joins both before ordered submission. The PS4 build records
-serially. Shader generation validates the synthetic SPIR-V for Vulkan 1.1.
-Live NVN dirty tracking and PS4 frame timing remain open.
+fences. It records both initial frames before submitting either. The
+producer then writes two disjoint rectangles to slot 0's CPU backing while
+the preceding submission owns the Vulkan image and staging buffer. The
+cache refuses an upload or release at that point and retains both dirty
+rectangles. Once slot 0's fence retires, the cache selects two regions
+totaling 52 bytes for the next Vulkan upload. Slot 1 keeps its own snapshot
+and retires independently. Unused staging bytes are zeroed so an accidental
+full upload would fail the oracle.
+
+The pinned hosted path calls the unmodified NVN object frontend's
+`nvnTextureWriteTexelsStrided` and `nvnTextureReadTexels` entry points through
+synthetic CPU arguments. A scoped backend checks the core-release callback
+pair and applies the texture view to a persistent block-linear backing
+allocation using the pinned codec. Successful writes notify the texture cache
+from the backend callback. The Vulkan transfer then consumes those
+packed texels. The fourth frame clears prior readback and samples the resident
+image with zero transfers. The oracle compares every pixel across all four
+frames, including unaffected regions and the second slot. Hosted initial
+recordings use separate workers and command pools, joined before ordered
+submission. The standalone kit probe records serially and has a linear
+source fallback. Shader generation validates the synthetic SPIR-V for Vulkan
+1.1.
+
+The exercised path covers texture calls, dirty upload and fence retirement
+with a bounded RGBA8 fixture and a synthetic backend. The full NVN command
+decoder, guest memory notifications and object lifetime, general render-target
+writeback, and console renderer linkage remain separate integration gates.
 
 ```bash
 python3 tools/lab.py fetch pc-recomp
@@ -424,9 +438,9 @@ and small upload capacity fail without changing state. Release removes an idle
 entry and refuses an in-flight one.
 
 The contract reports `PASS texture cache contract: slots=4 rects=2 invalidated=2
-evicted=3 dirty_merges=1 uploads=8`. This is a synthetic model. It does not
-integrate with the Vulkan replay path or prove live NVN texture invalidation
-on the console.
+evicted=3 dirty_merges=1 uploads=8`. The Vulkan replay also uses this cache
+for its two resident textures. The hosted backend reports successful texel writes
+dirty. Production invalidation still needs to consume guest memory events.
 
 ## M7 persistent pipeline cache publication safety
 
@@ -615,10 +629,50 @@ first compute pipeline is created from a bounded cache file after checking
 the lab envelope, recipe, driver, GPU and Vulkan header. On a miss, replay
 starts with an empty cache. Once the expected pixels match, the existing
 atomic file adapter publishes the resulting artifact using a same-directory
-temporary file, file sync, rename and directory sync.
+temporary file, file sync, rename and directory sync. A publication failure
+is reported separately from replay correctness so an unavailable cache
+directory does not discard a successful render.
 
 CI checks cold publication, loading in a second process and replacement of a
-damaged file in both graphics paths. It archives the logs and records the
+damaged file in both graphics paths, plus rename failure and temporary-file cleanup. It archives the logs and records the
 selected Vulkan loader, ICD, driver and tool fingerprints. Hosted loading
 of a valid cache header can succeed with an empty pipeline payload. Measuring
 pipeline cache hits and wiring the cache into production NVN remain open.
+
+### M7 boxed RGBA8 render-target writeback
+
+After the depth and blending frame retires, both pinned hosted Vulkan
+paths copy a 17 × 17 rectangle from its color attachment into a mapped buffer
+with an 80-byte row stride. The transfer uses the attachment layout established
+by the draw, a transfer-to-host barrier, a completion fence and mapped-memory
+invalidation. The NVN frontend's strided texel calls write the rectangle into
+layer 1 of a block-linear texture and read it back into separately padded rows.
+
+The independent address and color oracle checks the yellow drawn pixel,
+opaque black clear pixels, row padding, untouched texels in the destination
+layer and all of layer 0. The rectangle crosses both a GOB column boundary
+and a block row boundary. CI requires the result on both hosted paths. This
+covers one RGBA8 writeback path with synthetic storage. Compressed formats,
+live guest addresses and PS4 driver behavior remain open.
+
+### M7 boxed BC1 image writeback
+
+When BC1 transfer-source support is available, both hosted paths copy a
+12 × 12 texel box from the sampled BC1 image after patching one block.
+The box crosses a GOB column and a GOB row. The copy transfers nine
+compressed blocks with a 32-byte row stride. The pinned NVN strided
+texture calls then write and read that box in layer 1 of a block-linear
+BC1 texture. An independent byte oracle checks the replaced block, the
+remaining encoded blocks in the box, row padding, untouched destination
+blocks and the sibling layer. The copy follows fence retirement and
+checks Vulkan synchronization with the same validation lane as RGBA8.
+
+This validates compressed image transfer and storage. Both hosted paths
+also encode a 4 × 4 RGBA block taken from the fenced render-target readback.
+The fixture encoder accepts at most two opaque, exactly representable RGB565
+colors per block. It checks the encoded bytes against a separately specified
+yellow-and-black BC1 block, then round-trips them through NVN block-linear
+storage. The returned bytes replace one block of the Vulkan BC1 texture.
+The sampler compares the new block against the original rendered pixels and
+checks every neighboring pixel. A general encoder, GPU-side resolve and
+production NVN writeback remain open.

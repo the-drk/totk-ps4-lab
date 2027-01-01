@@ -25,6 +25,11 @@
     "plat_full_path", "plat_file_mkdir_p", "plat_file_delete", "plat_file_list",
     "plat_append_open", "plat_append_write", "plat_file_replace", "plat_file_map",
     "plat_getenv", "plat_tz_west", "plat_process_uptime_ns", "plat_random",
-    "plat_ui_language", "plat_user_locale", "plat_stderr_path", "plat_temp_dir"
+    "plat_ui_language", "plat_user_locale", "plat_stderr_path", "plat_temp_dir",
+    "plat_lib_open", "plat_lib_sym", "plat_lib_error",
+    "plat_ipc_connect", "plat_ipc_read", "plat_ipc_write", "plat_ipc_close",
+    "plat_clipboard_set", "plat_open_folder", "plat_is_wine", "plat_os_version",
+    "plat_ngx_core_path", "plat_exe_dir_wide",
+    "plat_run_self", "plat_spawn", "plat_restart", "plat_restart_wait"
   ]
 }

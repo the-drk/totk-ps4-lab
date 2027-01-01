@@ -33,11 +33,29 @@ The narrower eight-unit audit sees 16 distinct gaps across five compiled units.
 | `dispatch.c`, `hostfn.c` | No missing platform symbols in the object audit. Other runtime dependencies remain. |
 | `memory.c`, `loader.c`, `romfs.c` | Build blocked by private layout or RomFS configuration |
 
+A Linux-only [readability query](../src/experimental/readable_linux.c) now has
+its own contract (`hosted_readable_contract`): guard pages, partial reads and
+ranges that wrap past the top of the address space, which the pinned Linux
+`plat_mem_readable` accepts. It is not wired into the runtime fixtures, is not
+counted in adapter coverage and says nothing about Orbis, where `ipc.c` and
+`fs_host.c` still lack this query.
+
 The [hosted kernel test](RUNTIME-DISPATCH.md#hosted-kernel) now uses Linux
 affinity queries, executable paths and loader information. The Linux-only
 implementation stays out of the portable baseline. On console, establish
 available cores and use a verified module inventory before enabling any
 address-based diagnostics or scheduler decisions.
+
+## Desktop integrations left out
+
+[`desktop_unsupported.c`](../src/platform/desktop_unsupported.c) defines the
+vendor-library, Discord socket, shell, self-test subprocess and launcher calls
+so each returns the failure `platform.h` documents (`restart_wait` reports
+nothing to wait for). This decides the `ipc.c` self-test subprocess: it cannot
+start, so `--probe-ipc` stops with its own named error. Coverage is 116 of 165.
+These definitions add no capability and are not console evidence. Child
+processes (shader worker replacement, M7), `plat_reexec`, fonts, screen size and
+measurement calls stay unresolved.
 
 ### Reading the CI report
 
@@ -315,3 +333,8 @@ passed with warnings/errors enforced. A dedicated workflow preserves the same
 analysis setup. Static analysis is useful independent evidence, not a substitute
 for sanitizer execution, fault behavior, complete runtime integration or console
 validation. The 57 Python tooling tests and path/diff checks also passed.
+
+The Linux readability contract rejects oversized and wrapping copy requests
+before calling the kernel. If the host returns ENOSYS for a one-byte self-read,
+CTest records a skip after checking that the adapter fails closed. GitHub CI
+still requires the real mapping and protection checks to pass.

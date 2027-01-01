@@ -81,6 +81,14 @@ else()
     add_test(NAME hosted_present_counters_contract COMMAND present_counters_contract)
     set_tests_properties(hosted_present_counters_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS present counter correlation: frames=7 gaps=6 long_gaps=5 cpu_bound=2 gpu_bound=1 wait_bound=1 unexplained=1")
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_executable(readable_contract tests/readable_contract.c
+            src/experimental/readable_linux.c)
+        target_include_directories(readable_contract PRIVATE src/experimental)
+        add_test(NAME hosted_readable_contract COMMAND readable_contract)
+        set_tests_properties(hosted_readable_contract PROPERTIES TIMEOUT 15
+            SKIP_RETURN_CODE 77)
+    endif()
     add_executable(lazy_stack_contract tests/lazy_stack_contract.c
         src/experimental/lazy_stack.c)
     target_include_directories(lazy_stack_contract PRIVATE src/experimental)
@@ -280,7 +288,8 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         find_package(Threads REQUIRED)
         if(LAB_VMA_HEADER_DIR)
             if(NOT EXISTS "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" OR
-               NOT EXISTS "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")
+               NOT EXISTS "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c" OR
+               NOT EXISTS "${TOTK_PC_SOURCE}/runtime/nvn_api_obj.c")
                 message(FATAL_ERROR "The NVN texture probe requires TOTK_PC_SOURCE")
             endif()
             set(vma_header "${LAB_VMA_HEADER_DIR}/vk_mem_alloc.h")
@@ -289,6 +298,10 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             if(NOT vma_sha256 STREQUAL "8487b7995ad3b263eb73bc5b9a77d71aa69b6bef5d58a715c02d2663afd81f1a")
                 message(FATAL_ERROR "The NVN texture probe requires the pinned VMA 3.4.0 header")
             endif()
+            # Retain only the frontend entry points exercised by the fixture.
+            set_property(SOURCE "${TOTK_PC_SOURCE}/runtime/nvn_api_obj.c" APPEND PROPERTY
+                COMPILE_OPTIONS -ffunction-sections -fdata-sections
+                -include "${CMAKE_CURRENT_SOURCE_DIR}/tests/vulkan_nvn_frontend_prefix.h")
             # Clang 18 diagnoses boolean bitwise expressions in the pinned SIMD header.
             set_property(SOURCE "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c" APPEND PROPERTY
                 COMPILE_OPTIONS "$<$<COMPILE_LANG_AND_ID:C,Clang,AppleClang>:-Wno-bitwise-instead-of-logical>")
@@ -310,7 +323,9 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             endif()
             if(LAB_VMA_HEADER_DIR)
                 target_sources(${target} PRIVATE tests/vulkan_nvn_texture.c
+                    "${TOTK_PC_SOURCE}/runtime/nvn_api_obj.c"
                     "${TOTK_PC_SOURCE}/runtime/nvn_tex.c" "${TOTK_PC_SOURCE}/runtime/tex_deswizzle.c")
+                target_link_options(${target} PRIVATE -Wl,--gc-sections)
                 target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime" "${LAB_VMA_HEADER_DIR}")
                 target_compile_definitions(${target} PRIVATE LAB_PINNED_NVN_TEXTURE)
             endif()
@@ -319,6 +334,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         endforeach()
     endif()
     foreach(target IN LISTS draw_probe_targets)
+        target_sources(${target} PRIVATE src/experimental/texture_cache.c)
         add_dependencies(${target} draw_probe_shaders)
         target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" src/experimental)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
@@ -630,7 +646,8 @@ if(TOTK_PC_SOURCE)
             src/platform/rmutex_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/fs_query_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/clock_posix.c)
-        target_sources(ps4_adapter_compile PRIVATE src/platform/process_posix.c src/platform/temp_posix.c)
+        target_sources(ps4_adapter_compile PRIVATE src/platform/process_posix.c src/platform/temp_posix.c
+            src/platform/desktop_unsupported.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/file_atomic_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/path_posix.c)
         target_sources(ps4_adapter_compile PRIVATE src/platform/append_posix.c)
@@ -718,6 +735,11 @@ if(TOTK_PC_SOURCE)
         target_link_options(native_patch16_failure_contract PRIVATE -Wl,--wrap=lab_vm16_protect)
         add_test(NAME experimental_native_patch16_failure_contract COMMAND native_patch16_failure_contract)
         set_tests_properties(experimental_native_patch16_failure_contract PROPERTIES TIMEOUT 30)
+        add_executable(desktop_unsupported_contract tests/desktop_unsupported_contract.c
+            src/platform/desktop_unsupported.c)
+        target_include_directories(desktop_unsupported_contract PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
+        target_compile_options(desktop_unsupported_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        add_test(NAME upstream_desktop_unsupported_contract COMMAND desktop_unsupported_contract)
         add_test(NAME upstream_clock_conversion_contract COMMAND clock_conversion_contract)
         add_test(NAME upstream_process_service_contract COMMAND process_service_contract)
         add_executable(process_service_temp_root_contract tests/process_service_contract.c

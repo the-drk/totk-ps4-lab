@@ -14,7 +14,19 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M4 | Hosted cooperative kernel, IPC, blocking I/O, priority inheritance and fiber/handle tests. Production scheduler and main-stack/host-service integration remain open. | Native thread/core behavior, context and TLS preservation, interruption/recovery and stress. |
 | M5 | Hosted save, backup, restart, bounded Zstandard, ELF64 RELR, build-bound synthetic resource index replay with cache reclaim, a synthetic module symbol resolver, and a synthetic version and module-set identity check. Real generated layout/resource headers, real runtime symbol resolution, standalone synthetic full-runtime link and the separate private runtime link remain open. | Asset-free runtime self-test after that build exists, plus verified save/backup recovery on console storage. |
 | M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. This revision's PS4 cross-build needs the external SDK and Mesa installation below. | Draw and present EBOOTs, correct displayed colors, presentation timing, 30-minute session and memory observations. |
-| M7 | Hosted NVN layout conversion, bounded dirty updates, uniform snapshots, descriptor reuse, worker recording, ordered submissions, a bounded producer/recorder ring with full-ring backpressure and fence-gated reuse, bounded pipeline warmup keyed by build, driver, SPIR-V and state, a cache artifact envelope bound to build, driver and GPU identity, a bounded live texture cache invalidation model, and a compressed render-target block tracking model. Live producer/invalidation, real compressed render-target writes, real driver cache artifacts and runtime resource budgets remain open. | Actual graphics replay correctness, retirement and performance after the corresponding renderer integration. |
+| M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, compressed target writes and runtime resource budgets still require integration. |
+
+### Verified graphics cross-build
+
+Antigravity reported that the asset-free draw and presentation EBOOTs from
+`36abfaa` both compiled, linked, and passed OELF segment validation with
+Clang 21.1.8 and the locked kit. PS4 execution and VideoOut timing remain
+pending. The report's `undefined_symbols` field inventories the linked
+executable's general symbol output. Use the separate
+`executable_dynamic_undefined_symbols` field to inspect its dynamic table.
+Antigravity reported 193 named undefined dynamic entries in each linked
+executable. The counts alone do not identify which entries the targets share.
+Final OELF and console loader acceptance require separate checks.
 
 ## Build in Antigravity
 
