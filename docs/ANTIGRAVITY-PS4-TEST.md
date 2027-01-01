@@ -16,6 +16,17 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. This revision's PS4 cross-build needs the external SDK and Mesa installation below. | Draw and present EBOOTs, correct displayed colors, presentation timing, 30-minute session and memory observations. |
 | M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, compressed target writes and runtime resource budgets still require integration. |
 
+### Verified graphics cross-build
+
+Antigravity reported that the asset-free draw and presentation EBOOTs from
+`36abfaa` both compiled, linked, and passed OELF segment validation with
+Clang 21.1.8 and the locked kit. PS4 execution and VideoOut timing remain
+pending. The report's `undefined_symbols` field inventories the linked
+executable's general symbol output. Use the separate
+`executable_dynamic_undefined_symbols` field to inspect its dynamic table.
+A null value means the table was unavailable. Final OELF and console loader
+acceptance require separate checks.
+
 ## Build in Antigravity
 
 Use your existing Clang/LLVM 21, CMake, Ninja, Python 3, OpenOrbis, ps4-kit
