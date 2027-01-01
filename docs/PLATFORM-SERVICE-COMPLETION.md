@@ -11,7 +11,11 @@ files. First errors in the other 64 were 9 missing generated headers,
 49 missing third-party headers and 6 Windows headers. Header availability
 can change these numbers. Do not fabricate the missing generated files.
 
-The portable adapter defines 98 of 165 external functions (adding
+`plat_temp_dir`, which `fs_host.c` imports, is also defined in `temp_posix.c`. Linux uses
+`TMPDIR` or `/tmp`. PS4 creates `/data/totk-ps4-lab/tmp`; that branch is tested
+on Linux with a local root and has not run on a console.
+
+The portable adapter defines 99 of 165 external functions (adding
 `plat_process_uptime_ns`, `plat_random`, `plat_ui_language`,
 `plat_user_locale`, and `plat_stderr_path` in `process_posix.c`; non-Linux
 targets including `__ORBIS__` explicitly return `0` / `""` for Linux-backed

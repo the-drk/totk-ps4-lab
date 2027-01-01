@@ -6,7 +6,8 @@ from pathlib import Path
 from hosted_evidence import artifact, build_configuration, command, junit_summary
 
 BINARIES = {f"upstream_{name}_contract": f"{name}_contract" for name in (
-    "file_atomic", "file_atomic_failure", "process_service", "clock_conversion",
+    "file_atomic", "file_atomic_failure", "process_service", "process_service_temp_root",
+    "clock_conversion",
     "clock_failure", "fs_mutation", "fs_mutation_failure", "path_service", "path_failure",
     "append", "append_failure", "file_map", "file_map_failure")}
 

@@ -72,6 +72,26 @@ int main(void) {
     char spath[64] = {0};
     check(!plat_stderr_path(spath, sizeof(spath)));
 #endif
+    char temp[64];
+    check(!plat_temp_dir(NULL, sizeof temp) && !plat_temp_dir(temp, 0));
+#ifdef LAB_TEMP_ROOT
+    // The fixed-root branch used on the console, pointed at a local directory.
+    for (int i = 0; i < 2; ++i)
+        check(plat_temp_dir(temp, sizeof temp) && !strcmp(temp, LAB_TEMP_ROOT "/tmp"));
+    check(!plat_temp_dir(temp, strlen(LAB_TEMP_ROOT "/tmp")));
+    check(!rmdir(LAB_TEMP_ROOT "/tmp"));
+    FILE *blocker = fopen(LAB_TEMP_ROOT "/tmp", "w");
+    check(blocker && !fclose(blocker));
+    check(!plat_temp_dir(temp, sizeof temp)); // A file in the way must fail.
+    check(!unlink(LAB_TEMP_ROOT "/tmp") && !rmdir(LAB_TEMP_ROOT));
+#else
+    check(!setenv("TMPDIR", "/var/tmp//", 1));
+    check(plat_temp_dir(temp, sizeof temp) && !strcmp(temp, "/var/tmp"));
+    check(!plat_temp_dir(temp, strlen("/var/tmp")));
+    check(!setenv("TMPDIR", "/", 1) && plat_temp_dir(temp, sizeof temp) && !strcmp(temp, "/"));
+    check(!unsetenv("TMPDIR") && plat_temp_dir(temp, sizeof temp) && !strcmp(temp, "/tmp"));
+#endif
+    puts("PASS temporary directory");
     puts("PASS process identity, env, CPU/uptime clocks, random, locale and stderr path validation");
     return 0;
 }
