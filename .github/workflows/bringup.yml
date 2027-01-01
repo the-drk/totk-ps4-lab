@@ -282,6 +282,7 @@ jobs:
           test "$(grep -c '^PASS BC1 bounded staging and sampler readback: buffer=128 image=2048 copies=17' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS dirty texture rectangle and clean resident replay' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS pinned NVN texel entry points and cache-driven Vulkan upload' build/vulkan/Testing/Temporary/LastTest.log)" = 2
+          test "$(grep -c '^PASS Vulkan render target to NVN writeback: rgba8=17x17 pitch=80' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS cache-driven Vulkan texture replay: full=2 dirty_regions=2 dirty_bytes=52 clean=0' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^PASS independent replay recording threads and ordered queue submission' build/vulkan/Testing/Temporary/LastTest.log)" = 2
           test "$(grep -c '^pipeline_warmup_queue=4 pipeline_cold_misses=1 pipeline_warm_hits=1' build/vulkan/Testing/Temporary/LastTest.log)" = 2

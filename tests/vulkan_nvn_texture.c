@@ -48,6 +48,7 @@ uint8_t *lab_nvn_replay_texture_create(const uint8_t *linear, size_t bytes) {
 // Use only the pinned frontend's texel entry points. The bounded fixture
 // backend below supplies the storage path and checks the synthetic core lease.
 void nvnp_nvnTextureReadTexels(Cpu *cpu);
+void nvnp_nvnTextureReadTexelsStrided(Cpu *cpu);
 void nvnp_nvnTextureWriteTexelsStrided(Cpu *cpu);
 
 static _Thread_local unsigned frontend_calls, backend_calls;
@@ -55,6 +56,7 @@ static _Thread_local bool core_away;
 
 void nvn_called(uint8_t *seen, const char *name) {
     CHECK(!core_away && (!strcmp(name, "nvnTextureReadTexels")
+        || !strcmp(name, "nvnTextureReadTexelsStrided")
         || !strcmp(name, "nvnTextureWriteTexelsStrided")));
     *seen = 1;
     ++frontend_calls;
@@ -93,7 +95,7 @@ static void copy_box(const tex_t *texture, const view_t *view, const NVNcopyRegi
 
 static void read_texels(const tex_t *texture, const view_t *view, const NVNcopyRegion *region,
     uint8_t *dst, uint64_t row, uint64_t image) {
-    CHECK(row == (uint32_t)region->width * 4u);
+    CHECK(row >= (uint32_t)region->width * 4u);
     copy_box(texture, view, region, dst, row, image, true);
 }
 
@@ -124,7 +126,7 @@ void lab_nvn_replay_texture_copy(uint8_t *storage, void *linear, size_t pitch,
     CHECK(storage && linear && rect.x < SIDE && rect.y < SIDE && rect.w && rect.h);
     CHECK(rect.w <= SIDE - rect.x && rect.h <= SIDE - rect.y);
     CHECK(pitch >= rect.w * 4u && pitch <= ROW_BYTES);
-    CHECK(!read || (pitch == rect.w * 4u && !dirty));
+    CHECK(!read || !dirty);
     const ReplayFrontendTexture replay = {.texture = {.d = replay_desc, .mem = storage},
         .dirty = dirty, .context = context};
     const view_t view = {.set_layers = 1, .min_layer = 1, .nlayers = 1};
@@ -132,8 +134,9 @@ void lab_nvn_replay_texture_copy(uint8_t *storage, void *linear, size_t pitch,
     Cpu cpu = {.x = {(uintptr_t)&replay.texture, (uintptr_t)&view, (uintptr_t)&region,
         (uintptr_t)linear, pitch, pitch * rect.h}};
     frontend_calls = backend_calls = 0;
-    if (read) nvnp_nvnTextureReadTexels(&cpu);
-    else nvnp_nvnTextureWriteTexelsStrided(&cpu);
+    if (!read) nvnp_nvnTextureWriteTexelsStrided(&cpu);
+    else if (pitch == rect.w * 4u) nvnp_nvnTextureReadTexels(&cpu);
+    else nvnp_nvnTextureReadTexelsStrided(&cpu);
     CHECK(frontend_calls == 1 && backend_calls == 1 && !core_away);
 }
 
@@ -161,4 +164,41 @@ void lab_nvn_texture_stage(void *staging, uint8_t *expected, size_t bytes) {
     CHECK(nvn_deswizzle(&replay_desc, 0, 1, storage, staging, ROW_BYTES) == 0);
     CHECK(!memcmp(staging, expected, bytes));
     free(storage);
+}
+
+void lab_nvn_verify_render_target_writeback(const uint8_t *pixels, size_t pitch,
+    uint32_t width, uint32_t height) {
+    enum { GUEST_SENTINEL = 0x39, ROW_SENTINEL = 0xE3 };
+    CHECK(width > 16 && width < SIDE && height > 16 && height < SIDE);
+    CHECK(pitch > width * 4u && pitch <= ROW_BYTES);
+    uint8_t *linear = malloc(LAYER_BYTES);
+    uint8_t *returned = malloc(pitch * height);
+    CHECK(linear && returned);
+    memset(linear, GUEST_SENTINEL, LAYER_BYTES);
+    uint8_t *storage = lab_nvn_replay_texture_create(linear, LAYER_BYTES);
+
+    const LabTextureRect box = {0, 0, width, height};
+    lab_nvn_replay_texture_copy(storage, (void *)pixels, pitch, box, false, NULL, NULL);
+    memset(returned, ROW_SENTINEL, pitch * height);
+    lab_nvn_replay_texture_copy(storage, returned, pitch, box, true, NULL, NULL);
+
+    for (uint32_t y = 0; y < SIDE; ++y) {
+        for (uint32_t x = 0; x < ROW_BYTES; ++x) {
+            // The standalone graphics frame drew one yellow pixel at (0,0).
+            // The remainder of the render target was cleared to opaque black.
+            uint8_t expected = GUEST_SENTINEL;
+            if (y < height && x < width * 4u)
+                expected = (x % 4 == 3 || (y == 0 && x < 2)) ? 255 : 0;
+            CHECK(storage[LAYER_BYTES + blocked_offset(x, y)] == expected);
+            CHECK(storage[y * ROW_BYTES + x] == 0xA5);
+            if (y < height && x < pitch) {
+                const uint8_t row_expected = x < width * 4u ? expected : ROW_SENTINEL;
+                CHECK(pixels[y * pitch + x] == row_expected);
+                CHECK(returned[y * pitch + x] == row_expected);
+            }
+        }
+    }
+    free(storage);
+    free(returned);
+    free(linear);
 }

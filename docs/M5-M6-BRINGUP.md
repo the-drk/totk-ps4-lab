@@ -289,7 +289,7 @@ source fallback. Shader generation validates the synthetic SPIR-V for Vulkan
 
 The exercised path covers texture calls, dirty upload and fence retirement
 with a bounded RGBA8 fixture and a synthetic backend. The full NVN command
-decoder, guest memory notifications and object lifetime, render-target
+decoder, guest memory notifications and object lifetime, general render-target
 writeback, and console renderer linkage remain separate integration gates.
 
 ```bash
@@ -606,3 +606,19 @@ damaged file in both graphics paths, plus rename failure and temporary-file clea
 selected Vulkan loader, ICD, driver and tool fingerprints. Hosted loading
 of a valid cache header can succeed with an empty pipeline payload. Measuring
 pipeline cache hits and wiring the cache into production NVN remain open.
+
+### M7 boxed RGBA8 render-target writeback
+
+After the depth and blending frame retires, both pinned hosted Vulkan
+paths copy a 17 × 17 rectangle from its color attachment into a mapped buffer
+with an 80-byte row stride. The transfer uses the attachment layout established
+by the draw, a transfer-to-host barrier, a completion fence and mapped-memory
+invalidation. The NVN frontend's strided texel calls write the rectangle into
+layer 1 of a block-linear texture and read it back into separately padded rows.
+
+The independent address and color oracle checks the yellow drawn pixel,
+opaque black clear pixels, row padding, untouched texels in the destination
+layer and all of layer 0. The rectangle crosses both a GOB column boundary
+and a block row boundary. CI requires the result on both hosted paths. This
+covers one RGBA8 writeback path with synthetic storage. Compressed formats,
+live guest addresses and PS4 driver behavior remain open.

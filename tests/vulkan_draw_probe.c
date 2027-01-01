@@ -212,7 +212,7 @@ typedef struct {
     VkFence fence;
     VkSemaphore rendered;
     VkQueryPool timestamps;
-    const unsigned char *pixels;
+    unsigned char *pixels;
     VkBuffer uniforms;
     VkDeviceMemory uniform_memory;
     VkDescriptorSetLayout uniform_layout;
@@ -407,6 +407,41 @@ static void record_copy(const Probe *probe) {
         0, 1, &host_barrier, 0, NULL, 0, NULL);
     VK_CHECK(vkEndCommandBuffer(probe->copy));
 }
+
+#ifdef LAB_PINNED_NVN_TEXTURE
+static void run_render_target_writeback(const Probe *probe) {
+    enum { WIDTH = 17, HEIGHT = 17, ROW_TEXELS = 20, ROW_BYTES = ROW_TEXELS * 4 };
+    // The preceding graphics frame's fence has retired the draw and full
+    // readback. Copy only the requested color attachment rectangle this time.
+    memset(probe->pixels, 0xE3, ROW_BYTES * HEIGHT);
+    VkMappedMemoryRange range = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
+        .memory = probe->readback_memory, .size = VK_WHOLE_SIZE};
+    VK_CHECK(vkFlushMappedMemoryRanges(probe->device, 1, &range));
+    VK_CHECK(vkResetFences(probe->device, 1, &probe->fence));
+    VK_CHECK(vkResetCommandBuffer(probe->draw, 0));
+    VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+        .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
+    VK_CHECK(vkBeginCommandBuffer(probe->draw, &begin));
+    VkBufferImageCopy region = {.bufferRowLength = ROW_TEXELS,
+        .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+        .imageExtent = {WIDTH, HEIGHT, 1}};
+    vkCmdCopyImageToBuffer(probe->draw, probe->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        probe->readback, 1, &region);
+    VkMemoryBarrier host_barrier = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER,
+        .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+    vkCmdPipelineBarrier(probe->draw, VK_PIPELINE_STAGE_TRANSFER_BIT,
+        VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &host_barrier, 0, NULL, 0, NULL);
+    VK_CHECK(vkEndCommandBuffer(probe->draw));
+    VkSubmitInfo submit = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO,
+        .commandBufferCount = 1, .pCommandBuffers = &probe->draw};
+    VK_CHECK(vkQueueSubmit(probe->queue, 1, &submit, probe->fence));
+    VK_CHECK(vkWaitForFences(probe->device, 1, &probe->fence, VK_TRUE, UINT64_C(10000000000)));
+    VK_CHECK(vkInvalidateMappedMemoryRanges(probe->device, 1, &range));
+
+    lab_nvn_verify_render_target_writeback(probe->pixels, ROW_BYTES, WIDTH, HEIGHT);
+    puts("PASS Vulkan render target to NVN writeback: rgba8=17x17 pitch=80");
+}
+#endif
 
 static void run_compute(const Probe *probe) {
     enum { WORDS = PIXEL_BYTES / 4, LOCAL_SIZE = 32 };
@@ -1577,6 +1612,9 @@ int main(void) {
     run_descriptor_replay(&probe, choice);
     run_host_memory_import(&probe, choice, get_host_pointer_properties);
     run_frame(&probe, choice, 0, 0, 0);
+#ifdef LAB_PINNED_NVN_TEXTURE
+    run_render_target_writeback(&probe);
+#endif
     const unsigned draws[] = {100, 500, 1000, 2500};
     for (size_t i = 0; i < sizeof(draws) / sizeof(*draws); ++i) {
         for (unsigned sample = 0; sample < 3; ++sample) {

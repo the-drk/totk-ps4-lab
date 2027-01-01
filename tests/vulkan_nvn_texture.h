@@ -23,4 +23,8 @@ typedef void (*LabNvnDirtyCallback)(void *context, const LabTextureRect *rect);
 void lab_nvn_replay_texture_copy(uint8_t *storage, void *linear, size_t pitch,
     LabTextureRect rect, bool read, LabNvnDirtyCallback dirty, void *context);
 
+// Verify a strided GPU render-target rectangle copied back into NVN storage.
+void lab_nvn_verify_render_target_writeback(const uint8_t *pixels, size_t pitch,
+    uint32_t width, uint32_t height);
+
 #endif
