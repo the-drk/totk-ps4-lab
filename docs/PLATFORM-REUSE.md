@@ -203,14 +203,21 @@ check third-party terms and file-level SPDX headers before adoption.
 | M5, M7 | [TOTKDroid](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_nvn_lifetime.c) (MIT own code; LSFG folder GPL-3.0-or-later) | Strong hosted-test source: [NVN texture lifetime/refcounts](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_nvn_lifetime.c), [GOB strip deswizzle](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_bc_strip_deswizzle.c), [linear RT upload](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_linear_rt_upload.py), [writeback coalescing](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_resident_writeback.py), [cache save faults](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_pipeline_cache_save.py), [SPIR-V cache framing](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_shader_cache.py), [ROMFS index invalidation](https://github.com/mamcjr/TOTKDroid/blob/61129a317e0a392becc5517fd7ba8fe183f021a8/tools/test_romfs_index.py) and descriptor-plan checks. | Our hosted cache store already covers the basic save failure set. Copy only MIT files with attribution and check file-level provenance; avoid the GPL LSFG folder. |
 | M5, M7, M8 | [Odyssey](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/motion.c) and [Mario Kart](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/motion.c) (MIT) | Best tested M8 motion/audio pair; byte-identical motion module and AudioOut sink tests. Additional reusable patterns: [staging pressure](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/tests/check_staging_pressure.py) (reserve/spare block/trim), [AudioOut drift test](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/tests/audio_ps4_test.c), [menu localization](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/menu_lang.c) keyed by English UI text, [BC format table](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_formats.c), and [perf counters](https://github.com/iHaiDeeZ/Super-Mario-Odyssey-PS4/blob/015d9a43082343e5f15ef17ae99c0c959a59f5db/runtime/gfx/perf_stats.h). | Count motion as one implementation. Audio sink needs their services and thread API. Do not import game-specific menu strings. Their build guide pins different kit revisions; qualify cache artifacts against the effective driver build and GPU. |
 
-Recommended next reuse, in order: adapt the upstream MIT save atomic-write,
-recovery and profile-lock checks to the lab's hosted M2/M5 storage contracts;
-evaluate a controlled kit update after the current console baseline for the
-async present hooks and GPU load measurement. The M7 hosted contracts now
-cover the TOTKDroid NVN lifetime, GOB strip deswizzle, linear render-target,
-resident writeback coalescing, descriptor-plan and SPIR-V cache framing
-patterns with original synthetic models. No external code was copied in this
-recheck.
+The M2/M5 hosted `save_atomic_contract`, `save_recovery_contract` and
+`profile_lock_contract` now cover the upstream MIT save atomic-write,
+save-recovery and profile-lock check patterns with original synthetic models.
+They check flush, sync, close, link and rename failure paths, snapshot
+promotion with a protected stale slot, and profile lock aliases, forced exit
+and an unavailable lock path. The M7 hosted contracts cover the TOTKDroid NVN
+lifetime, GOB strip deswizzle, linear render-target, resident writeback
+coalescing, descriptor-plan and SPIR-V cache framing patterns with original
+synthetic models. No external code was copied in this recheck.
+
+Recommended next reuse, in order: evaluate a controlled kit update after the
+current console baseline for the async present hooks and GPU load measurement.
+The source pin stays at `a08476d`, so the upstream save and profile changes
+still need a separate upgrade audit, and the console save durability gate
+remains open.
 
 ### Optional external motion check
 

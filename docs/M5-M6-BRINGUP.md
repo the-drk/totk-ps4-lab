@@ -48,6 +48,52 @@ final eviction count of eight after the re-reads.
 This is a synthetic model, not the private 1.4.3 layout, a runtime resource
 loader or a compressed-resource path.
 
+### Hosted save atomic publish
+
+`save_atomic_contract` checks a hosted model for save publication based on the
+upstream MIT atomic write check pattern. A temporary file is staged, written,
+flushed, synced, closed and published through a link or a rename fallback. A
+failed flush, sync or close discards the temporary file and keeps the previous
+artifact readable. A supported link failure does not fall back to rename. An
+unsupported link succeeds through rename when rename succeeds, and a failed
+rename keeps the previous artifact. Interrupted or aborted stages discard the
+temporary file, and short writes or a skipped sync are rejected.
+
+The contract reports `PASS atomic save contract: failures=5 rejected=14
+published=3`. This is a synthetic state machine, not a filesystem adapter, the
+PS4 rename candidate or a console durability check.
+
+### Hosted save transaction recovery
+
+`save_recovery_contract` checks a hosted model for transaction recovery after
+a partial snapshot removal, based on the upstream MIT save recovery test
+pattern. Ready snapshots have strictly increasing generations. Recovery
+promotes the newest snapshot payload into the working copy and removes all
+snapshot payloads. A protected snapshot stays as a stale entry while removal
+is not allowed, and a repeated recovery does not restore that stale payload
+over newer work. When removal is allowed, the stale entry clears and the
+working copy becomes the committed save. A load-only restart commits the work
+copy without a new write.
+
+The contract reports `PASS save recovery contract: snapshots=2 recovered=1
+stale=1 committed=2 rejected=8`. This is a synthetic transaction model, not the
+guest filesystem, the save commit worker or a console recovery run.
+
+### Hosted profile lock
+
+`profile_lock_contract` checks a hosted model for shared-profile startup
+exclusion based on the upstream MIT profile lock check pattern. Lexical dot
+segments and registered directory aliases resolve to one profile. A held
+profile refuses the same path, a dot-dot path and an alias path while a
+separate profile stays independent, because copied lock-file bytes carry no
+ownership. Forced owner exit releases only that owner's locks. An unavailable
+lock path permits startup without counting as held, and repeated startups
+leave it unchanged.
+
+The contract reports `PASS profile lock contract: profiles=8 aliases=1 busy=3
+unavailable=1 forced=1 rejected=12`. This is a synthetic lock model, not an OS
+file lock, a filesystem adapter or a console profile path.
+
 ### Hosted module symbol resolution
 
 `module_symbols_contract` checks a hosted resolver for synthetic module

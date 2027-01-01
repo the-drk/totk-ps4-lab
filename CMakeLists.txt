@@ -183,6 +183,24 @@ else()
     add_test(NAME hosted_spirv_cache_contract COMMAND spirv_cache_contract)
     set_tests_properties(hosted_spirv_cache_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS spirv cache framing contract: words=35 rejected=10 hashes=6")
+    add_executable(save_atomic_contract tests/save_atomic_contract.c
+        src/experimental/save_atomic.c)
+    target_include_directories(save_atomic_contract PRIVATE src/experimental)
+    add_test(NAME hosted_save_atomic_contract COMMAND save_atomic_contract)
+    set_tests_properties(hosted_save_atomic_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS atomic save contract: failures=5 rejected=14 published=3")
+    add_executable(save_recovery_contract tests/save_recovery_contract.c
+        src/experimental/save_recovery.c)
+    target_include_directories(save_recovery_contract PRIVATE src/experimental)
+    add_test(NAME hosted_save_recovery_contract COMMAND save_recovery_contract)
+    set_tests_properties(hosted_save_recovery_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS save recovery contract: snapshots=2 recovered=1 stale=1 committed=2 rejected=8")
+    add_executable(profile_lock_contract tests/profile_lock_contract.c
+        src/experimental/profile_lock.c)
+    target_include_directories(profile_lock_contract PRIVATE src/experimental)
+    add_test(NAME hosted_profile_lock_contract COMMAND profile_lock_contract)
+    set_tests_properties(hosted_profile_lock_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS profile lock contract: profiles=8 aliases=1 busy=3 unavailable=1 forced=1 rejected=[0-9]+")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -192,7 +210,8 @@ else()
             pipeline_cache_store_contract nvn_texture_lifetime_contract
             gob_deswizzle_contract linear_target_contract
             resident_writeback_contract descriptor_plan_contract
-            spirv_cache_contract)
+            spirv_cache_contract save_atomic_contract save_recovery_contract
+            profile_lock_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()

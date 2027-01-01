@@ -172,6 +172,12 @@ jobs:
             --output-on-failure --output-junit descriptor-plan-contract.xml
           ctest --test-dir build/contracts -R '^hosted_spirv_cache_contract$' --no-tests=error \
             --output-on-failure --output-junit spirv-cache-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_save_atomic_contract$' --no-tests=error \
+            --output-on-failure --output-junit save-atomic-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_save_recovery_contract$' --no-tests=error \
+            --output-on-failure --output-junit save-recovery-contract.xml
+          ctest --test-dir build/contracts -R '^hosted_profile_lock_contract$' --no-tests=error \
+            --output-on-failure --output-junit profile-lock-contract.xml
           ctest --test-dir build/contracts -R '^experimental_native_zstd16_contract$' --no-tests=error \
             --repeat until-fail:10 --output-on-failure --output-junit zstd-contract.xml
           ctest --test-dir build/contracts -R '(upstream_runtime_(dispatch|hostfn)_(mode|native_page)_|upstream_runtime_fs_host_contract)' --repeat until-fail:10 --output-on-failure
@@ -205,6 +211,9 @@ jobs:
             build/contracts/resident-writeback-contract.xml
             build/contracts/descriptor-plan-contract.xml
             build/contracts/spirv-cache-contract.xml
+            build/contracts/save-atomic-contract.xml
+            build/contracts/save-recovery-contract.xml
+            build/contracts/profile-lock-contract.xml
             build/contracts/media-tools.txt
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14
