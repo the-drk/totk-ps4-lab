@@ -1627,9 +1627,22 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
         lab_pipeline_hash_bytes(state_fields, sizeof(state_fields)));
     LabPipelineWarmup warmup;
     lab_pipeline_warmup_init(&warmup, build_hash);
+    // Simulate a burst of predictions followed by a resource hint and
+    // the required replay recipe. This tick can build only one pipeline.
+    LabPipelineKey hint = recipe_key;
+    for (unsigned i = 1; i <= LAB_PIPELINE_WARMUP_QUEUE; ++i) {
+        hint.state = recipe_key.state ^ i;
+        REQUIRE(lab_pipeline_warmup_request(&warmup, &hint, LAB_PIPELINE_PREDICTED));
+    }
+    hint.state = recipe_key.state ^ (LAB_PIPELINE_WARMUP_QUEUE + 1);
+    REQUIRE(!lab_pipeline_warmup_request(&warmup, &hint, LAB_PIPELINE_PREDICTED));
+    REQUIRE(lab_pipeline_warmup_request(&warmup, &hint, LAB_PIPELINE_RESOURCE_HINT));
     REQUIRE(lab_pipeline_warmup_enqueue(&warmup, &recipe_key));
     LabPipelineKey queued_key = {0};
     REQUIRE(lab_pipeline_warmup_next(&warmup, &queued_key));
+    REQUIRE(queued_key.build == recipe_key.build && queued_key.driver == recipe_key.driver &&
+        queued_key.shader == recipe_key.shader && queued_key.state == recipe_key.state);
+    REQUIRE(warmup.rejected == 1 && warmup.displaced == 2 && warmup.queued == 3);
     uint32_t cached_recipe = 0;
     REQUIRE(!lab_pipeline_warmup_lookup(&warmup, &queued_key, &cached_recipe));
     VkShaderModule module = load_shader(probe->device, lab_probe_tex, sizeof(lab_probe_tex));
@@ -1668,6 +1681,9 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     REQUIRE(lab_pipeline_warmup_publish(&warmup, &queued_key, 1));
     REQUIRE(lab_pipeline_warmup_lookup(&warmup, &recipe_key, &cached_recipe)
         && cached_recipe == 1);
+    printf("PASS pipeline warmup priority: rejected=%llu displaced=%llu required_builds=%llu deferred=%u\n",
+        (unsigned long long)warmup.rejected, (unsigned long long)warmup.displaced,
+        (unsigned long long)warmup.consumed, warmup.queued);
     printf("pipeline_warmup_queue=%u pipeline_cold_misses=%llu pipeline_warm_hits=%llu\n",
         (unsigned)LAB_PIPELINE_WARMUP_QUEUE, (unsigned long long)warmup.misses,
         (unsigned long long)warmup.hits);

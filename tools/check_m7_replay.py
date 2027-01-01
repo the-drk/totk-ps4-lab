@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 REQUIRED = (
+    "PASS pipeline warmup priority: rejected=1 displaced=2 required_builds=1 deferred=3",
     "PASS pinned NVN texel entry points and cache-driven Vulkan upload",
     "PASS Vulkan pipeline cache file roundtrip and readback",
     "PASS double-buffered descriptors and replay-slot reuse after fence",

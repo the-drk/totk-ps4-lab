@@ -24,13 +24,24 @@ typedef struct {
     uint32_t recipe;
 } LabPipelineCacheEntry;
 
+typedef enum {
+    LAB_PIPELINE_PREDICTED,
+    LAB_PIPELINE_RESOURCE_HINT,
+    LAB_PIPELINE_REQUIRED,
+} LabPipelinePriority;
+
+typedef struct {
+    LabPipelineKey key;
+    LabPipelinePriority priority;
+} LabPipelineRequest;
+
 typedef struct {
     uint64_t build;
-    LabPipelineKey queue[LAB_PIPELINE_WARMUP_QUEUE];
-    unsigned head, queued;
+    LabPipelineRequest queue[LAB_PIPELINE_WARMUP_QUEUE];
+    unsigned queued;
     LabPipelineCacheEntry cache[LAB_PIPELINE_CACHE_SLOTS];
     unsigned next_slot, cached;
-    uint64_t enqueued, coalesced, rejected, consumed;
+    uint64_t enqueued, coalesced, rejected, consumed, displaced, promoted;
     uint64_t misses, hits, evicted;
 } LabPipelineWarmup;
 
@@ -49,7 +60,12 @@ void lab_pipeline_warmup_rebind(LabPipelineWarmup *warmup, uint64_t build);
 // key or a full queue is rejected without evicting existing work.
 bool lab_pipeline_warmup_enqueue(LabPipelineWarmup *warmup, const LabPipelineKey *key);
 
-// Take the oldest queued key. Returns false when the queue is empty.
+// Coalescing can promote a queued key. When full, replace the newest request
+// at the lowest priority only if the new priority is higher.
+bool lab_pipeline_warmup_request(LabPipelineWarmup *warmup, const LabPipelineKey *key,
+    LabPipelinePriority priority);
+
+// Take the oldest key at the highest priority. Returns false when empty.
 bool lab_pipeline_warmup_next(LabPipelineWarmup *warmup, LabPipelineKey *key);
 
 // True only for an exact key match under the current build. Counts one hit.

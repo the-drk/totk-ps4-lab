@@ -12,6 +12,7 @@
 - [ ] M7 NVN and graphics replay (M3, M6).
   - [x] [Hosted layered BC1/BC3 replay, alias visibility and imported-memory comparison](M5-M6-BRINGUP.md#m7-layered-bc-replay-and-alias-visibility).
   - [x] [Hosted GPU block rendering for BC1 and BC3, including partial mip edges](M5-M6-BRINGUP.md#m7-gpu-block-render-passes).
+  - [x] [Prioritized warmup admission under full-queue pressure](M5-M6-BRINGUP.md#m7-pipeline-warmup-under-queue-pressure).
   - [ ] Production replay, guest resource lifetime and PS4 RADV qualification.
 - [ ] M8 Controller, audio, video and services (M2, M4).
 - [ ] M9 Private boot through B13 (M5, M7, M8).

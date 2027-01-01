@@ -29,40 +29,66 @@ void lab_pipeline_warmup_init(LabPipelineWarmup *warmup, uint64_t build) {
 
 void lab_pipeline_warmup_rebind(LabPipelineWarmup *warmup, uint64_t build) {
     warmup->build = build;
-    warmup->head = 0;
     warmup->queued = 0;
     warmup->next_slot = 0;
     warmup->cached = 0;
 }
 
-bool lab_pipeline_warmup_enqueue(LabPipelineWarmup *warmup, const LabPipelineKey *key) {
-    if (key->build != warmup->build) {
+static void remove_request(LabPipelineWarmup *warmup, unsigned slot) {
+    for (unsigned i = slot + 1; i < warmup->queued; ++i)
+        warmup->queue[i - 1] = warmup->queue[i];
+    --warmup->queued;
+}
+
+bool lab_pipeline_warmup_request(LabPipelineWarmup *warmup, const LabPipelineKey *key,
+    LabPipelinePriority priority) {
+    if (key->build != warmup->build ||
+        (unsigned)priority > LAB_PIPELINE_REQUIRED) {
         ++warmup->rejected;
         return false;
     }
+    unsigned lowest = 0;
     for (unsigned i = 0; i < warmup->queued; ++i) {
-        unsigned slot = (warmup->head + i) % LAB_PIPELINE_WARMUP_QUEUE;
-        if (key_equal(&warmup->queue[slot], key)) {
+        LabPipelineRequest *request = &warmup->queue[i];
+        if (key_equal(&request->key, key)) {
+            if (priority > request->priority) {
+                // A promotion joins the end of its new priority class.
+                LabPipelineRequest promoted = {*key, priority};
+                remove_request(warmup, i);
+                warmup->queue[warmup->queued++] = promoted;
+                ++warmup->promoted;
+            }
             ++warmup->coalesced;
             return true;
         }
+        if (request->priority <= warmup->queue[lowest].priority)
+            lowest = i;
     }
     if (warmup->queued == LAB_PIPELINE_WARMUP_QUEUE) {
-        ++warmup->rejected;
-        return false;
+        if (priority <= warmup->queue[lowest].priority) {
+            ++warmup->rejected;
+            return false;
+        }
+        remove_request(warmup, lowest);
+        ++warmup->displaced;
     }
-    unsigned tail = (warmup->head + warmup->queued) % LAB_PIPELINE_WARMUP_QUEUE;
-    warmup->queue[tail] = *key;
-    ++warmup->queued;
+    warmup->queue[warmup->queued++] = (LabPipelineRequest){*key, priority};
     ++warmup->enqueued;
     return true;
 }
 
+bool lab_pipeline_warmup_enqueue(LabPipelineWarmup *warmup, const LabPipelineKey *key) {
+    return lab_pipeline_warmup_request(warmup, key, LAB_PIPELINE_REQUIRED);
+}
+
 bool lab_pipeline_warmup_next(LabPipelineWarmup *warmup, LabPipelineKey *key) {
     if (!warmup->queued) return false;
-    *key = warmup->queue[warmup->head];
-    warmup->head = (warmup->head + 1) % LAB_PIPELINE_WARMUP_QUEUE;
-    --warmup->queued;
+    unsigned highest = 0;
+    for (unsigned i = 1; i < warmup->queued; ++i)
+        if (warmup->queue[i].priority > warmup->queue[highest].priority)
+            highest = i;
+    *key = warmup->queue[highest].key;
+    remove_request(warmup, highest);
     ++warmup->consumed;
     return true;
 }

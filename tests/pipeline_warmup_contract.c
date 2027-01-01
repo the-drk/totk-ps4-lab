@@ -94,6 +94,36 @@ int main(void) {
         &(LabPipelineKey){build, driver, shader + LAB_PIPELINE_CACHE_SLOTS + 2, state},
         &recipe_id) && recipe_id == LAB_PIPELINE_CACHE_SLOTS + 2);
     puts("PASS pipeline bounded cache eviction");
+    // Saturate with predictions, promote an existing key and introduce
+    // required work. The newest prediction loses its slot.
+    lab_pipeline_warmup_init(&warmup, build);
+    for (unsigned i = 0; i < LAB_PIPELINE_WARMUP_QUEUE; ++i) {
+        LabPipelineKey prediction = lab_pipeline_key(build, driver, shader + i, state);
+        CHECK(lab_pipeline_warmup_request(&warmup, &prediction, LAB_PIPELINE_PREDICTED));
+    }
+    LabPipelineKey predicted = lab_pipeline_key(build, driver, shader + 2, state);
+    CHECK(lab_pipeline_warmup_request(&warmup, &predicted, LAB_PIPELINE_RESOURCE_HINT));
+    CHECK(lab_pipeline_warmup_request(&warmup, &predicted, LAB_PIPELINE_PREDICTED));
+    CHECK(lab_pipeline_warmup_enqueue(&warmup, &overflow));
+    CHECK(warmup.promoted == 1 && warmup.coalesced == 2 && warmup.displaced == 1);
+    CHECK(lab_pipeline_warmup_next(&warmup, &queued) && queued.shader == overflow.shader);
+    CHECK(lab_pipeline_warmup_next(&warmup, &queued) && queued.shader == shader + 2);
+    for (unsigned i = 0; i < 2; ++i)
+        CHECK(lab_pipeline_warmup_next(&warmup, &queued) && queued.shader == shader + i);
+    CHECK(!lab_pipeline_warmup_next(&warmup, &queued));
+
+    // A full queue of required work refuses speculative and required overflow.
+    for (unsigned i = 0; i < LAB_PIPELINE_WARMUP_QUEUE; ++i) {
+        LabPipelineKey required = lab_pipeline_key(build, driver, shader + i, state);
+        CHECK(lab_pipeline_warmup_enqueue(&warmup, &required));
+    }
+    CHECK(!lab_pipeline_warmup_request(&warmup, &overflow, LAB_PIPELINE_RESOURCE_HINT));
+    CHECK(!lab_pipeline_warmup_enqueue(&warmup, &overflow));
+    CHECK(!lab_pipeline_warmup_request(&warmup, &overflow, (LabPipelinePriority)99));
+    CHECK(warmup.rejected == 3 && warmup.displaced == 1);
+    for (unsigned i = 0; i < LAB_PIPELINE_WARMUP_QUEUE; ++i)
+        CHECK(lab_pipeline_warmup_next(&warmup, &queued) && queued.shader == shader + i);
+
     printf("PASS pipeline warmup contract: warmup_queue=%u cache_slots=%u\n",
         (unsigned)LAB_PIPELINE_WARMUP_QUEUE, (unsigned)LAB_PIPELINE_CACHE_SLOTS);
     return 0;
