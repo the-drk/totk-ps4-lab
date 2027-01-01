@@ -14,7 +14,7 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M4 | Hosted cooperative kernel, IPC, blocking I/O, priority inheritance and fiber/handle tests. Production scheduler and main-stack/host-service integration remain open. | Native thread/core behavior, context and TLS preservation, interruption/recovery and stress. |
 | M5 | Hosted save, backup, restart, bounded Zstandard, ELF64 RELR, build-bound synthetic resource index replay with cache reclaim, a synthetic module symbol resolver, and a synthetic version and module-set identity check. Real generated layout/resource headers, real runtime symbol resolution, standalone synthetic full-runtime link and the separate private runtime link remain open. | Asset-free runtime self-test after that build exists, plus verified save/backup recovery on console storage. |
 | M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `2180840`. | Console launch, correct displayed colors, presentation timing, 30-minute session and memory observations. |
-| M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, compressed target writes and runtime resource budgets still require integration. |
+| M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, guest-driven compressed target writes and runtime resource budgets still require integration. |
 
 ### Verified graphics cross-build
 
@@ -46,6 +46,15 @@ On PS4, record the draw probe's `PASS layered Vulkan alias` lines for
 explicit unsupported-extension message. Report skipped transfers separately.
 The pinned NVN conversion runs only in the hosted configuration. PS4 execution,
 displayed colors and the 30-minute VideoOut run remain pending.
+
+### GPU block render probe after 2180840
+
+The older EBOOTs predate the [GPU block render passes](M5-M6-BRINGUP.md#m7-gpu-block-render-passes).
+For a new draw build, collect four `PASS GPU block pass` lines. Expect
+`bytes=8` and `bytes=16` at each of `mip=0` and `mip=1`, with layer 1,
+63 checked blocks and 180 or 45 sampled pixels respectively. Capture
+unsupported image usage skips or the first error verbatim. The PS4 build
+does not include the two hosted NVN roundtrip markers.
 
 ## Build in Antigravity
 

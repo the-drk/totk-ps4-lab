@@ -744,3 +744,44 @@ memory headroom, RADV pipeline hits or frame time. The two alias handles
 cover a single allocation, not arbitrary sparse guest mappings. Production
 command replay, guest lifetime integration and production shader identity
 still require separate evidence.
+
+## M7 GPU block render passes
+
+The asset-free draw probe now uses an original fragment shader to emit one
+packed block per integer attachment texel. It tests already encoded BC data.
+It does not encode arbitrary RGBA input or bind a BC image directly as a
+color attachment.
+
+| Format | Integer attachment | Payload | Selected block |
+| --- | --- | --- | --- |
+| BC1 RGBA | R32G32_UINT | 8 bytes | Red, alpha 255 |
+| BC3 | R32G32B32A32_UINT | 16 bytes | Red, alpha 128 |
+
+Each case starts with three green layers, two mip levels (18 × 10 and
+9 × 5) and distinct unused second color endpoints. The selected middle
+layer is copied via a buffer into a 5 × 3 or 3 × 2 integer image. The
+render pass loads existing data and draws one triangle scissored to the
+bottom-right block. The GPU copies the attachment back through the same
+scratch range. That block covers four visible pixels at level zero and
+one at level one. A fence precedes host inspection and resource retirement.
+
+The probe compares all 63 encoded blocks, including the other layers and
+untouched mip. A separate compute dispatch samples all 180 or 45 visible
+pixels of the selected subresource. Pinned hosted builds also round-trip
+the three level-one GPU layers through the NVN block-linear converter.
+The sampler shader now uses the view dimensions and ignores excess work
+items on partial workgroups.
+
+Both hosted loaders passed all four cases under llvmpipe, synchronization
+validation, ASan and UBSan across cold, warm, damaged and unwritable cache
+runs. The kit-style hosted loader also passed without the pinned PC source.
+In temporary negative builds, moving the scissor one block left failed the
+encoded comparison and expecting alpha 127 instead of 128 failed sampling.
+The cache replay checks exercise the existing compute pipeline cache.
+The new graphics pipelines are created separately without a persistent cache.
+
+The hosted gate requires all four GPU markers and both pinned NVN markers.
+A device lacking the required image usage reports a skip. Treat that as
+missing coverage. The PS4 paths still need cross-build and execution evidence
+for this revision. Guest command decoding, arbitrary target lifetimes,
+memory pressure and RADV timings remain separate work.

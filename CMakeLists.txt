@@ -281,6 +281,13 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
             --vn lab_probe_tex -o "${tex_header}" "${tex_shader}"
         DEPENDS "${tex_shader}" VERBATIM)
     list(APPEND draw_probe_shaders "${tex_header}")
+    set(block_shader "${CMAKE_CURRENT_SOURCE_DIR}/tests/shaders/draw_probe_block.frag")
+    set(block_header "${CMAKE_CURRENT_BINARY_DIR}/draw_probe_block.h")
+    add_custom_command(OUTPUT "${block_header}"
+        COMMAND "${LAB_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1 --spirv-val
+            --vn lab_probe_block -o "${block_header}" "${block_shader}"
+        DEPENDS "${block_shader}" VERBATIM)
+    list(APPEND draw_probe_shaders "${block_header}")
     add_custom_target(draw_probe_shaders DEPENDS ${draw_probe_shaders})
     add_executable(vulkan_draw_probe tests/vulkan_draw_probe.c
         src/experimental/pipeline_warmup.c src/experimental/recorder_ring.c)

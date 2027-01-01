@@ -203,8 +203,8 @@ then sample the resulting colors. Repeat at a nonzero mip. Fence temporary
 storage and [invalidate pending destinations on destruction](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L8008-L8012).
 A Vulkan format query on llvmpipe LLVM 19.1.7 accepted both optimal integer
 attachments with transfer source and destination usage, plus both sampled BC
-formats with both transfer usages. This was a capability check only. Neither
-the proposed render pass nor PS4 support was verified.
+formats with both transfer usages. This was a capability check only. The [subsequent hosted render test](M5-M6-BRINGUP.md#m7-gpu-block-render-passes)
+exercises the clipped edge at both mip levels. PS4 support remains unverified.
 
 **M4 allocator conflict.** The [emergency reserve](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L8120-L8136)
 can release 24 MiB via [dev_free](https://github.com/thiago-ps4port/Mario-Kart-8-Deluxe-PS4/blob/7e2638a2ae7ea9541798fec9ac6fd3cecf12cf3b/runtime/gfx/vk_backend.c#L722-L726),
