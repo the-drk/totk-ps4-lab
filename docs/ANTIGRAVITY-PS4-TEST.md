@@ -13,20 +13,39 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M3 | Hosted 16 KiB reservation, permission, dirty-cache and I/O lease contracts, plus a hosted lazy thread-stack backing model for the 64 MiB console limit. Production module layout and consumer integration remain open. | Sparse backing, safe address ranges, fault routing, signal stack, handler-time protection and cleanup. |
 | M4 | Hosted cooperative kernel, IPC, blocking I/O, priority inheritance and fiber/handle tests. Production scheduler and main-stack/host-service integration remain open. | Native thread/core behavior, context and TLS preservation, interruption/recovery and stress. |
 | M5 | Hosted save, backup, restart, bounded Zstandard, ELF64 RELR, build-bound synthetic resource index replay with cache reclaim, a synthetic module symbol resolver, and a synthetic version and module-set identity check. Real generated layout/resource headers, real runtime symbol resolution, standalone synthetic full-runtime link and the separate private runtime link remain open. | Asset-free runtime self-test after that build exists, plus verified save/backup recovery on console storage. |
-| M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. This revision's PS4 cross-build needs the external SDK and Mesa installation below. | Draw and present EBOOTs, correct displayed colors, presentation timing, 30-minute session and memory observations. |
-| M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, compressed target writes and runtime resource budgets still require integration. |
+| M6 | Draw, upload/import, synchronization, headless WSI readback checks and hosted per-frame counter correlation against the presentation trace. Both PS4 EBOOTs built at `2180840`. | Console launch, correct displayed colors, presentation timing, 30-minute session and memory observations. |
+| M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | Validate the asset-free draw probe on PS4. Full NVN command replay, live guest invalidation, compressed target writes and runtime resource budgets still require integration. |
 
 ### Verified graphics cross-build
 
-Antigravity reported that the asset-free draw and presentation EBOOTs from
-`36abfaa` both compiled, linked, and passed OELF segment validation with
-Clang 21.1.8 and the locked kit. PS4 execution and VideoOut timing remain
-pending. The report's `undefined_symbols` field inventories the linked
-executable's general symbol output. Use the separate
-`executable_dynamic_undefined_symbols` field to inspect its dynamic table.
-Antigravity reported 193 named undefined dynamic entries in each linked
-executable. The counts alone do not identify which entries the targets share.
-Final OELF and console loader acceptance require separate checks.
+Antigravity reported a clean build at
+`218084076d020084a4ed9a4e6f6b5d3c207210d6` with Clang 21.1.8 and the
+locked kit `e06a0151b4cf139b4184152061d57d43a1476cd9`. All 30 build steps
+passed and both OELFs passed segment validation. The existing CMake warning
+about missing `openorbis-pkg-config` remained. Antigravity verified these
+six artifacts against its local schema 1 build report. The provenance file
+was 706 bytes with SHA-256
+`046ef1a821ffb91e766dcc8c5aa458e78a167b8801d0346ece1241f27d4f872e`.
+
+| Probe | Artifact | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| Draw | Executable | 25073064 | `185633937a1f38e69bb2647e5947fe17fcbae0236ab8ac0b45081c37488396b3` |
+| Draw | EBOOT | 23806064 | `5e4ecff39bcc0240139ed2380d028f776afe61ec7bc53f7472c50a2e58457eb7` |
+| Draw | OELF | 25458472 | `a12356836990442919db6e49775347212e834a34ccdc6052107723d46698fc9c` |
+| Present | Executable | 25018832 | `3bedb89e92bb5a1e5900ac9d5983c2ab5c0589623f2a269e3b156006bd9778b4` |
+| Present | EBOOT | 23756800 | `242071973cd7d554a46a6ff8fce84be06c6b3ad7c9075b786f8837db63204c83` |
+| Present | OELF | 25404240 | `ab066451e72db163c5e399f8810011d17641dd7c277e09bad4441053c545d8ab` |
+
+Each executable had 8,631 general `undefined_symbols` lines and 193 named
+`executable_dynamic_undefined_symbols` entries. The dynamic count matches
+the earlier `36abfaa` report. Equal counts establish neither identical
+imports nor console loader acceptance. The local binaries were not uploaded.
+
+On PS4, record the draw probe's `PASS layered Vulkan alias` lines for
+8-byte and 16-byte blocks. Capture the corresponding import lines or the
+explicit unsupported-extension message. Report skipped transfers separately.
+The pinned NVN conversion runs only in the hosted configuration. PS4 execution,
+displayed colors and the 30-minute VideoOut run remain pending.
 
 ## Build in Antigravity
 
