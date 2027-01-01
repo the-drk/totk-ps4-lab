@@ -232,6 +232,10 @@ measured clock as `machine cpu_mhz=`: about 1600, or about 2130 with Boost Mode.
    Require color readbacks to pass, no acquire or present failures, and
    bounded resource use. Record observed memory at the start and end if your
    runner exposes it. File any timing outlier with the corresponding log.
+   Check the saved 30-minute log with
+   `python3 tools/check_videoout.py private/vulkan-present.log`.
+   The checker reports frame timing, color checks and heap observations.
+   Review the periodic samples for sustained memory growth and timing outliers.
 
 ```bash
 python3 tools/check_diagnostic.py --single --journal private/basic-first.jsonl
