@@ -17,9 +17,42 @@ and graphics probes. Game boot has its own runtime integration gates.
 | M7 | Hosted Vulkan uses pinned NVN texture entry points for dirty uploads and boxed RGBA8 render-target writeback. Both hosted paths verify layered BC1/BC3 alias transfers, readback pixels and cache recovery across processes. | All 18 staged workloads passed on PS4. Full NVN command replay, live guest invalidation, guest-driven compressed target writes and runtime resource budgets still require integration. |
 | M8 | Simulated stereo playback, motion, input, rumble, video deadlines and hosted codec checks. | Live Pad, AudioOut, REV15, VP9 playback, latency and synchronized shutdown. |
 
+### Optional media device diagnostic
+
+RPLB00007 uses no game inputs. From a clean checkout with a reviewed
+readiness toolchain manifest and the existing kit environment, use a fresh
+build and package directory. An import baseline must cover the same targets.
+Keep the initial device build marked unreviewed pending import review.
+
+```bash
+set -euo pipefail
+: "${TOTK_LAB_MANIFEST:?Set the path to your reviewed toolchain manifest}"
+root=$(mktemp -d "$HOME/totk-ps4-lab-build/media-XXXXXX")
+export TOTK_LAB_BUILD="$root/build" TOTK_LAB_PACKAGE="$root/package"
+export TOTK_LAB_MEDIA_DEVICE=1
+bash scripts/build-readiness.sh
+bash scripts/package-diagnostic.sh media
+```
+
+Check the OELF and package locally. Run once with a signed-in controller.
+During the 16-second silent test, press and release Cross several times,
+move both sticks and squeeze both triggers. The result stays visible for
+three seconds. Copy `/data/totk-ps4-lab/media-device.log` before relaunch.
+It is replaced on each launch. Preserve the log even if the screen fails.
+
+```bash
+python3 tools/check_media_device.py /path/to/media-device.log
+```
+
+The [device check](NX2JAGUAR.md) requires a connected Cross press and
+release, successful closes, 768,000 retired stereo frames and 15–18 seconds
+elapsed. This tolerance is a diagnostic choice. Sticks and triggers are
+observations, with bit 0 for left and bit 1 for right. The screen flag is
+independent of the Pad and AudioOut verdict. Keep other pending tests separate.
+
 ### Diagnostic journals
 
-The next short session uses only RPLB00001 and RPLB00003. The old logs
+The journal checks use only RPLB00001 and RPLB00003. The old logs
 already cover single launches. Each new begin record carries the byte count
 at open. The checker verifies that offset against the raw file, accepts
 earlier successful records and checks the complete suite order. Keep the

@@ -98,7 +98,11 @@ bool lab_screen_update(const char *suite, unsigned completed, unsigned failures,
     std::snprintf(counts, sizeof(counts), "RESULTS: %u / %u    FAILURES: %u", completed, total, failures);
     text(pixels, 192, 520, counts, white);
     text(pixels, 192, 600, persistence_error ? "PERSISTENCE: ERROR" : "PERSISTENCE: NO ERROR REPORTED", white);
+#ifdef LAB_MEDIA_SCREEN
+    text(pixels, 192, 760, "RESULTS: /DATA/TOTK-PS4-LAB/MEDIA-DEVICE.LOG", white, 3);
+#else
     text(pixels, 192, 760, "RESULTS: /DATA/TOTK-PS4-LAB/DIAGNOSTIC.JSONL", white, 3);
+#endif
     text(pixels, 192, 820, "THIS BUILD DOES NOT LOAD GAMES SAVES OR GAME ASSETS", white, 3);
     __asm__ volatile("sfence" ::: "memory");
     const int64_t tag = serial ? serial + 1 : INT64_C(0x52500001);

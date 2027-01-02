@@ -17,7 +17,9 @@ test pattern, then drives the same playback clock from decoded sample counts
 and frame timestamps. It checks all 57 frames arrive within one audio
 buffer of their scheduled sample position and that 96,000 decoded samples
 per channel retire. CI exercises this path without a display or sound device.
-PS4 Pad and AudioOut integration, motion, vibration, REV15 behavior, real
+The [standalone Pad and AudioOut diagnostic](NX2JAGUAR.md) adds the PS4
+device path and a hosted failure suite. Console validation, runtime device
+integration, motion, vibration, REV15 behavior, real
 latency measurements and production decoder linkage remain open.
 
 ```bash

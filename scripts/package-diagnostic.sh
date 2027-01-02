@@ -7,7 +7,8 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 case "${1:-basic}" in
     basic) target=totk_lab_diagnostic; suffix=00001; title="Recomp Platform Lab" ;;
     native) target=totk_lab_native_diagnostic; suffix=00003; title="Recomp Native Lab" ;;
-    *) echo "Expected basic or native" >&2; exit 2 ;;
+    media) target=totk_lab_media_diagnostic; suffix=00007; title="Recomp Media Lab" ;;
+    *) echo "Expected basic, native or media" >&2; exit 2 ;;
 esac
 version=${TOTK_LAB_VERSION:-00.02}
 [[ "$version" =~ ^[0-9]{2}\.[0-9]{2}$ ]] || { echo "Expected NN.NN version" >&2; exit 2; }

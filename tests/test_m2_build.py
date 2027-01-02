@@ -1,8 +1,16 @@
 import unittest
-from tools.check_m2_build import compare, imports, screen_instructions, verify_providers
+from tools.check_m2_build import compare, imports, screen_instructions, verify_providers, verify_media_imports
 
 
 class M2BuildTests(unittest.TestCase):
+    def test_device_imports(self):
+        names = ("scePadInit scePadOpen scePadReadState scePadClose sceAudioOutInit sceAudioOutOpen "
+                 "sceAudioOutOutput sceAudioOutClose sceUserServiceInitialize sceUserServiceGetInitialUser").split()
+        verify_media_imports([(name, "GLOBAL") for name in names])
+        for missing in names:
+            with self.assertRaises(ValueError):
+                verify_media_imports([(name, "WEAK" if name == missing else "GLOBAL") for name in names])
+
     def test_archive_selection(self):
         symbol = "00000 T plat_exe_base\n"
         self.assertEqual(verify_providers(symbol, ["plat_exe_base"]), ["plat_exe_base"])

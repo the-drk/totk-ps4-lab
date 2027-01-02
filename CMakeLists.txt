@@ -23,6 +23,8 @@ target_compile_features(totk_lab_probe PRIVATE cxx_std_17)
 target_compile_options(totk_lab_probe PRIVATE -Wall -Wextra -Werror)
 set(media_playback_sources src/experimental/media_pcm.c src/experimental/media_session.c
     src/experimental/pad_motion.c src/experimental/pad_report.c)
+set(media_device_sources src/media_device.c src/probe_log.c src/experimental/audio_grain.c
+    src/experimental/media_pcm.c src/experimental/media_session.c)
 set(native_texture_sources src/experimental/native_texture16.c src/experimental/native_dirty16.c
     src/experimental/native_invalidate16.c src/experimental/native_vm16.c src/experimental/vm_epoch.c
     src/experimental/resource_cache.c src/experimental/texture_cache.c)
@@ -31,7 +33,13 @@ if(TOTK_LAB_PS4)
     target_compile_features(totk_lab_soak_probe PRIVATE cxx_std_17)
     target_compile_definitions(totk_lab_soak_probe PRIVATE LAB_PLATFORM_SOAK)
     target_compile_options(totk_lab_soak_probe PRIVATE -Wall -Wextra -Werror)
-    foreach(target totk_lab_probe totk_lab_soak_probe)
+    add_executable(totk_lab_media_diagnostic src/media_diagnostic.cpp src/diagnostic_screen_ps4.cpp
+        ${media_device_sources})
+    target_compile_features(totk_lab_media_diagnostic PRIVATE cxx_std_17)
+    target_compile_options(totk_lab_media_diagnostic PRIVATE -Wall -Wextra -Werror)
+    target_compile_definitions(totk_lab_media_diagnostic PRIVATE LAB_MEDIA_SCREEN)
+    target_link_libraries(totk_lab_media_diagnostic PRIVATE -lScePad -lSceUserService -lSceAudioOut -lSceVideoOut)
+    foreach(target totk_lab_probe totk_lab_soak_probe totk_lab_media_diagnostic)
         target_compile_definitions(${target} PRIVATE TOTK_LAB_PS4=1)
         target_compile_options(${target} PRIVATE -march=btver2 -mno-avx2 -mno-fma)
         ps4_kit_app(${target})
@@ -68,6 +76,12 @@ else()
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror)
         add_test(NAME hosted_${target} COMMAND ${target})
     endforeach()
+    add_executable(media_device_contract tests/media_device_contract.c ${media_device_sources})
+    target_include_directories(media_device_contract PRIVATE src tests)
+    target_compile_definitions(media_device_contract PRIVATE LAB_MEDIA_FAKE)
+    target_compile_options(media_device_contract PRIVATE -Wall -Wextra -Werror)
+    add_test(NAME hosted_media_device_contract COMMAND media_device_contract)
+    set_tests_properties(hosted_media_device_contract PROPERTIES TIMEOUT 15)
     add_executable(media_session_contract tests/media_session_contract.c src/experimental/media_session.c)
     add_executable(boot_session_contract tests/boot_session_contract.c
         src/experimental/boot_checkpoint.c src/diagnostic_journal.c src/experimental/media_session.c

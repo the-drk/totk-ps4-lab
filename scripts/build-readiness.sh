@@ -29,6 +29,10 @@ if [[ "${TOTK_LAB_NATIVE_CANDIDATES:-0}" == 1 ]]; then
     cmake --build "$TOTK_LAB_BUILD" --target totk_lab_native_diagnostic_eboot --parallel "${TOTK_LAB_JOBS:-2}"
     targets+=(totk_lab_native_diagnostic)
 fi
+if [[ "${TOTK_LAB_MEDIA_DEVICE:-0}" == 1 ]]; then
+    cmake --build "$TOTK_LAB_BUILD" --target totk_lab_media_diagnostic_eboot --parallel "${TOTK_LAB_JOBS:-2}"
+    targets+=(totk_lab_media_diagnostic)
+fi
 verify
 python3 "$ROOT/tools/lab.py" provenance --kit "$PS4_KIT" --output "$TOTK_LAB_BUILD/provenance.json"
 cp "$TOTK_LAB_MANIFEST" "$TOTK_LAB_BUILD/toolchain-manifest.json"

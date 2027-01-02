@@ -71,6 +71,15 @@ def compare(current, baseline):
             raise ValueError(f"{target} dynamic import drift added={dict(entries - old)} removed={dict(old - entries)}")
 
 
+def verify_media_imports(entries):
+    required = {"scePadInit", "scePadOpen", "scePadReadState", "scePadClose",
+                "sceAudioOutInit", "sceAudioOutOpen", "sceAudioOutOutput", "sceAudioOutClose",
+                "sceUserServiceInitialize", "sceUserServiceGetInitialUser"}
+    strong = {name for name, binding in entries if binding == "GLOBAL"}
+    if required - strong:
+        raise ValueError(f"Missing live device imports: {sorted(required - strong)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--nm", default="llvm-nm-21")
@@ -84,9 +93,11 @@ def main():
     required = ({"vulkan_draw_probe", "vulkan_present_probe"} if args.graphics else
                 {"totk_lab_probe", "totk_lab_soak_probe", "totk_lab_diagnostic"})
     if not required <= current.keys() or current.keys() - required - (
-            set() if args.graphics else {"totk_lab_native_diagnostic"}):
+            set() if args.graphics else {"totk_lab_media_diagnostic", "totk_lab_native_diagnostic"}):
         raise ValueError("unexpected PS4 target selection")
     for target, entries in current.items():
+        if target == "totk_lab_media_diagnostic":
+            verify_media_imports(entries)
         raw = subprocess.check_output(["readelf", "--wide", "--dyn-syms", str(root / target)], text=True)
         actual = dynamic_undefined_symbols(raw)
         if not actual or entries != Counter((e["name"], e["binding"]) for e in actual):

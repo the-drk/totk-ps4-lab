@@ -13,8 +13,8 @@ class DiagnosticPackageTests(unittest.TestCase):
             script.parent.mkdir()
             script.write_text('set -eu\ntest "$4" = 00.02\ntest "$CONTENT_ID" = "IV0001-${2}_00-${5}"\n'
                               'cp "$1/eboot.bin" "$6/$CONTENT_ID.pkg"\n')
-            for mode, suffix in (("basic", "00001"), ("native", "00003")):
-                name = "totk_lab_" + ("native_" if mode == "native" else "") + "diagnostic_eboot"
+            for mode, suffix in (("basic", "00001"), ("native", "00003"), ("media", "00007")):
+                name = "totk_lab_" + (mode + "_" if mode != "basic" else "") + "diagnostic_eboot"
                 (root / name).mkdir()
                 (root / name / "eboot.bin").write_text(mode)
                 dest = root / mode

@@ -13,7 +13,7 @@ def main():
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--targets", nargs="+", default=["totk_lab_probe", "totk_lab_diagnostic"],
                         choices=["totk_lab_probe", "totk_lab_soak_probe", "totk_lab_diagnostic",
-                                 "totk_lab_native_diagnostic"])
+                                 "totk_lab_media_diagnostic", "totk_lab_native_diagnostic"])
     args = parser.parse_args()
     build = args.build.resolve()
     commands = json.loads((build / "compile_commands.json").read_text())

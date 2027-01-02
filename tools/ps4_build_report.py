@@ -9,7 +9,7 @@ import subprocess
 TARGETS = ("alloc_contract", "thread_contract", "sync_contract", "event_contract",
            "platform_contract", "vm_contract", "totk_lab_diagnostic", "lifecycle_contract",
            "guest_memory_contract", "memory_tracking_contract", "rmutex_contract", "vector_atomic_contract")
-OPTIONAL_TARGETS = ("totk_lab_probe", "totk_lab_soak_probe", "totk_lab_native_diagnostic", "totk_lab_rename_probe",
+OPTIONAL_TARGETS = ("totk_lab_probe", "totk_lab_soak_probe", "totk_lab_media_diagnostic", "totk_lab_native_diagnostic", "totk_lab_rename_probe",
                     "vulkan_draw_probe", "vulkan_present_probe")
 
 
