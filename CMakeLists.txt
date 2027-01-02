@@ -672,7 +672,8 @@ if(TOTK_PC_SOURCE)
         add_executable(identity_orbis_contract tests/identity_orbis_contract.c src/platform/identity_posix.c
             src/platform/process_posix.c)
         target_include_directories(identity_orbis_contract PRIVATE src/platform "${TOTK_PC_SOURCE}/runtime/platform")
-        target_compile_definitions(identity_orbis_contract PRIVATE LAB_ORBIS_IDENTITY_TEST LAB_KIT_ENTROPY_TEST)
+        # Match the PS4 toolchain feature macro under the same warnings-as-errors policy.
+        target_compile_definitions(identity_orbis_contract PRIVATE _GNU_SOURCE=1 LAB_ORBIS_IDENTITY_TEST LAB_KIT_ENTROPY_TEST)
         target_compile_options(identity_orbis_contract PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
         add_test(NAME hosted_identity_orbis_contract COMMAND identity_orbis_contract)
         add_test(NAME experimental_native_diagnostic COMMAND totk_lab_native_diagnostic)

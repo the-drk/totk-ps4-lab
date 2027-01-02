@@ -1,4 +1,6 @@
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1
+#endif
 #include "platform.h"
 #if defined(__ORBIS__) || defined(LAB_ORBIS_IDENTITY_TEST)
 #include "identity_orbis.h"

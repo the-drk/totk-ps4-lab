@@ -45,7 +45,7 @@ PlatThread *plat_thread_new_ex(PlatThreadFn fn, void *arg, const char *name, siz
     if (!fn) return NULL;
     // The kit may clamp tiny stacks up to its own minimum. Reject malformed
     // explicit requests here so host and console contract behavior agrees.
-    if (stack && stack < PTHREAD_STACK_MIN) return NULL;
+    if (stack && stack < (size_t)PTHREAD_STACK_MIN) return NULL;
     PlatThread *thread = calloc(1, sizeof(*thread));
     if (!thread) return NULL;
     thread->fn = fn;
