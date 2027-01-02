@@ -278,6 +278,9 @@ else()
     add_executable(feedback_split_contract tests/feedback_split_contract.c
         src/experimental/feedback_split.c src/experimental/feedback_bounds.c)
     target_include_directories(feedback_split_contract PRIVATE src/experimental)
+    if(UNIX)
+        target_link_libraries(feedback_split_contract PRIVATE m)
+    endif()
     add_test(NAME hosted_feedback_split_contract COMMAND feedback_split_contract)
     set_tests_properties(hosted_feedback_split_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS feedback split contract: decoded=4 overlap_cases=312 layers=17 grid_runs=1000 runs=1000 rejected=15")
