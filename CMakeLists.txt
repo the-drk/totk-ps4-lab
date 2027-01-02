@@ -280,6 +280,7 @@ else()
     target_include_directories(feedback_split_contract PRIVATE src/experimental)
     if(UNIX)
         target_link_libraries(feedback_split_contract PRIVATE m)
+        target_link_libraries(feedback_bounds_contract PRIVATE m)
     endif()
     add_test(NAME hosted_feedback_split_contract COMMAND feedback_split_contract)
     set_tests_properties(hosted_feedback_split_contract PROPERTIES TIMEOUT 15
