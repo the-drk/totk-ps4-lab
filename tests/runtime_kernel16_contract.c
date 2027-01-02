@@ -355,7 +355,16 @@ int main(int argc, char **argv) {
 #endif
     identity_controls();
     lab_inherit_mode = argc == 3 && !strcmp(argv[1], "inherit");
-    CHECK(lab_inherit_mode || argc == 2 || (argc == 4 && (!strcmp(argv[2], "seed") || !strcmp(argv[2], "restore"))));
+    int restore = argc == 4 && !strcmp(argv[2], "restore");
+    int session = 0;
+#ifdef LAB_SYNTHETIC_LOADER
+    extern int lab_run_session, lab_rejected_session;
+    if (argc == 4 && (!strcmp(argv[2], "session-seed") || !strcmp(argv[2], "session-resume"))) {
+        lab_run_session = session = 1;
+        restore = !strcmp(argv[2], "session-resume");
+    }
+#endif
+    CHECK(session || lab_inherit_mode || argc == 2 || (argc == 4 && (!strcmp(argv[2], "seed") || !strcmp(argv[2], "restore"))));
     lab_dispatch_mode = lab_inherit_mode ? 0 : atoi(argv[1]);
     CHECK(!plat_fiber_new((256u << 20) + 1, free, NULL));
     RtRange r = mem_layout()->kernel, stack = mem_layout()->stack;
@@ -364,7 +373,7 @@ int main(int argc, char **argv) {
     kernel_stack = lab_vm16_reserve(stack.base, stack.size, 0);
     CHECK(kernel_arena && kernel_stack && !plat_mem_commit(r.base, r.size));
     blocking = hostfn_register("_ZN2nn2fsLabWait", host_wait);
-    lab_kernel16_storage_init(argc == 4 ? argv[3] : NULL, argc == 4 && !strcmp(argv[2], "restore"));
+    lab_kernel16_storage_init(argc == 4 ? argv[3] : NULL, restore);
     hostfn_seal();
     CHECK(!kern_cpu() && !kern_threads_created());
     // One outer lease covers all child calls, including nonlocal exits.
@@ -383,6 +392,7 @@ int main(int argc, char **argv) {
     lab_kernel16_storage_cleanup();
 #ifdef LAB_SYNTHETIC_LOADER
     lab_kernel16_unload();
+    if (lab_rejected_session) return 65;
 #endif
     if (lab_inherit_mode) {
         // argv[2] is the expected result: 1 for the pinned baseline, 0 with the backport.

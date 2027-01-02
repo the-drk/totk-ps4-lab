@@ -4,6 +4,10 @@
 #include "kernel.h"
 #include "runtime_kernel16_loader.h"
 #include "native_vm16.h"
+#ifdef LAB_SYNTHETIC_LOADER
+#include "runtime_kernel16_session.h"
+int lab_run_session, lab_rejected_session;
+#endif
 #include "platform.h"
 #include <errno.h>
 #include <stdatomic.h>
@@ -152,7 +156,7 @@ void lab_kernel16_storage_init(const char *base, int restore) {
     if (stop && !strcmp(stop, "after-ready")) interruption = EXIT_AFTER_READY;
     const char *first = getenv("LAB_KERNEL_PS4_EXPECT_FIRST");
     expect_first_save = first && !strcmp(first, "1");
-    CHECK(!interruption || (ps4_storage_faults && keep_profile && !restore_profile));
+    CHECK(!interruption || (ps4_storage_faults && keep_profile && (lab_run_session ? restore_profile : !restore_profile)));
     CHECK(!expect_first_save || (ps4_storage_faults && restore_profile));
 #endif
     if (!base) base = mkdtemp(directory);
@@ -196,6 +200,51 @@ static void commit_save_file(Cpu *cpu, GuestStorage *guest) {
     CHECK(!rt_call(cpu, calls[MOUNT], 2, U(guest->mount), U(guest->uid)));
 }
 
+#ifdef LAB_SYNTHETIC_LOADER
+// Discover the last committed generation through the guest filesystem. Never
+// skip a missing predecessor or silently reseed an existing profile.
+static int session(Cpu *cpu, GuestStorage *guest) {
+    _Static_assert((int)PAYLOAD == (int)SESSION_BYTES, "snapshot size");
+    unsigned generation = 0;
+    for (unsigned i = 1; i <= SESSION_LIMIT; ++i) {
+        snprintf(guest->path, sizeof(guest->path), "save:/session%u.bin", i);
+        uint64_t result = rt_call(cpu, calls[OPEN], 3, U(&guest->file), U(guest->path),
+                                  (uint64_t)FS_OPEN_READ);
+        if (result == FS_R_PATH_NOT_FOUND) continue;
+        CHECK(!result);
+        CHECK(!rt_call(cpu, calls[SIZE], 2, U(&guest->size), guest->file));
+        int valid = i == generation + 1 && guest->size == PAYLOAD;
+        if (valid) {
+            CHECK(!rt_call(cpu, calls[READ], 5, U(&guest->received), guest->file, UINT64_C(0),
+                           U(guest->readback), (uint64_t)PAYLOAD));
+            valid = guest->received == PAYLOAD && lab_session_valid(guest->readback, i);
+        }
+        rt_call(cpu, calls[CLOSE], 1, guest->file);
+        if (!valid) return 0;
+        generation = i;
+    }
+    if (!!generation != restore_profile) return 0;
+    if (generation < SESSION_LIMIT) {
+        lab_session_advance(guest->payload, guest->readback, generation);
+        snprintf(guest->path, sizeof(guest->path), "save:/session%u.bin", generation + 1);
+#ifdef LAB_KERNEL_PS4_STORAGE
+        atomic_store(&armed_interruption, interruption);
+#endif
+        commit_save_file(cpu, guest);
+#ifdef LAB_KERNEL_PS4_STORAGE
+        CHECK(!interruption);
+#endif
+        open_save_file(cpu, guest);
+        read_file(cpu, guest);
+        rt_call(cpu, calls[CLOSE], 1, guest->file);
+        printf("PASS session resumed=%u committed=%u\n", generation, generation + 1);
+    } else {
+        puts("PASS session complete read-only");
+    }
+    return 1;
+}
+#endif
+
 void lab_kernel16_storage_run(Cpu *cpu) {
     CHECK(svc(cpu, 0x10, 0, 0, 0, 0) == 0);
     GuestStorage *guest = mem_kernel_alloc(sizeof(*guest), LAB_VM16_PAGE);
@@ -214,7 +263,7 @@ void lab_kernel16_storage_run(Cpu *cpu) {
             strcpy(guest->path, "save:/added.bin");
             guest->payload[0] ^= 0xff;
 #ifdef LAB_KERNEL_PS4_STORAGE
-            atomic_store(&armed_interruption, interruption);
+            if (!lab_run_session) atomic_store(&armed_interruption, interruption);
 #endif
             commit_save_file(cpu, guest);
 #ifdef LAB_KERNEL_PS4_STORAGE
@@ -254,6 +303,12 @@ void lab_kernel16_storage_run(Cpu *cpu) {
             rt_call(cpu, calls[CLOSE], 1, guest->file);
         }
     }
+#ifdef LAB_SYNTHETIC_LOADER
+    if (lab_run_session && !session(cpu, guest)) {
+        lab_rejected_session = 1;
+        puts("REJECT session snapshot");
+    }
+#endif
     rt_call(cpu, calls[UNMOUNT], 1, U(guest->mount));
     CHECK(!fs_save_busy());
     mem_kernel_free(stack, STACK_BYTES);

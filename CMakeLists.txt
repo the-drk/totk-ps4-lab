@@ -1352,10 +1352,20 @@ if(TOTK_PC_SOURCE)
                 target_compile_options(${target} PRIVATE -Wall -Wextra -Werror
                     -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
                 target_sources(${target} PRIVATE tests/runtime_kernel16_loader.c
+                    tests/runtime_kernel16_session.c src/experimental/media_session.c
+                    src/experimental/media_pcm.c src/experimental/pad_report.c
                     src/experimental/module_manifest.c src/experimental/module_symbols.c
                     src/experimental/romfs_index.c src/experimental/resource_cache.c
                     src/experimental/native_image16.c src/experimental/native_layout16.c)
                 target_compile_definitions(${target} PRIVATE LAB_PINNED_KERNEL=1 LAB_SYNTHETIC_LOADER)
+                set(session_options "")
+                if(variant STREQUAL "integrated_serialized")
+                    set(session_options --ps4-storage)
+                endif()
+                add_test(NAME upstream_runtime_kernel16_${variant}_session COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_runtime_kernel16_session.py"
+                    --executable $<TARGET_FILE:${target}> ${session_options})
+                set_tests_properties(upstream_runtime_kernel16_${variant}_session PROPERTIES TIMEOUT 120)
                 set(loader_options "")
                 if(TOTK_LAB_HOST_ZSTD)
                     target_sources(${target} PRIVATE src/experimental/native_zstd16.c)

@@ -273,6 +273,10 @@ interruption follows a successful directory sync. These process-exit cases
 exercise recovery with persisted host filesystem state. Console power-loss
 durability is a separate gate.
 
+The [session recovery tests](M9-M10-REHEARSAL.md#pinned-kernel-session-recovery)
+exercise the same publication boundary while restoring and advancing
+synthetic input, cursor and audio state across three dispatch modes.
+
 ## Hosted lazy thread-stack backing model
 
 The PS4 reference platform layer asks the kit to back thread stacks of 32 MiB
@@ -294,7 +298,7 @@ backing or fault behavior.
 ## Hosted workflow
 
 `runtime-dispatch.yml` uses Clang at `-O0/-O2/-O3`, each with and without ASan/UBSan.
-Each lane repeats 51 contracts ten times, then runs the million-call
+Each lane repeats 55 contracts ten times, then runs the million-call
 chain with a 256 KiB native stack. A separate TSan lane tests dispatcher readers
 without intentional fork/fault probes; static analysis checks the adapter.
 Pinned source bytes remain unchanged. One source-specific warning exception

@@ -16,7 +16,7 @@ REQUIRED = {f"upstream_runtime_{unit}_{profile}_{mode}"
     "upstream_runtime_kernel16_ps4_storage_after_ready",
     *(f"upstream_runtime_kernel16_{variant}_{case}"
       for variant in ("integrated", "integrated_serialized")
-      for case in ("mode_0", "mode_1", "mode_2", "restart", "inherit", "loader")),
+      for case in ("mode_0", "mode_1", "mode_2", "restart", "inherit", "loader", "session")),
     "upstream_runtime_kernel16_inherit_baseline", "upstream_runtime_kernel16_inherit_backport",
     *(f"upstream_runtime_reroute16_mode_{mode}" for mode in range(3)),
     "upstream_runtime_reroute16_failure_contract",
@@ -67,8 +67,10 @@ def main():
               args.build / "fs_host_recovery_candidate.c",
               root / "tools/check_runtime_kernel16_restart.py",
               root / "tools/check_runtime_kernel16_loader.py", root / "tests/runtime_kernel16_loader.h",
+              root / "tools/check_runtime_kernel16_session.py", root / "tests/runtime_kernel16_session.h",
               *(root / f"src/experimental/{unit}.{ext}"
-                for unit in ("module_manifest", "module_symbols", "romfs_index", "resource_cache")
+                for unit in ("module_manifest", "module_symbols", "romfs_index", "resource_cache",
+                             "media_pcm", "media_session", "pad_report")
                 for ext in ("c", "h")),
               root / "src/platform/file_length.h",
               root / "patches/kernel-inherit-range-check.patch",
