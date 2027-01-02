@@ -14,12 +14,14 @@ timing repeatability open. [Console evidence](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30
 - [ ] M2 Required services, dependency provenance and console save safety.
   - [x] PS4 rename, replacement and directory sync. Hosted graphics input inventory and drift tests.
   - [x] [121 adapter providers, refreshed object audit and import classification](PLATFORM-SERVICE-COMPLETION.md#m2-build-checks).
+  - [x] [Hosted codec header and shared-library inventory](M8-M9-BRINGUP.md#native-packet-playback-and-vulkan-verification).
   - [ ] Crash reporting integration, reviewed PS4 dependency and import baselines, native service and recovery runs, atomic no-replace and durability.
 - [ ] M3 Production memory integration and hardware validation (M1, M2).
   - [x] Hosted watched writes into overlapping linear textures with rejected batch retry.
 - [ ] M4 Production kernel and scheduling (M2, M3).
   - [x] [Hosted thread retirement, epoch resets and dispatch in the expanded native runner](ANTIGRAVITY-PS4-TEST.md#diagnostic-journals).
 - [ ] M5 Loader, storage and complete runtime link (M3, M4).
+  - [x] [Bounded read-order prediction and waste accounting](M5-M6-BRINGUP.md#learned-resource-order).
   - [x] Hosted atomic replacement and backup recovery using platform files.
 - [ ] M6 Graphics capability and draw benchmark (M1, M2).
   - [x] [PS4 VideoOut 30-minute run, flips and color readback](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30-minute-videoout-result).
@@ -31,10 +33,13 @@ timing repeatability open. [Console evidence](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30
   - [x] [Hosted GPU block rendering for BC1 and BC3, including partial mip edges](M5-M6-BRINGUP.md#m7-gpu-block-render-passes).
   - [x] [Prioritized warmup admission under full-queue pressure](M5-M6-BRINGUP.md#m7-pipeline-warmup-under-queue-pressure).
   - [x] [Vulkan texture upload retry after injected submission rejection](M5-M6-BRINGUP.md#m7-texture-upload-retry).
+  - [x] Hosted resource-driven pipeline promotion and decoded VP9 texture readback.
   - [ ] Production replay, guest resource lifetime and PS4 RADV qualification.
 - [ ] M8 Controller, audio, video and services (M2, M4).
+  - [x] [Native hosted Opus and VP9 decoding with audio-paced Vulkan replay](M8-M9-BRINGUP.md#native-packet-playback-and-vulkan-verification).
   - [x] [Hosted stereo buffer ownership and simulated 30-minute input and media session](M8-M9-BRINGUP.md#buffer-ownership-and-extended-playback).
 - [ ] M9 Private boot through B13 (M5, M7, M8).
+  - [x] [Pinned kernel sessions drain device-sized audio buffers before saving](M9-M10-REHEARSAL.md#pinned-kernel-session-recovery).
   - [x] [Three hosted synthetic launches with checkpoint timings, save and reload](M9-M10-REHEARSAL.md#m9-hosted-boot-session).
 - [ ] M10 Correct gameplay for 60 minutes (M9).
   - [x] [Accelerated input and clock replay plus paired observation checker](M9-M10-REHEARSAL.md#m10-paired-observation-sheets).

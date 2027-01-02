@@ -5,6 +5,7 @@ set(TOTK_PC_SOURCE "" CACHE PATH "Pinned PC reference for asset-free contract ch
 
 option(TOTK_LAB_PS4 "Build the asset-free PS4 platform probe" OFF)
 option(TOTK_LAB_HOST_ZSTD "Build the hosted Zstandard resource contract" OFF)
+option(TOTK_LAB_NATIVE_CODECS "Hosted libopus/libvpx playback and optional Vulkan replay" OFF)
 option(TOTK_LAB_HOST_MEDIA_CODECS "Exercise generated Opus/VP9 fixtures through FFmpeg" OFF)
 option(TOTK_LAB_HOST_VULKAN "Build the offscreen Vulkan draw probe" OFF)
 option(TOTK_LAB_PS4_VULKAN "Build the offscreen draw probe with ps4-kit RADV" OFF)
@@ -327,6 +328,22 @@ else()
         "$<TARGET_FILE:boot_checkpoint_contract>"
         "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_boot_checkpoints.py")
     set_tests_properties(hosted_media_session_contract hosted_boot_checkpoint_contract PROPERTIES TIMEOUT 15)
+    if(TOTK_LAB_NATIVE_CODECS)
+        find_path(LAB_OPUS_INCLUDE_DIR opus/opus.h REQUIRED)
+        find_path(LAB_VPX_INCLUDE_DIR vpx/vpx_decoder.h REQUIRED)
+        find_library(LAB_OPUS_LIBRARY opus REQUIRED)
+        find_library(LAB_VPX_LIBRARY vpx REQUIRED)
+        add_library(lab_codec_fixture STATIC tests/codec_fixture.c src/experimental/codec_session.c
+            src/experimental/audio_grain.c src/experimental/media_pcm.c src/experimental/media_session.c)
+        target_include_directories(lab_codec_fixture PUBLIC src/experimental)
+        target_include_directories(lab_codec_fixture SYSTEM PRIVATE "${LAB_OPUS_INCLUDE_DIR}" "${LAB_VPX_INCLUDE_DIR}")
+        target_compile_options(lab_codec_fixture PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
+        target_link_libraries(lab_codec_fixture PRIVATE "${LAB_OPUS_LIBRARY}" "${LAB_VPX_LIBRARY}")
+        add_executable(codec_contract tests/codec_contract.c)
+        target_link_libraries(codec_contract PRIVATE lab_codec_fixture)
+        add_test(NAME hosted_media_native_contract COMMAND codec_contract)
+        set_tests_properties(hosted_media_native_contract PROPERTIES TIMEOUT 30)
+    endif()
     if(TOTK_LAB_HOST_MEDIA_CODECS)
         find_program(LAB_FFMPEG ffmpeg REQUIRED)
         find_program(LAB_FFPROBE ffprobe REQUIRED)
@@ -405,8 +422,13 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
         list(APPEND draw_probe_targets vulkan_draw_kit_contract)
         foreach(target IN LISTS draw_probe_targets)
             target_link_libraries(${target} PRIVATE Vulkan::Vulkan Threads::Threads)
+            if(TOTK_LAB_NATIVE_CODECS)
+                target_link_libraries(${target} PRIVATE lab_codec_fixture)
+                target_compile_definitions(${target} PRIVATE LAB_VIDEO_REPLAY)
+            endif()
             target_compile_definitions(${target} PRIVATE LAB_HOST_REPLAY_THREADS LAB_HOST_PIPELINE_CACHE)
-            target_sources(${target} PRIVATE src/experimental/pipeline_cache_file.c)
+            target_sources(${target} PRIVATE src/experimental/pipeline_cache_file.c
+                src/experimental/romfs_index.c src/experimental/resource_cache.c)
             if(EXISTS "${TOTK_PC_SOURCE}/runtime/platform/platform.h")
                 target_compile_definitions(${target} PRIVATE LAB_PERSISTENT_PIPELINE_CACHE)
                 target_include_directories(${target} SYSTEM PRIVATE "${TOTK_PC_SOURCE}/runtime/platform")
@@ -1372,6 +1394,7 @@ if(TOTK_PC_SOURCE)
                     -march=btver2 -mno-avx2 -mno-fma -fno-strict-aliasing)
                 target_sources(${target} PRIVATE tests/runtime_kernel16_loader.c
                     tests/runtime_kernel16_session.c src/experimental/media_session.c
+                    src/experimental/audio_grain.c
                     src/experimental/media_pcm.c src/experimental/pad_report.c
                     src/experimental/module_manifest.c src/experimental/module_symbols.c
                     src/experimental/romfs_index.c src/experimental/resource_cache.c

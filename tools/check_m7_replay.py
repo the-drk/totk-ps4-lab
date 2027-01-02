@@ -23,6 +23,7 @@ PS4_REQUIRED = (
     "PASS dirty texture rectangle and clean resident replay",
 )
 REQUIRED = PS4_REQUIRED + (
+    "PASS resource-driven pipeline promotion: learned_bytes=16 wasted=0 promotions=1",
     "PASS pinned NVN texel entry points and cache-driven Vulkan upload",
     "PASS Vulkan pipeline cache file roundtrip and readback",
     "PASS rendered RGBA to BC1 through NVN storage and Vulkan sampling",

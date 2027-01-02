@@ -89,7 +89,7 @@ int main(void) {
     puts("PASS resource replay verifies every read against the backing file");
 
     // Compare read-ahead policies on a strided sequence with a small cache.
-    const uint32_t small_capacity = ENTRY_BYTES * 3;
+    const uint32_t small_capacity = ENTRY_BYTES * 4;
     const unsigned stride_ids[] = {100, 102, 104, 106};
     LabResourceCache one, ahead;
     lab_resource_cache_init(&one, BUILD, LAB_RESOURCE_READ_ONE, small_capacity);
@@ -107,6 +107,49 @@ int main(void) {
         && ahead.backing_bytes > one.backing_bytes);
     CHECK(one.hits == 0 && ahead.hits == 0);
     puts("PASS resource read-ahead comparison measures extra strided reads");
+
+    // Learn the non-sequential trace twice, reclaim bytes between runs,
+    // then measure one cold replay against the demand-only policy above.
+    LabResourceCache learned;
+    lab_resource_cache_init(&learned, BUILD, LAB_RESOURCE_LEARN_ORDER, 4 * ENTRY_BYTES);
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        uint64_t start_bytes = learned.backing_bytes, misses = learned.misses;
+        for (unsigned i = 0; i < 4; ++i) {
+            CHECK(lab_resource_read(&learned, BUILD, &manifest, backing, sizeof(backing),
+                stride_ids[i], out, sizeof(out)) == LAB_RESOURCE_OK);
+            CHECK(!memcmp(out, backing + 2 * i * ENTRY_BYTES, ENTRY_BYTES));
+        }
+        CHECK(learned.backing_bytes - start_bytes == one.backing_bytes);
+        CHECK(learned.misses - misses == (pass == 2 ? 1u : 4u));
+        lab_resource_sequence_end(&learned);
+        CHECK(lab_resource_cache_reclaim(&learned, 0) == 4 * ENTRY_BYTES);
+        lab_resource_cache_reclaim(&learned, 4 * ENTRY_BYTES);
+    }
+    CHECK(learned.useful_prefetch_bytes == 48 && learned.prefetched_bytes == 48);
+    CHECK(learned.wasted_prefetch_bytes == 0);
+    // Damage to a prediction must not poison the successful demand read.
+    backing[2 * ENTRY_BYTES] ^= 1;
+    CHECK(lab_resource_read(&learned, BUILD, &manifest, backing, sizeof(backing),
+        100, out, sizeof(out)) == LAB_RESOURCE_OK && learned.prefetched_bytes == 48);
+    CHECK(lab_resource_read(&learned, BUILD, &manifest, backing, sizeof(backing),
+        102, out, sizeof(out)) == LAB_RESOURCE_MISMATCH);
+    backing[2 * ENTRY_BYTES] ^= 1;
+    // A cache hit may drive a prediction. A divergent successor wastes one entry.
+    CHECK(lab_resource_read(&learned, BUILD, &manifest, backing, sizeof(backing),
+        100, out, sizeof(out)) == LAB_RESOURCE_OK && learned.prefetched_bytes == 64);
+    CHECK(lab_resource_read(&learned, BUILD, &manifest, backing, sizeof(backing),
+        107, out, sizeof(out)) == LAB_RESOURCE_OK);
+    CHECK(lab_resource_cache_reclaim(&learned, 0) == 48 && learned.wasted_prefetch_bytes == 16);
+    lab_resource_sequence_end(&learned);
+    lab_resource_cache_reclaim(&learned, 16);
+    CHECK(lab_resource_read(&learned, BUILD, &manifest, backing, sizeof(backing),
+        102, out, sizeof(out)) == LAB_RESOURCE_OK && learned.prefetched_bytes == 64);
+    CHECK(lab_resource_cache_retained(&learned) == 16);
+    lab_resource_cache_init(&learned, OTHER_BUILD, LAB_RESOURCE_LEARN_ORDER, 64);
+    LabResourceManifest updated = {OTHER_BUILD, entries, RESOURCES};
+    CHECK(lab_resource_read(&learned, OTHER_BUILD, &updated, backing, sizeof(backing),
+        102, out, sizeof(out)) == LAB_RESOURCE_OK && learned.prefetched_bytes == 0);
+    puts("PASS learned read order: cold_misses=4 replay_misses=1 useful=48 divergent_waste=16");
 
     // Sequential replay: read-ahead turns later requests into cache hits.
     LabResourceCache seq_one, seq_ahead;

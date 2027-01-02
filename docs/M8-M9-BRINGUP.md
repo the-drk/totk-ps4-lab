@@ -30,6 +30,51 @@ ctest --test-dir build/media -R '^hosted_(media_(session|codec)|boot_checkpoint)
 
 The codec lane needs FFmpeg and FFprobe with Opus and VP9 enabled.
 
+### Native packet playback and Vulkan verification
+
+The optional Linux target links libopus and libvpx directly. A host fixture
+encodes two seconds of silent stereo and 60 moving 64×64 color tile images
+in memory. It submits lossless VP9 key and inter frames and 101 Opus packets.
+The decoder accepts trusted lab packets, one visible 8-bit I420 picture at a
+time. It handles plane strides, uses studio-range BT.601 conversion and
+checks the RGBA bytes against eight fixed colors. Container parsing, seeking,
+multiple pending pictures and other color spaces remain outside this test.
+
+Opus lookahead and end padding are trimmed before the audio adapter.
+A successful device call retires the preceding buffer. A null drain retires
+the final one. At 48 kHz the run retires 375 buffers of 256 stereo frames
+each. Video deadlines advance by 1,600 samples. The largest observed
+rounding delay is 192 samples (4 ms) on this simulated clock. Packet time,
+wall time and acoustic latency are separate quantities.
+
+The negative cases cover invalid dimensions, a truncated first picture,
+impossible trim counts, busy picture storage, failed device and display
+calls, double drain and a deadline beyond the stream. A 257-frame control
+requires two buffers. Only the first frame of the second counts toward
+the media clock. The other 255 silent frames cannot release a later picture.
+
+With libopus and libvpx development files available, run the following from
+the repository root. The inventory command targets trusted Linux Ninja
+builds with shared libraries. It compares the loaded files with the CMake
+selection, then hashes both libraries, the codec headers found in Ninja
+dependencies and the test binary. It does not establish PS4 provenance.
+
+```bash
+cmake -S . -B build/codec -G Ninja -DTOTK_LAB_NATIVE_CODECS=ON
+cmake --build build/codec --target codec_contract
+ctest --test-dir build/codec -R '^hosted_media_native_contract$' --output-on-failure
+python3 tools/host_codec_inputs.py --build build/codec
+```
+
+Add `-DTOTK_LAB_NATIVE_CODECS=ON` to the hosted Vulkan configuration to
+exercise both loaders. The pinned texture configuration writes each decoded
+picture through NVN, stages the dirty texture, samples it in a Vulkan compute
+dispatch and waits for the fence before comparing every byte. Two descriptor
+slots alternate. Each run checks 983,040 bytes of GPU output. CI requires the
+video result for cold, warm, damaged and unwritable driver caches. Use
+`python3 tools/host_codec_inputs.py --build build/vulkan --vulkan` for that
+configuration. The console targets do not link host encoders or decoders.
+
 ### Controller motion calibration and rumble
 
 `pad_motion_contract` checks a hosted model for the DualShock 4 motion and

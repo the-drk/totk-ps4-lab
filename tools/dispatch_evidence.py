@@ -70,7 +70,7 @@ def main():
               root / "tools/check_runtime_kernel16_session.py", root / "tests/runtime_kernel16_session.h",
               *(root / f"src/experimental/{unit}.{ext}"
                 for unit in ("module_manifest", "module_symbols", "romfs_index", "resource_cache",
-                             "media_pcm", "media_session", "pad_report")
+                             "media_pcm", "media_session", "pad_report", "audio_grain")
                 for ext in ("c", "h")),
               root / "src/platform/file_length.h",
               root / "patches/kernel-inherit-range-check.patch",

@@ -118,7 +118,7 @@ jobs:
       - name: Fetch exact read-only PC reference
         run: python3 tools/lab.py fetch pc-recomp
       - name: Install hosted resource and media tools
-        run: sudo apt-get update && sudo apt-get install -y libzstd-dev ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y libzstd-dev ffmpeg libopus-dev libvpx-dev
       - name: Compile and test Jaguar platform subset with sanitizers
         run: |
           python3 tools/check_host_cpu.py
@@ -126,7 +126,7 @@ jobs:
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" \
             -DTOTK_LAB_HOST_ZSTD=ON \
-            -DTOTK_LAB_HOST_MEDIA_CODECS=ON \
+            -DTOTK_LAB_HOST_MEDIA_CODECS=ON -DTOTK_LAB_NATIVE_CODECS=ON \
             -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
             -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
           python3 tools/check_evidence_coverage.py --build build/contracts
@@ -136,8 +136,9 @@ jobs:
           sha256sum "$zstd_headers/zstd.h" "$zstd_library" > build/contracts/zstd-inputs.sha256
           { ffmpeg -version && ffprobe -version; } > build/contracts/media-tools.txt
           cmake --build build/contracts --parallel 2
+          python3 tools/host_codec_inputs.py --build build/contracts
           ctest --test-dir build/contracts --output-on-failure
-          ctest --test-dir build/contracts -R '^hosted_(media_(session|codec)|boot_checkpoint)_contract$' \
+          ctest --test-dir build/contracts -R '^hosted_(media_(session|codec|native|device)|boot_checkpoint)_contract$' \
             --no-tests=error --output-on-failure --output-junit media-boot-contracts.xml
           ctest --test-dir build/contracts -R '^hosted_readable_contract$' --no-tests=error \
             --output-on-failure
@@ -243,6 +244,7 @@ jobs:
             build/contracts/feedback-bounds-contract.xml
             build/contracts/feedback-split-contract.xml
             build/contracts/media-tools.txt
+            build/contracts/codec-inputs.json
             build/contracts/Testing/Temporary/LastTest.log
           retention-days: 14
   graphics:
@@ -251,7 +253,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install hosted Vulkan dependencies
-        run: sudo apt-get update && sudo apt-get install -y libvulkan-dev mesa-vulkan-drivers glslang-tools vulkan-validationlayers
+        run: sudo apt-get update && sudo apt-get install -y libopus-dev libvpx-dev libvulkan-dev mesa-vulkan-drivers glslang-tools vulkan-validationlayers
       - name: Fetch pinned NVN sources and VMA header
         run: |
           python3 tools/lab.py fetch pc-recomp
@@ -262,8 +264,9 @@ jobs:
       - name: Run offscreen draws under Vulkan validation
         run: |
           cmake -S . -B build/vulkan -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-            -DTOTK_LAB_HOST_VULKAN=ON -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DLAB_VMA_HEADER_DIR="$PWD/build/vma"
+            -DTOTK_LAB_HOST_VULKAN=ON -DTOTK_LAB_NATIVE_CODECS=ON -DTOTK_PC_SOURCE="$PWD/refs/pc-recomp" -DLAB_VMA_HEADER_DIR="$PWD/build/vma"
           cmake --build build/vulkan --target vulkan_draw_probe vulkan_draw_kit_contract vulkan_present_probe
+          python3 tools/host_codec_inputs.py --build build/vulkan --vulkan
           sha256sum refs/pc-recomp/runtime/{nvn_api_obj,nvn_tex,tex_deswizzle}.c build/vma/vk_mem_alloc.h > build/vulkan/nvn-inputs.sha256
           lvp_icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
           test "${#lvp_icds[@]}" -eq 1 && test -f "${lvp_icds[0]}"
@@ -279,7 +282,7 @@ jobs:
           loader_path="$(ldd build/vulkan/vulkan_draw_probe | awk '$1 == "libvulkan.so.1" {print $3}')"
           sha256sum "$VK_DRIVER_FILES" "$driver_path" "$loader_path" "$(command -v clang)" \
             "$(command -v glslangValidator)" >> build/vulkan/nvn-inputs.sha256
-          dpkg-query -W libvulkan-dev mesa-vulkan-drivers glslang-tools vulkan-validationlayers \
+          dpkg-query -W libopus-dev libvpx-dev libvulkan-dev mesa-vulkan-drivers glslang-tools vulkan-validationlayers \
             > build/vulkan/vulkan-packages.txt
           export VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation
           export VK_LAYER_ENABLES=VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT
@@ -304,6 +307,10 @@ jobs:
             test -d "$TOTK_LAB_PIPELINE_CACHE"
             test -z "$(find "$cache_dir" -maxdepth 1 -name 'blocked-pipeline.bin.*.tmp' -print)"
             python3 tools/check_m7_replay.py "$cache_dir/"*.log
+            for log in "$cache_dir/"*.log; do
+              grep -qx 'PASS native Opus/VP9 playback: retired=96000 pictures=60 grains=375 max_lag=192' "$log"
+              grep -qx 'PASS audio-paced VP9 Vulkan replay: frames=60 bytes=983040' "$log"
+            done
             if grep -E 'Validation Error|VUID-|SYNC-HAZARD' "$cache_dir/"*.log; then exit 1; fi
             if grep -q 'host_memory_import=PASS$' "$cache_dir/cold.log"; then
               env -u TOTK_LAB_PIPELINE_CACHE TOTK_LAB_REJECT_HOST_IMPORT=1 \
@@ -340,6 +347,7 @@ jobs:
             build/vulkan/draw-probe.xml
             build/vulkan/nvn-inputs.sha256
             build/vulkan/vulkan-packages.txt
+            build/vulkan/codec-inputs.json
             build/vulkan/cache.*/*.log
             build/vulkan/Testing/Temporary/LastTest.log
           retention-days: 14

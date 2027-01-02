@@ -1619,6 +1619,94 @@ static VkPipelineCache reload_driver_cache(VkDevice device, VkPipelineCache sour
 }
 #endif
 
+#ifdef LAB_HOST_PIPELINE_CACHE
+#include "romfs_index.h"
+// Train on two successful traversals, then reclaim every byte. Only a
+// generation-checked read of both dependencies can announce a recipe.
+static void hint_replay_pipeline(LabPipelineWarmup *warmup, const LabPipelineKey *recipe,
+                                 const uint64_t state[2]) {
+    const LabRomfsSourceEntry files[] = {
+        {"tex/shader-id", 0, 8}, {"other", 8, 8}, {"tex/state", 16, 16}
+    };
+    uint8_t data[32] = {0};
+    memcpy(data, &recipe->shader, 8);
+    memcpy(data + 16, state, 16);
+    LabRomfsIndex index = {0};
+    REQUIRE(lab_romfs_index_build(&index, data, sizeof(data), recipe->build, files, 3)
+        == LAB_ROMFS_OK);
+    index.cache.policy = LAB_RESOURCE_LEARN_ORDER;
+    for (unsigned pass = 0; pass < 3; ++pass) {
+        lab_resource_sequence_end(&index.cache);
+        lab_resource_cache_reclaim(&index.cache, 0);
+        lab_resource_cache_reclaim(&index.cache, 24);
+        size_t bytes;
+        uint64_t shader;
+        uint8_t fixed[16];
+        REQUIRE(lab_romfs_index_read_cached(&index, data, sizeof(data), recipe->build,
+            files[0].path, (uint8_t *)&shader, sizeof(shader), &bytes) == LAB_ROMFS_OK && bytes == 8);
+        if (pass == 2) {
+            REQUIRE(index.cache.prefetched_bytes == 16);
+            REQUIRE(lab_romfs_index_read_cached(&index, data, sizeof(data), recipe->build + 1,
+                files[2].path, fixed, sizeof(fixed), &bytes) == LAB_ROMFS_STALE);
+            data[16] ^= 1;
+            REQUIRE(lab_romfs_index_read_cached(&index, data, sizeof(data), recipe->build,
+                files[2].path, fixed, sizeof(fixed), &bytes) == LAB_ROMFS_CORRUPT);
+            data[16] ^= 1;
+        }
+        REQUIRE(lab_romfs_index_read_cached(&index, data, sizeof(data), recipe->build,
+            files[2].path, fixed, sizeof(fixed), &bytes) == LAB_ROMFS_OK && bytes == 16);
+        if (pass == 2) {
+            LabPipelineKey key = lab_pipeline_key(recipe->build, recipe->driver,
+                shader, lab_pipeline_hash_bytes(fixed, bytes));
+            REQUIRE(lab_pipeline_warmup_request(warmup, &key, LAB_PIPELINE_RESOURCE_HINT));
+        }
+    }
+    REQUIRE(index.cache.hits == 1 && index.cache.misses == 5 &&
+        index.cache.useful_prefetch_bytes == 16 && !index.cache.wasted_prefetch_bytes &&
+        index.cache.backing_bytes == 72);
+}
+#endif
+
+#ifdef LAB_VIDEO_REPLAY
+#include "codec_fixture.h"
+typedef struct {
+    const Probe *probe;
+    LabTextureCache *cache;
+    ReplaySlot *slots;
+    VkPipeline pipeline;
+    VkPipelineLayout layout;
+    unsigned frames;
+} VideoReplay;
+
+static bool replay_video(void *context, const uint8_t *rgba, size_t bytes,
+                         uint64_t pts, uint64_t retired) {
+    VideoReplay *video = context;
+    ReplaySlot *slot = &video->slots[video->frames % REPLAY_SLOTS];
+    REQUIRE(bytes == PIXEL_BYTES && retired >= pts && retired - pts < LAB_GRAIN);
+    // Both slots were retired by the descriptor test. Each subsequent picture
+    // waits for readback before its source, descriptors or staging may be reused.
+    VK_CHECK(vkResetFences(video->probe->device, 1, &slot->fence));
+    memcpy(slot->guest_linear, rgba, bytes);
+    const LabTextureRect full = {0, 0, SIDE, SIDE};
+    ReplayDirtyContext dirty = {video->cache, replay_address(slot)};
+#ifdef LAB_PINNED_NVN_TEXTURE
+    lab_nvn_replay_texture_copy(slot->guest_blocked, slot->guest_linear, SIDE * 4u,
+        full, false, mark_replay_dirty, &dirty);
+#else
+    mark_replay_dirty(&dirty, &full);
+#endif
+    const ReplayUpload upload = prepare_replay_upload(video->cache, slot);
+    REQUIRE(upload.count == 1 && upload.bytes == bytes);
+    record_replay_frame(video->probe, slot, video->pipeline, video->layout,
+        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &upload);
+    VK_CHECK(submit_replay(video->probe, video->cache, slot, false));
+    verify_replay_frame(video->probe, video->cache, slot, video->frames);
+    REQUIRE(!memcmp(slot->readback_pixels, rgba, bytes));
+    ++video->frames;
+    return true;
+}
+#endif
+
 static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     VkDescriptorSetLayoutBinding bindings[2] = {
         {.binding = 0, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
@@ -1667,7 +1755,14 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     hint.state = recipe_key.state ^ (LAB_PIPELINE_WARMUP_QUEUE + 1);
     REQUIRE(!lab_pipeline_warmup_request(&warmup, &hint, LAB_PIPELINE_PREDICTED));
     REQUIRE(lab_pipeline_warmup_request(&warmup, &hint, LAB_PIPELINE_RESOURCE_HINT));
+#ifdef LAB_HOST_PIPELINE_CACHE
+    hint_replay_pipeline(&warmup, &recipe_key, state_fields);
+#endif
     REQUIRE(lab_pipeline_warmup_enqueue(&warmup, &recipe_key));
+#ifdef LAB_HOST_PIPELINE_CACHE
+    REQUIRE(warmup.promoted == 1 && warmup.coalesced == 1);
+    lab_probe_puts("PASS resource-driven pipeline promotion: learned_bytes=16 wasted=0 promotions=1");
+#endif
     LabPipelineKey queued_key = {0};
     REQUIRE(lab_pipeline_warmup_next(&warmup, &queued_key));
     REQUIRE(queued_key.build == recipe_key.build && queued_key.driver == recipe_key.driver &&
@@ -2006,6 +2101,13 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
         REPLAY_SLOTS, patch_upload.count, patch_upload.bytes, clean_upload.count);
 #ifdef LAB_HOST_REPLAY_THREADS
     lab_probe_puts("PASS independent replay recording threads and ordered queue submission");
+#endif
+
+#ifdef LAB_VIDEO_REPLAY
+    VideoReplay video = {probe, &textures, slots, pipeline, layout, 0};
+    lab_codec_fixture(replay_video, &video);
+    REQUIRE(video.frames == 60 && textures.uploads == 3 + video.frames && !textures.evictions);
+    lab_probe_puts("PASS audio-paced VP9 Vulkan replay: frames=60 bytes=983040");
 #endif
 
     for (unsigned i = 0; i < REPLAY_SLOTS; ++i) {

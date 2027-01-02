@@ -38,8 +38,8 @@ and evicts the oldest entry first.
 
 `resource_cache_contract` checks those rejections, verifies repeated reads
 against the backing oracle, compares read-ahead policies and shrinks the
-cache under pressure. On a strided sequence with a 48-byte cache, read-ahead
-reads 80 backing bytes instead of 64 because prefetched entries are not used.
+cache under pressure. On a strided sequence with a 64-byte cache, adjacent read-ahead
+reads 96 backing bytes instead of 64 because prefetched entries are not used.
 On a sequential sequence it turns later requests into hits. Shrinking an
 80-byte cache to 32 bytes reclaims 48 bytes and evicts three entries.
 Reading all five ids again matches the backing bytes and keeps retained
@@ -47,6 +47,25 @@ bytes at 32. The contract reports `before=80 after=32 reclaimed=48` and a
 final eviction count of eight after the re-reads.
 This is a synthetic model, not the private 1.4.3 layout, a runtime resource
 loader or a compressed-resource path.
+
+### Learned resource order
+
+The opt-in `LAB_RESOURCE_LEARN_ORDER` policy tracks 16 transitions in a
+fixed table. Two matching observations of a successor allow a single read
+into spare capacity. Collisions replace prediction history. Starting a new
+sequence retains history within one build. Rebuilding the index clears it.
+Demand reads still verify the current backing checksum, including on hits.
+
+| Four strided requests, 64-byte cache | Demand misses | Modeled backing bytes |
+| --- | ---: | ---: |
+| Demand only | 4 | 64 |
+| Adjacent read-ahead | 4 | 96 |
+| Learned order after two traversals and cache reclaim | 1 | 64 |
+
+The learned replay consumes all 48 prefetched bytes. A divergent trace
+wastes 16 bytes. The fixture checks corruption during prediction, capacity
+pressure and build changes. These counters model a small in-memory backing
+store. Disk latency, training amortization and production hit rates are open.
 
 ### Hosted save atomic publish
 
@@ -929,8 +948,12 @@ displacements, one required build and three requests deferred beyond the
 fixture's single warmup tick. Those synthetic requests expire with the
 fixture. The hosted replay verifier requires that marker in all four
 persistent-cache scenarios for each loader. This tests admission and replay
-correctness under pressure. A resource-event producer and console compilation
-latency measurements remain open.
+correctness under pressure. The hosted draw probe also reads a synthetic shader identity
+and state through the ROMFS cache. The state follows a non-adjacent read
+learned on two traversals. The probe rejects stale and damaged inputs before
+forming a hint from verified bytes. The required request promotes that same
+queued key once. It then creates and exercises the compute pipeline.
+Production resource events and console compilation latency remain open.
 
 ## M7 texture upload retry
 

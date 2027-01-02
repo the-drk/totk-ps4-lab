@@ -10,6 +10,7 @@
 enum {
     LAB_RESOURCE_MAX_ENTRY = 64,
     LAB_RESOURCE_CACHE_SLOTS = 8,
+    LAB_RESOURCE_TRANSITIONS = 16,
     LAB_RESOURCE_MAX_CAPACITY = LAB_RESOURCE_MAX_ENTRY * LAB_RESOURCE_CACHE_SLOTS,
 };
 
@@ -38,16 +39,22 @@ typedef enum {
 typedef enum {
     LAB_RESOURCE_READ_ONE,
     LAB_RESOURCE_READ_AHEAD,
+    LAB_RESOURCE_LEARN_ORDER,
 } LabResourcePolicy;
 
 typedef struct {
-    bool used;
+    bool used, prefetched;
     uint32_t id;
     uint32_t size;
     uint64_t checksum;
     uint64_t order;
     uint8_t data[LAB_RESOURCE_MAX_ENTRY];
 } LabResourceCacheSlot;
+
+typedef struct {
+    uint32_t from, to;
+    unsigned seen;
+} LabResourceTransition;
 
 typedef struct {
     uint64_t build;
@@ -58,6 +65,10 @@ typedef struct {
     uint64_t backing_reads, backing_bytes;
     uint64_t hits, misses, prefetched_bytes;
     uint64_t evictions, reclaimed_bytes;
+    uint64_t useful_prefetch_bytes, wasted_prefetch_bytes;
+    LabResourceTransition transitions[LAB_RESOURCE_TRANSITIONS];
+    uint32_t previous;
+    bool have_previous;
 } LabResourceCache;
 
 // FNV-1a over bytes. Entries bind their expected checksum to the build manifest.
@@ -65,6 +76,9 @@ uint64_t lab_resource_checksum(const uint8_t *data, size_t size);
 
 void lab_resource_cache_init(LabResourceCache *cache, uint64_t build,
     LabResourcePolicy policy, uint32_t capacity);
+
+// Stop learning across unrelated sequences. Retain predictions for this build.
+void lab_resource_sequence_end(LabResourceCache *cache);
 
 // Total bytes currently held by cached entries.
 uint32_t lab_resource_cache_retained(const LabResourceCache *cache);

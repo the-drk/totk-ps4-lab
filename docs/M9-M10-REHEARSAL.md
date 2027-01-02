@@ -59,7 +59,11 @@ ctest --test-dir build/dispatch -R '^upstream_runtime_kernel16_integrated.*_sess
 
 Three independent launches advance 36,000 updates each at a simulated
 30 Hz. Each launch decodes pad reports, advances a 64×64 visit map and
-queues and completes 1,600 silent stereo frames per update. The relocated
+paces updates at 1,600 stereo frames each. A segment sends 240,000 silent
+blocks of 240 frames through the same adapter as the device diagnostic.
+The simulated sink retires 225,000 buffers of 256 frames and drains before
+saving. The checker requires a maximum deadline delay of 192 samples and
+no additional output during the final read-only launch. The relocated
 module byte selects the direction change interval. A held button spans
 the first restart. Treating it as a new press would shift the subsequent
 path by one row.
@@ -80,8 +84,8 @@ After the rename, restart must advance directly to segment three. Both paths
 must converge on the same 108,000 updates and 172,800,000 stereo frames,
 with no pending transaction.
 
-These are accelerated host tests with synthetic reports and immediate PCM
-completions. They measure neither real-time playback nor frame rate. Hardware
+These are accelerated host tests with synthetic reports and simulated PCM
+retirement. They measure neither real-time playback nor frame rate. Hardware
 input, audio, graphics, power-loss recovery and private boot remain open.
 
 ## M10 paired observation sheets

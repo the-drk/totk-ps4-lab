@@ -38,6 +38,8 @@ static int oldest_slot(const LabResourceCache *cache) {
 }
 
 static void evict_slot(LabResourceCache *cache, unsigned index) {
+    if (cache->slots[index].prefetched)
+        cache->wasted_prefetch_bytes += cache->slots[index].size;
     cache->reclaimed_bytes += cache->slots[index].size;
     ++cache->evictions;
     cache->slots[index].used = false;
@@ -101,6 +103,7 @@ static void store_entry(LabResourceCache *cache, const LabResourceEntry *entry,
     }
     LabResourceCacheSlot *slot = &cache->slots[slot_index];
     slot->used = true;
+    slot->prefetched = false;
     slot->id = entry->id;
     slot->size = entry->size;
     slot->checksum = entry->checksum;
@@ -108,10 +111,31 @@ static void store_entry(LabResourceCache *cache, const LabResourceEntry *entry,
     memcpy(slot->data, source, entry->size);
 }
 
-static void prefetch_next(LabResourceCache *cache, const LabResourceManifest *manifest,
-    const uint8_t *backing, size_t backing_size, unsigned index) {
-    if (index + 1 >= manifest->count) return;
-    const LabResourceEntry *entry = &manifest->entries[index + 1];
+void lab_resource_sequence_end(LabResourceCache *cache) {
+    cache->have_previous = false;
+}
+
+// One predicted successor per bucket. A collision replaces the history,
+// never a demand entry. Two matching observations admit one speculative read.
+static const LabResourceEntry *observe(LabResourceCache *cache, const LabResourceManifest *manifest,
+                                       uint32_t id) {
+    if (cache->have_previous && cache->previous != id) {
+        LabResourceTransition *old = &cache->transitions[cache->previous % LAB_RESOURCE_TRANSITIONS];
+        if (old->seen && old->from == cache->previous && old->to == id)
+            old->seen = 2;
+        else
+            *old = (LabResourceTransition){cache->previous, id, 1};
+    }
+    cache->previous = id;
+    cache->have_previous = true;
+    const LabResourceTransition *next = &cache->transitions[id % LAB_RESOURCE_TRANSITIONS];
+    if (next->seen != 2 || next->from != id) return NULL;
+    return find_entry(manifest, next->to, NULL);
+}
+
+static void prefetch(LabResourceCache *cache, const LabResourceEntry *entry,
+    const uint8_t *backing, size_t backing_size) {
+    if (!entry) return;
     // Read-ahead uses unused slots and bytes only. The caller's output
     // capacity applies to the requested entry, independently of its neighbor.
     if (find_cached(cache, entry->id) >= 0 || free_slot(cache) < 0
@@ -120,6 +144,9 @@ static void prefetch_next(LabResourceCache *cache, const LabResourceManifest *ma
     if (validate_entry(entry, backing, backing_size, LAB_RESOURCE_MAX_ENTRY, &source)
         != LAB_RESOURCE_OK) return;
     store_entry(cache, entry, source);
+    int slot = find_cached(cache, entry->id);
+    if (slot < 0) return;
+    cache->slots[slot].prefetched = true;
     ++cache->backing_reads;
     cache->backing_bytes += entry->size;
     cache->prefetched_bytes += entry->size;
@@ -151,11 +178,18 @@ LabResourceResult lab_resource_read(LabResourceCache *cache, uint64_t active_bui
     LabResourceResult result = validate_entry(entry, backing, backing_size,
         out_capacity, &source);
     if (result != LAB_RESOURCE_OK) return result;
+    const LabResourceEntry *next = cache->policy == LAB_RESOURCE_LEARN_ORDER
+        ? observe(cache, manifest, id) : NULL;
     int cached = find_cached(cache, id);
     if (cached >= 0 && cache->slots[cached].size == entry->size
         && cache->slots[cached].checksum == entry->checksum) {
         memcpy(out, cache->slots[cached].data, entry->size);
+        if (cache->slots[cached].prefetched) {
+            cache->useful_prefetch_bytes += entry->size;
+            cache->slots[cached].prefetched = false;
+        }
         ++cache->hits;
+        prefetch(cache, next, backing, backing_size);
         return LAB_RESOURCE_OK;
     }
     ++cache->backing_reads;
@@ -163,7 +197,8 @@ LabResourceResult lab_resource_read(LabResourceCache *cache, uint64_t active_bui
     ++cache->misses;
     memcpy(out, source, entry->size);
     store_entry(cache, entry, source);
-    if (cache->policy == LAB_RESOURCE_READ_AHEAD)
-        prefetch_next(cache, manifest, backing, backing_size, index);
+    if (cache->policy == LAB_RESOURCE_READ_AHEAD && index + 1 < manifest->count)
+        next = &manifest->entries[index + 1];
+    prefetch(cache, next, backing, backing_size);
     return LAB_RESOURCE_OK;
 }

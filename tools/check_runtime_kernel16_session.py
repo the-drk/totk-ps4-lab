@@ -51,6 +51,9 @@ def exercise(executable, faults, fixture, shift, interruption):
                       else "PASS session complete read-only")
             if marker not in output.splitlines() or f"PASS kernel16 mode={mode} threads=39 cores=3 " not in output:
                 raise RuntimeError("Unexpected session generation or missing teardown")
+            audio = "PASS session audio blocks=240000 grains=225000 max_lag=192"
+            if output.splitlines().count(audio) != int(start < 3):
+                raise RuntimeError("Unexpected device retirement or read-only replay")
             if start < 3:
                 expected[f"session{start + 1}.bin"] = states[start]
             verify_files(save, expected)
