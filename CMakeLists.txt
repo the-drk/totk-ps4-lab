@@ -1159,7 +1159,8 @@ if(TOTK_PC_SOURCE)
                 "${TOTK_PC_SOURCE}/runtime/kernel.c" "${TOTK_PC_SOURCE}/runtime/hostfn.c"
                 "${TOTK_PC_SOURCE}/runtime/ipc.c" "${TOTK_PC_SOURCE}/runtime/fs_host.c")
             target_link_options(runtime_kernel16_contract PRIVATE -Wl,--gc-sections -Wl,--wrap=plat_file_pread)
-            target_sources(runtime_kernel16_contract PRIVATE src/platform/identity_posix.c)
+            target_sources(runtime_kernel16_contract PRIVATE src/platform/identity_posix.c
+                src/experimental/native_commit16.c)
             target_link_libraries(runtime_kernel16_contract PRIVATE ${CMAKE_DL_LIBS})
             target_compile_definitions(runtime_kernel16_contract PRIVATE LAB_PINNED_KERNEL=1)
             foreach(mode 0 1 2)

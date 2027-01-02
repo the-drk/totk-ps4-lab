@@ -52,7 +52,7 @@ def main():
     if host_controls != [{"case": name, "exit": 70, "diagnostic": text} for name, text in HOST_CASES.items()]:
         raise ValueError("Incomplete host registry fatal controls")
     native_units = ("native_arena16", "native_reroute16", "native_fs16", "native_vm16", "native_layout16", "native_image16",
-                    "native_dirty16", "native_invalidate16", "vm_epoch")
+                    "native_dirty16", "native_invalidate16", "native_commit16", "vm_epoch")
     adapters = ("memory_alloc", "fs_query", "file", "clock", "time", "sync",
                 "thread", "process", "alloc", "thread_identity")
     inputs = [reference / "runtime/dispatch.c", reference / "runtime/fs_host.c",

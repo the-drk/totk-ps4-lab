@@ -18,6 +18,7 @@ timing repeatability open. [Console evidence](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30
   - [ ] Crash reporting integration, reviewed PS4 dependency and import baselines, native service and recovery runs, atomic no-replace and durability.
 - [ ] M3 Production memory integration and hardware validation (M1, M2).
   - [x] Hosted watched writes into overlapping linear textures with rejected batch retry.
+  - [x] [Owned native-page commit provider exercised by the pinned kernel](RUNTIME-LINK-GAP.md#local-runtime-link-preflight).
 - [ ] M4 Production kernel and scheduling (M2, M3).
   - [x] [Hosted thread retirement, epoch resets and dispatch in the expanded native runner](ANTIGRAVITY-PS4-TEST.md#diagnostic-journals).
 - [ ] M5 Loader, storage and complete runtime link (M3, M4).

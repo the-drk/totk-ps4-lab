@@ -6,7 +6,7 @@
 #include "prof.h"
 #include "native_arena16.h"
 #include "native_reroute16.h"
-#include "native_vm16.h"
+#include "native_commit16.h"
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,7 +15,6 @@
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "kernel16 line %d: %s\n", __LINE__, #x); abort(); } } while (0)
 #define BOUND UINT64_C(5000000000)
 extern LabArena16 *kernel_arena;
-extern LabNativeVm16 *kernel_stack;
 extern int lab_dispatch_mode, lab_inherit_mode;
 void lab_kernel16_ipc(Cpu *cpu);
 void lab_kernel16_storage_init(const char *base, int restore);
@@ -246,7 +245,9 @@ static void guest(Cpu *c) {
     CHECK(main_cpu == c && plat_thread_id() == prof_main_tid);
     uint64_t base, bytes;
     kern_main_stack(&base, &bytes);
-    CHECK(base == mem_layout()->stack.base && bytes == mem_layout()->stack.size && c->sp == base + bytes);
+    RtRange stack = mem_layout()->stack;
+    CHECK(base == stack.base + LAB_VM16_PAGE && bytes == stack.size - LAB_VM16_PAGE);
+    CHECK(c->sp == stack.base + stack.size);
     check_context(c);
     c->x[4] = 27; c->x[5] = 0;
     CHECK(svc(c, 0x08, 0, ENTRY, 0, c->sp) == KERN_R_BAD_STATE && kern_threads_created() == 1);
@@ -370,8 +371,29 @@ int main(int argc, char **argv) {
     RtRange r = mem_layout()->kernel, stack = mem_layout()->stack;
     arena_controls(r);
     kernel_arena = lab_arena16_create(r.base, r.size);
-    kernel_stack = lab_vm16_reserve(stack.base, stack.size, 0);
-    CHECK(kernel_arena && kernel_stack && !plat_mem_commit(r.base, r.size));
+    LabNativeVm16 *kernel_stack = lab_vm16_reserve(stack.base, stack.size, 0);
+    LabNativeVm16 *scratch = lab_vm16_reserve(0, 2 * LAB_VM16_PAGE, 0);
+    CHECK(kernel_arena && kernel_stack && scratch);
+    LabNativeVm16 *duplicates[] = {scratch, scratch};
+    CHECK(!lab_commit16_bind(duplicates, 2));
+    CHECK(!plat_mem_commit(stack.base, LAB_VM16_PAGE));
+    LabNativeVm16 *regions[] = {scratch, kernel_stack};
+    CHECK(lab_commit16_bind(regions, 2) && !lab_commit16_bind(regions, 2));
+    CHECK(!plat_mem_commit(r.base, r.size));
+    CHECK(!plat_mem_commit(stack.base + 4096, LAB_VM16_PAGE));
+    CHECK(!plat_mem_commit(stack.base, 4096));
+    CHECK(!plat_mem_commit(stack.base + stack.size - LAB_VM16_PAGE, 2 * LAB_VM16_PAGE));
+    CHECK(!plat_mem_commit(UINT64_MAX - LAB_VM16_PAGE + 1, LAB_VM16_PAGE));
+    uintptr_t scratch_base = (uintptr_t)lab_vm16_base(scratch);
+    CHECK(plat_mem_commit(scratch_base + LAB_VM16_PAGE, LAB_VM16_PAGE));
+    unsigned char *sample = lab_vm16_base(scratch);
+    CHECK(!sample[LAB_VM16_PAGE]);
+    sample[LAB_VM16_PAGE] = 0x5a;
+    CHECK(!plat_mem_commit(scratch_base, 2 * LAB_VM16_PAGE));
+    CHECK(sample[LAB_VM16_PAGE] == 0x5a);
+    size_t guard_end;
+    CHECK(lab_vm16_state(scratch, 0, &guard_end) == LAB_VM16_RESERVED &&
+          guard_end == LAB_VM16_PAGE);
     blocking = hostfn_register("_ZN2nn2fsLabWait", host_wait);
     lab_kernel16_storage_init(argc == 4 ? argv[3] : NULL, restore);
     hostfn_seal();
@@ -387,7 +409,14 @@ int main(int argc, char **argv) {
     kern_handle_close(main_handle); // terminal teardown, no subsequent guest launch
     LabArenaStats16 stats = lab_arena16_stats(kernel_arena);
     CHECK(!stats.live && !stats.occupied && stats.peak < r.size);
-    CHECK(lab_arena16_destroy(kernel_arena) && lab_vm16_free(kernel_stack));
+    CHECK(lab_vm16_state(kernel_stack, 0, &guard_end) == LAB_VM16_RESERVED &&
+          guard_end == LAB_VM16_PAGE);
+    CHECK(lab_vm16_state(kernel_stack, LAB_VM16_PAGE, &guard_end) == LAB_VM16_RW &&
+          guard_end == stack.size);
+    lab_commit16_clear();
+    CHECK(!plat_mem_commit(stack.base, LAB_VM16_PAGE));
+    CHECK(lab_arena16_destroy(kernel_arena) && lab_vm16_free(kernel_stack) &&
+          lab_vm16_free(scratch));
     CHECK(rt_dispatch_reroute(ENTRY, fiber_entry));
     lab_kernel16_storage_cleanup();
 #ifdef LAB_SYNTHETIC_LOADER

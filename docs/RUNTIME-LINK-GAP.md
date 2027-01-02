@@ -162,3 +162,22 @@ resolved ten of them. `plat_mem_commit` remains unresolved in that
 its synthetic address layout. The real runtime requires the provider to
 operate on memory owned by its actual layout. Other runtime and system
 imports also remain outside this object selection.
+
+The follow-up adds `native_commit16.c` and `native_vm16.c` to that hosted
+selection. All 33 objects link with zero unresolved `plat_` or `lab_`
+symbols. The preflight still fails its empty import policy with 184 other
+strong imports and four weak imports. Those names include services and
+libraries outside the selected slice.
+
+The pinned kernel tests now bind explicit native VM reservations and use
+the same commit provider for the main stack. The kernel commits the upper
+1 MiB and leaves a 16 KiB prefix reserved. The tests reject foreign,
+unaligned, overflowing, cross-boundary, and mixed committed/uncommitted
+requests. A rejected request preserves the previously written bytes and
+leaves its reserved neighbor untouched. After kernel shutdown the fixture
+clears the registry before freeing the mappings.
+
+This provider handles whole 16 KiB pages under the VM's existing quiescence
+contract. The real loader and heap have 4 KiB callers. Their layouts and
+permission rules must be integrated before selecting the provider for a
+private build. It is enabled in the hosted kernel targets.
