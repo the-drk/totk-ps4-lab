@@ -18,7 +18,7 @@ def safe_relative(value):
     path = PurePosixPath(value)
     if path.is_absolute():
         raise ValueError(f"Path must be relative: {value}")
-    if any(part in ("", ".", "..") for part in path.parts):
+    if any(part in ("", ".", "..") for part in value.split("/")):
         raise ValueError(f"Unsafe relative path: {value}")
     return path
 
@@ -41,11 +41,10 @@ def check_no_symlink(root, relative):
             raise ValueError(f"Symlink input is not allowed: {relative}")
 
 
-def collect_files(root, manifest_path=None):
-    root = Path(root).resolve()
-    if not root.is_dir() or root.is_symlink():
+def regular_files(root, manifest_path=None):
+    root = Path(root)
+    if root.is_symlink() or not root.is_dir():
         raise ValueError("Private input root must be a directory")
-    inputs = []
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root).as_posix()
         if path.is_symlink():
@@ -56,6 +55,12 @@ def collect_files(root, manifest_path=None):
             continue
         if not path.is_file():
             raise ValueError(f"Unsupported private input entry: {relative}")
+        yield relative, path
+
+
+def collect_files(root, manifest_path=None):
+    inputs = []
+    for relative, path in regular_files(root, manifest_path):
         size, digest = file_digest(path)
         inputs.append({"path": relative, "bytes": size, "sha256": digest})
     return inputs
@@ -90,9 +95,10 @@ def verify_manifest(manifest, root, expect_version=EXPECTED_VERSION):
     strict = manifest.get("strict")
     if not isinstance(strict, bool):
         raise ValueError("strict must be a boolean")
-    root = Path(root).resolve()
-    if not root.is_dir() or Path(root).is_symlink():
+    root = Path(root)
+    if root.is_symlink() or not root.is_dir():
         raise ValueError("Private input root must be a directory")
+    root = root.resolve()
     inputs = manifest.get("inputs")
     if not isinstance(inputs, list) or not inputs:
         raise ValueError("Private manifest inputs must be a nonempty list")
@@ -110,7 +116,7 @@ def verify_manifest(manifest, root, expect_version=EXPECTED_VERSION):
         seen.add(key)
         size = item.get("bytes")
         digest = item.get("sha256")
-        if not isinstance(size, int) or size < 0:
+        if type(size) is not int or size < 0:
             raise ValueError(f"Invalid size for private input: {relative}")
         if (not isinstance(digest, str) or len(digest) != 64
                 or any(c not in "0123456789abcdef" for c in digest)):
@@ -128,7 +134,7 @@ def verify_manifest(manifest, root, expect_version=EXPECTED_VERSION):
         total += actual_size
         normalized.append({"path": key, "bytes": size, "sha256": digest})
     if strict:
-        present = {item["path"] for item in collect_files(root)}
+        present = {relative for relative, _ in regular_files(root)}
         expected = set(seen)
         extra = sorted(present - expected)
         if extra:

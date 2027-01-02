@@ -23,6 +23,7 @@ timing repeatability open. [Console evidence](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30
 - [ ] M5 Loader, storage and complete runtime link (M3, M4).
   - [x] [Bounded read-order prediction and waste accounting](M5-M6-BRINGUP.md#learned-resource-order).
   - [x] Hosted atomic replacement and backup recovery using platform files.
+  - [x] [Relocatable link preflight with strong and weak import checks](RUNTIME-LINK-GAP.md#local-runtime-link-preflight).
 - [ ] M6 Graphics capability and draw benchmark (M1, M2).
   - [x] [PS4 VideoOut 30-minute run, flips and color readback](ANTIGRAVITY-PS4-TEST.md#ps4-pro-30-minute-videoout-result).
   - [x] [Hosted trace of the eight longest presentation intervals](ANTIGRAVITY-PS4-TEST.md#videoout-phase-trace).

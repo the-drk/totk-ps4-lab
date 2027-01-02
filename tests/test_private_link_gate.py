@@ -56,6 +56,8 @@ class PrivateGateTests(unittest.TestCase):
             lambda m: m.update({"inputs": []}),
             lambda m: m["inputs"][0].update({"path": "../escape"}),
             lambda m: m["inputs"][0].update({"path": "/abs"}),
+            lambda m: m["inputs"][0].update({"path": "layout/./layout.h"}),
+            lambda m: m["inputs"][0].update({"bytes": True}),
             lambda m: m["inputs"][0].update({"sha256": "xyz"}),
             lambda m: m["inputs"][0].update({"bytes": -1}),
             lambda m: m["inputs"].append(dict(m["inputs"][0])),
@@ -77,6 +79,15 @@ class PrivateGateTests(unittest.TestCase):
         }
         with self.assertRaises(ValueError):
             MODULE.verify_manifest(manifest, self.root)
+
+    def test_root_symlink_rejected(self):
+        alias = self.root.parent / "alias"
+        alias.symlink_to(self.root, target_is_directory=True)
+        manifest = MODULE.capture_manifest(self.root)
+        with self.assertRaises(ValueError):
+            MODULE.capture_manifest(alias)
+        with self.assertRaises(ValueError):
+            MODULE.verify_manifest(manifest, alias)
 
     def test_version_is_required(self):
         with self.assertRaises(ValueError):

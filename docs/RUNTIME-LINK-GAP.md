@@ -103,3 +103,62 @@ and no generated headers are produced. This supplies a regression-tested view of
 the actual integration gap, not evidence that a game-runtime executable exists.
 Vulkan/audio/input dependencies, complete renderer linkage, scheduling semantics,
 memory budgets and the licensed upstream dependency graph remain separate work.
+
+## Local runtime link preflight
+
+Use the preflight once the candidate runtime and platform objects have been
+compiled. It runs a relocatable link on an explicit selection of existing
+x86-64 object files and regular static archives. Starting with the entry
+object, the linker extracts referenced archive members and rejects conflicting
+strong definitions. A required entry or service must have a strong
+definition. Every remaining strong and weak import must match its reviewed
+list exactly. Internal platform and lab imports must resolve within the
+preflight. Select plain ELF objects and regular archives with the target's
+linker and symbol tool.
+
+Keep the input inventory, link selection, and report private. Put the
+manifest and output directory outside the input root. The report records
+selected paths, linker and symbol tool hashes, the input digest, and
+differences by symbol binding. Linker diagnostics are written to the same
+local directory. The temporary combined object is removed after inspection.
+Use an empty import list to see the missing imports at first. Review them
+against the intended SDK and runtime providers before recording a baseline.
+
+The plan uses this JSON shape. Substitute names from the candidate build.
+
+```json
+{
+  "schema": 1,
+  "inputs": ["entry.o", "runtime.a", "platform.a"],
+  "required_definitions": ["main"],
+  "allowed_strong": [],
+  "allowed_weak": []
+}
+```
+
+Run the following with an existing private input root, plan, and selected tools.
+
+```bash
+python3 tools/private_link_gate.py capture \
+  --root "$RUNTIME_INPUT_ROOT" --manifest "$RUNTIME_INPUT_MANIFEST"
+
+python3 tools/runtime_link_preflight.py \
+  --root "$RUNTIME_INPUT_ROOT" --manifest "$RUNTIME_INPUT_MANIFEST" \
+  --plan "$RUNTIME_LINK_PLAN" --output "$RUNTIME_LINK_REPORT_DIR" \
+  --linker "$RUNTIME_LD" --nm "$RUNTIME_NM"
+```
+
+The manifest binds file bytes to the local inventory. The private build must
+independently establish that its generated inputs match version 1.4.3.
+A successful preflight provides symbol closure for the selected objects.
+The complete PS4 link still needs its startup objects, linker configuration,
+reviewed SDK imports and segment validation.
+
+The hosted audit at `a08476d1` linked five real runtime units with 22 lab
+adapter objects and reported 11 unresolved platform imports. Adding the
+existing hosted fibers, interruption functions, and readability backend
+resolved ten of them. `plat_mem_commit` remains unresolved in that
+31-object link. The hosted fixture's stack-only commit function covers
+its synthetic address layout. The real runtime requires the provider to
+operate on memory owned by its actual layout. Other runtime and system
+imports also remain outside this object selection.
