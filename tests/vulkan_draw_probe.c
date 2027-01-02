@@ -43,6 +43,8 @@ enum { use_binary_semaphore = 1 };
 #endif
 #endif
 #include "recorder_ring.h"
+#include "staging_pressure.h"
+#include "upload_lifecycle.h"
 enum { SIDE = 64, PIXEL_BYTES = SIDE * SIDE * 4 };
 enum { UNIFORM_REWRITES = 38, UNIFORM_SLOTS = 1 + UNIFORM_REWRITES, UNIFORM_BYTES = 16 };
 static const VkFormat format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -1864,11 +1866,32 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     REQUIRE(lab_recorder_ring_handoff(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
         && ring_sequence == 2);
 #endif
+    LabStaging replay_staging;
+    LabUpload replay_upload;
+    uint64_t stage_offset = 0;
+    uint64_t optional_offset = 0;
+    uint64_t staging_reclaimed = 0;
+    uint64_t timeline_destroyed = 0;
+    unsigned upload_batch = 0;
+    unsigned flushed_batch = 0;
+    bool upload_done = false;
+    lab_staging_init(&replay_staging);
+    REQUIRE(lab_staging_reserve(&replay_staging, 64, 1, 128, 64, 0) == LAB_STAGING_OK);
+    lab_upload_init(&replay_upload);
+    REQUIRE(lab_upload_fail_step(&replay_upload, LAB_UPLOAD_STEP_SUBMIT, true) == LAB_UPLOAD_OK);
+    REQUIRE(lab_staging_new_op(&replay_staging) == LAB_STAGING_OK);
+    REQUIRE(lab_upload_begin(&replay_upload, &upload_batch) == LAB_UPLOAD_OK);
     const ReplayUpload abandoned = prepare_replay_upload(&textures, &slots[0]);
+    REQUIRE(lab_staging_stage(&replay_staging, abandoned.bytes, 16, &stage_offset) == LAB_STAGING_OK
+        && stage_offset == 0);
+    REQUIRE(lab_upload_stage(&replay_upload, abandoned.bytes) == LAB_UPLOAD_OK);
     record_replay_frame(probe, &slots[0], pipeline, layout,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &abandoned);
     const uint64_t uploads_before_retry = textures.uploads;
     REQUIRE(submit_replay(probe, &textures, &slots[0], true) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
+    REQUIRE(lab_upload_flush(&replay_upload, &flushed_batch) == LAB_UPLOAD_FAULT);
+    REQUIRE(replay_upload.inflight == 0 && !replay_upload.open && replay_upload.faults == 1);
+    REQUIRE(lab_staging_end_op(&replay_staging) == LAB_STAGING_OK);
     REQUIRE(textures.uploads == uploads_before_retry);
     REQUIRE(lab_texture_cache_end_use(&textures, replay_address(&slots[0])) == LAB_TEXTURE_PENDING);
     REQUIRE(lab_texture_cache_plan_upload(&textures, replay_address(&slots[1]), blocked_upload,
@@ -1877,13 +1900,23 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     // Change one dirty rectangle after rejection. The retry must stage the
     // new bytes and retain the other rectangle from the abandoned recording.
     write_replay_patch(&textures, &slots[0], &first_patch, 0x93);
+    REQUIRE(lab_upload_fail_step(&replay_upload, LAB_UPLOAD_STEP_NONE, false) == LAB_UPLOAD_OK);
+    REQUIRE(lab_staging_new_op(&replay_staging) == LAB_STAGING_OK);
+    REQUIRE(lab_upload_begin(&replay_upload, &upload_batch) == LAB_UPLOAD_OK);
     const ReplayUpload patch_upload = prepare_replay_upload(&textures, &slots[0]);
     REQUIRE(patch_upload.count == 2 && patch_upload.bytes ==
         (first_patch.w * first_patch.h + second_patch.w * second_patch.h) * 4u);
+    REQUIRE(lab_staging_stage(&replay_staging, patch_upload.bytes, 16, &stage_offset) == LAB_STAGING_OK);
+    REQUIRE(lab_staging_try(&replay_staging, 80, 16, &optional_offset) == LAB_STAGING_SHORT);
+    REQUIRE(lab_staging_stage(&replay_staging, 80, 16, &stage_offset) == LAB_STAGING_OK
+        && replay_staging.spare_touched);
+    REQUIRE(lab_upload_stage(&replay_upload, patch_upload.bytes) == LAB_UPLOAD_OK);
     record_replay_frame(probe, &slots[0], pipeline, layout,
         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, &patch_upload);
     REQUIRE(abandoned.count == patch_upload.count && abandoned.bytes == patch_upload.bytes);
     VK_CHECK(submit_replay(probe, &textures, &slots[0], false));
+    REQUIRE(lab_upload_flush(&replay_upload, &flushed_batch) == LAB_UPLOAD_OK
+        && replay_upload.inflight == 1);
     REQUIRE(textures.uploads == uploads_before_retry + 1);
 #ifdef LAB_HOST_REPLAY_THREADS
     REQUIRE(lab_recorder_ring_next(&recorder_ring, &ring_sequence) == LAB_RECORDER_OK
@@ -1893,7 +1926,23 @@ static void run_descriptor_replay(const Probe *probe, DeviceChoice choice) {
     // Slot 1 remained submitted during slot 0's retirement and reuse.
     verify_replay_frame(probe, &textures, &slots[1], 1);
     verify_replay_frame(probe, &textures, &slots[0], 2);
+    REQUIRE(lab_upload_complete(&replay_upload, flushed_batch) == LAB_UPLOAD_OK);
+    REQUIRE(lab_upload_poll(&replay_upload, flushed_batch, &upload_done) == LAB_UPLOAD_OK
+        && upload_done);
+    REQUIRE(lab_upload_collect(&replay_upload, &timeline_destroyed) == LAB_UPLOAD_OK);
+    const bool spare_touched = replay_staging.spare_touched;
+    REQUIRE(lab_staging_end_op(&replay_staging) == LAB_STAGING_OK);
+    REQUIRE(lab_staging_trim(&replay_staging, &staging_reclaimed) == LAB_STAGING_OK);
+    REQUIRE(replay_upload.freed == 1 && replay_upload.retired == 1
+        && replay_upload.faults == 1 && replay_upload.submits == 2
+        && spare_touched && !replay_staging.spare_touched
+        && replay_staging.short_allocs == 1);
     lab_probe_puts("PASS Vulkan replay upload retry: rejected=1 rectangles=2 bytes=52 retired=1");
+    lab_probe_printf("PASS Vulkan replay staging and upload lifecycle: "
+        "faults=%u submits=%u freed=%u retired=%u spare_touched=%u short_opt=%u reclaimed=%llu\n",
+        replay_upload.faults, replay_upload.submits, replay_upload.freed,
+        replay_upload.retired, spare_touched ? 1u : 0u,
+        replay_staging.short_allocs, (unsigned long long)staging_reclaimed);
 #ifdef LAB_HOST_REPLAY_THREADS
     REQUIRE(lab_recorder_ring_complete_fence(&recorder_ring, 1) == LAB_RECORDER_OK);
     REQUIRE(lab_recorder_ring_reuse(&recorder_ring, 1) == LAB_RECORDER_OK);

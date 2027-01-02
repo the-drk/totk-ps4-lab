@@ -7,6 +7,7 @@ import re
 
 PS4_REQUIRED = (
     "PASS Vulkan replay upload retry: rejected=1 rectangles=2 bytes=52 retired=1",
+    "PASS Vulkan replay staging and upload lifecycle: faults=1 submits=2 freed=1 retired=1 spare_touched=1 short_opt=1 reclaimed=0",
     "PASS pipeline warmup priority: rejected=1 displaced=2 required_builds=1 deferred=3",
     "PASS double-buffered descriptors and replay-slot reuse after fence",
     "PASS depth and additive blend readback",

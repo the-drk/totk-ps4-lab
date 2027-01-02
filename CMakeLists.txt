@@ -413,6 +413,7 @@ if((TOTK_LAB_HOST_VULKAN AND NOT TOTK_LAB_PS4) OR (TOTK_LAB_PS4_VULKAN AND TOTK_
     endif()
     foreach(target IN LISTS draw_probe_targets)
         target_sources(${target} PRIVATE src/experimental/texture_cache.c src/experimental/block_transfer.c
+            src/experimental/staging_pressure.c src/experimental/upload_lifecycle.c
             src/probe_log.c)
         target_include_directories(${target} PRIVATE src)
         add_dependencies(${target} draw_probe_shaders)

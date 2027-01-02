@@ -462,7 +462,7 @@ int main(int argc, char **argv) {
     CALL(S_CLOSE_DIRECTORY, d);
     REQUIRE(RES(S_OPEN_DIRECTORY, U(&d), U("save:/dir"), 0) == FS_R_DIR_OPEN_MODE);
 
-    FileTimeStampRaw ts;
+    FileTimeStampRaw ts = {0};
     uint8_t ts_dbg[0x20];
     memset(ts_dbg, 0xee, sizeof(ts_dbg));
     int64_t now_s = (int64_t)time(NULL);
