@@ -694,6 +694,43 @@ rejected=21`. This is a synthetic bounds model. It does not run the PC runtime
 feedback path, issue a Vulkan barrier or query, or qualify RADV, GPU timing or
 console rendering.
 
+## M7 feedback split and layering
+
+`feedback_split_contract` checks a hosted model for splitting pieces of one
+feedback draw and ordering them by overlap. It follows the PC runtime
+`vk_feedback_split.h` pattern (MIT) with original synthetic index, position and
+triangle data. It creates no Vulkan object and does not change the PC runtime
+replay path.
+
+The contract copies u8, u16 and u32 indices with a base vertex. It rejects an
+empty range, an unsupported type and a negative vertex. Connected triangles
+that share a vertex index form one piece run in draw order, and a piece split
+around another piece keeps one component root. Position decode covers float32,
+binary16, unsigned and signed 16-bit formats, rejects NaN, infinity, large
+magnitudes and unknown formats, and distinguishes float distances from raw
+integer values.
+
+The model computes the overlap DAG longest-path layer for each run. Box contact
+accepts separation up to an epsilon on a flat axis and needs overlap on a thick
+axis. An optional triangle surface test requires normals within 60 degrees,
+a minimum shared width, a touch threshold and a height gap. The contract checks
+disjoint and stacked pieces, paired pieces that force the spatial grid path,
+and a 1,000-run grid result against brute-force layers with and without an
+epsilon, including large spanning boxes. A zero-extent and a tiny-extent mesh
+still layer. A synthetic dome of separate patches has many box layers but one
+surface layer, and a second copy above has two layers. Facing, distance, shared
+face, sliver, tilted and no-area triangles behave as specified. A dense sample
+comparison checks random close triangle pairs.
+
+Without a decreasing layer the model keeps indices in draw order and reports
+zero reordered bytes. Otherwise it stable-sorts triangles by layer into uint16
+or uint32 storage. The contract verifies the reordered indices for the paired
+pieces, checks the monotonic shortcut and rejects invalid layer counts, index
+types and reserve sizes. It reports `PASS feedback split contract: decoded=4
+overlap_cases=312 layers=17 grid_runs=1000 runs=1000 rejected=15`. This is a
+synthetic split model. It does not measure draw-split overhead, issue draws or
+qualify NVN replay or console rendering.
+
 ## PS4 build and external references
 
 With an existing OpenOrbis sysroot, the locked ps4-kit checkout and built

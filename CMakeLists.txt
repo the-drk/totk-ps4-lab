@@ -275,6 +275,12 @@ else()
     add_test(NAME hosted_feedback_bounds_contract COMMAND feedback_bounds_contract)
     set_tests_properties(hosted_feedback_bounds_contract PROPERTIES TIMEOUT 15
         PASS_REGULAR_EXPRESSION "PASS feedback bounds contract: decoded=9 bounds=2 limits=3 indices=2 within=2 transforms=3 projections=1 blocks=1 appends=29 shared=20 rejected=21")
+    add_executable(feedback_split_contract tests/feedback_split_contract.c
+        src/experimental/feedback_split.c src/experimental/feedback_bounds.c)
+    target_include_directories(feedback_split_contract PRIVATE src/experimental)
+    add_test(NAME hosted_feedback_split_contract COMMAND feedback_split_contract)
+    set_tests_properties(hosted_feedback_split_contract PROPERTIES TIMEOUT 15
+        PASS_REGULAR_EXPRESSION "PASS feedback split contract: decoded=4 overlap_cases=312 layers=17 grid_runs=1000 runs=1000 rejected=15")
     foreach(target media_session_contract boot_checkpoint_contract
             pipeline_warmup_contract resource_cache_contract recorder_ring_contract
             present_counters_contract lazy_stack_contract pad_motion_contract
@@ -288,7 +294,7 @@ else()
             profile_lock_contract save_snapshot_contract romfs_index_contract
             staging_pressure_contract menu_localization_contract
             upload_lifecycle_contract pipeline_state_cache_contract
-            feedback_bounds_contract)
+            feedback_bounds_contract feedback_split_contract)
         target_include_directories(${target} PRIVATE src)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Werror -march=btver2 -mno-avx2 -mno-fma)
     endforeach()
